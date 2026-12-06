@@ -1,0 +1,20 @@
+[workspace]
+members = [
+    "crates/tsql-api",
+    "crates/tsql-differential",
+    "crates/tsql-engine",
+    "crates/tsql-facade",
+    "crates/tsql-model",
+    "crates/tsql-parser-cli",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "MIT"
+
+[workspace.lints.clippy]
+all = "warn"
+pedantic = "warn"

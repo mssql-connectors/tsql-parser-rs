@@ -1,0 +1,14 @@
+[package]
+name = "tsql-parser"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+tsql-api = { path = "../tsql-api" }
+tsql-engine = { path = "../tsql-engine" }
+tsql-model = { path = "../tsql-model" }
+
+[lints]
+workspace = true

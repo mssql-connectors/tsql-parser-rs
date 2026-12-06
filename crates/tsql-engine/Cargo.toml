@@ -1,0 +1,13 @@
+[package]
+name = "tsql-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+tsql-api = { path = "../tsql-api" }
+tsql-model = { path = "../tsql-model" }
+
+[lints]
+workspace = true
