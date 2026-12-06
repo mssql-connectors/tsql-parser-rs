@@ -2,11 +2,11 @@
 
 ## 1. Outcome and invariants
 
-Build an original Rust 2021 T-SQL lexer/parser with public contracts modeled for
-fidelity with Microsoft ScriptDOM behavior, not a source-code port of ScriptDOM.
-The first milestone is contract-only: consumers can inject lexer, parser, and
-generator implementations, while the default components fail explicitly. No
-public API may claim to parse, format, or visit unsupported syntax.
+Build an original Rust 2021 T-SQL lexer/parser with stable public contracts and
+compatibility measured against reviewed, sanitized normalized fixtures. The first
+milestone is contract-only: consumers can inject lexer, parser, and generator
+implementations, while the default components fail explicitly. No public API may
+claim to parse, format, or visit unsupported syntax.
 
 Permanent invariants:
 
@@ -18,11 +18,12 @@ Permanent invariants:
 3. Diagnostics are data, not exceptions; infrastructure/unsupported conditions
    are `Err(EngineError)`. A parser may return an AST plus error diagnostics.
 4. Dialect selection is explicit and appears in every lex, parse, generate, and
-   oracle request. There is no environment-dependent implicit dialect.
+   compatibility request. There is no environment-dependent implicit dialect.
 5. Model and API changes are semver-sensitive. Internal grammar experiments
    cannot leak concrete AST details through facade types.
-6. ScriptDOM and Microsoft Learn are reference inputs. Neither their source code
-   nor copied generated output enters this workspace.
+6. Public compatibility inputs are SQL-only fixture files and normalized JSON
+   snapshots already committed to this repository. External source code, tools,
+   services, credentials, and raw outputs are not build or test dependencies.
 
 ## 2. Architecture and dependency direction
 
@@ -50,8 +51,9 @@ Allowed ownership:
   depends on `tsql-api` and `tsql-model`.
 - `tsql-facade` owns consumer-facing wiring and may re-export model/API contracts.
   It depends on the engine and contracts.
-- `tsql-differential` owns case/oracle/subject normalization and depends on
-  model/API, not a concrete parser or ScriptDOM library.
+- `tsql-differential` owns fixture/snapshot contracts, normalization, and public
+  comparison behavior. It depends on model/API and the committed-data formats,
+  not a concrete parser or external reference implementation.
 - `tsql-parser-cli` owns argument and exit-code handling only; it depends on the
   facade.
 
@@ -97,8 +99,9 @@ declared initial matrix is:
 | Parsing | not implemented at bootstrap | not implemented at bootstrap | unsupported |
 | Generation | not implemented at bootstrap | not implemented at bootstrap | unsupported |
 
-The matrix expands only when corpus evidence and oracle runs exist. Version-
-specific behavior is represented by dialect data, not scattered `if` checks.
+The matrix expands only when committed corpus evidence and approved snapshot
+profiles exist. Version-specific behavior is represented by dialect data, not
+scattered `if` checks.
 
 ### AST, visitors, and generation
 
@@ -126,8 +129,9 @@ specific behavior is represented by dialect data, not scattered `if` checks.
 ### Stage 0: executable contracts (this milestone)
 
 Acceptance: workspace formats, builds, clippies, and tests; unsupported defaults
-fail explicitly; injected lexer/parser plugins complete a smoke parse; the
-normalized differential harness detects matched and mismatched observations.
+fail explicitly; injected lexer/parser plugins complete a smoke parse; and the
+normalized snapshot harness detects matches, mismatches, invalid hashes,
+unapproved data, and missing snapshots.
 
 ### Stage 1: source-safe lexer
 
@@ -162,7 +166,7 @@ normalized differential harness detects matched and mismatched observations.
 - Fill corpus gaps by measured support-family misses.
 - Add version gates, `dialect-as-observed` diagnostics, and performance budgets.
 - Exit criterion: declared support matrix thresholds pass for two consecutive
-  pinned oracle and corpus revisions.
+  pinned compatibility-snapshot and corpus revisions.
 
 ## 5. Microsoft Learn provenance and review
 
@@ -180,36 +184,117 @@ stores a review record containing:
 
 Workflow: collector records references -> grammar owner writes an original
 contract summary -> parser owner reviews implementation mapping -> fidelity owner
-adds independent oracle cases -> two reviewers approve before a support-matrix
-entry moves from experimental to declared. Changes to source pages trigger a
-manual review task, not automatic test-bypass or silent grammar updates.
+adds independently reviewed compatibility cases -> two reviewers approve before
+a support-matrix entry moves from experimental to declared. Changes to source
+pages trigger a manual review task, not automatic test-bypass or silent grammar
+updates.
 
-## 6. ScriptDOM oracle and normalized differential fidelity
+## 6. Frozen compatibility snapshots and normalized fidelity
 
-ScriptDOM is invoked only as an external oracle in a separately licensed CI
-environment. No ScriptDOM binary, source, generated API, or copied output is a
-workspace dependency. A runner serializes its own observation schema, then this
-workspace's normalizer compares:
+Public CI has exactly one compatibility-data dependency: approved files committed
+under this repository's neutral corpus/snapshot directories. It never builds,
+restores, references, fetches, or executes an external reference implementation.
+No external source checkout, package feed, service, credential, raw dump, or
+internal test project participates in public build or test.
+
+An approved offline export process may run in a separately controlled
+environment and produce only the project-owned sanitized JSON contract. Before
+anything is copied into this repository, the export package must pass:
+
+1. **license/IP review**: exported SQL and metadata may be redistributed under the
+   repository's terms; copied implementation output is prohibited;
+2. **privacy/security review**: no customer data, credentials, host/user names,
+   absolute paths, identifiers, stack traces, or payload fields beyond the
+   allowlisted schema;
+3. **provenance review**: each case has a neutral corpus/profile revision, source
+   text hash, normalized expectation hash, generator identity/version, and
+   export timestamp;
+4. **human approval**: reviewers and review-state metadata are required, and raw
+   tooling logs remain outside the repository.
+
+The committed snapshot envelope is a JSON object with:
+
+- `schema_version` and a versioned normalization `profile_id`/`profile_version`;
+- `case_id`, dialect identifier, `source_sha256`, `corpus_revision`, and
+  `normalizer_revision`;
+- a sanitized `NormalizedObservation` payload;
+- SHA-256 of the canonical observation payload;
+- license/privacy review identifiers, approval status, reviewers, and export UTC
+  timestamp.
+
+The Rust comparison layer verifies schema/profile support, case identity, source
+and observation hashes, approved review state, and exact normalized equality. A
+missing, malformed, stale, tampered, or unapproved snapshot is an explicit error,
+not an inferred pass or mismatch. Public CI compares the Rust result only to that
+frozen JSON expectation.
+
+Normalized observations contain:
 
 - ordered token category, spelling, trivia category, and source span;
 - normalized statement-node types, child order, and public semantic fields;
 - diagnostic severity/code group, primary span, and recoverable-fatal state;
 - generator validity, second parse equivalence, and idempotence.
 
-Raw AST class/type names, memory addresses, OS paths, punctuation in diagnostic
-prose, and formatter whitespace are excluded unless explicitly mapped to the
-contract. Every adapter mapping has fixture tests. A mismatch report includes a
-minimal source slice, dialect, tool revisions, normalized sides, and a
-reproduction command, but never embeds proprietary oracle implementation data.
+Raw implementation class/type names, memory addresses, OS paths, punctuation in
+diagnostic prose, and formatter whitespace are excluded unless explicitly mapped
+to the contract. Every adapter mapping has fixture tests. A mismatch report
+contains a minimal reviewed SQL slice, dialect, profile revisions, normalized
+sides, and a reproduction command, but never raw external output or code.
 
-Differential CI separates:
+Snapshot comparison separates:
 
-- **agreement**: both parse/generate states and normalized observations match;
+- **agreement**: Rust parse/generate state matches the frozen observation;
 - **subject defect**: subject disagrees on a support-declared construct;
-- **oracle limitation**: ScriptDOM itself rejects or omits an experimentally
-  supported case, documented by direct runner evidence;
+- **snapshot defect**: committed metadata or normalization violates its own
+  schema, review, or hash contract;
 - **unsupported by declaration**: neither side is scored against the support
   metric, but the case remains inventoried.
+
+### Generic SQL fixture import contract
+
+Future large compatibility corpora may originate in any approved external test
+inventory. Manual/internal export tooling, outside this repository's dependency
+graph, may submit only:
+
+- SQL-only case input;
+- a neutral stable case ID (not an external class/test name);
+- dialect and compatibility-profile identifiers;
+- corpus revision plus a SHA-256 of the exact SQL bytes;
+- allowlist entry, license/IP review ID, and privacy review ID;
+- approval state, reviewers, and generated UTC timestamp.
+
+The export path maps or removes external names before review. Submitted packages
+must not include source code, test classes, expected values copied from an
+implementation, dependencies, absolute paths, comments containing private
+context, or internal project references. A reviewer copies approved SQL into a
+neutral corpus directory and writes the separate import metadata manifest. Rust
+builds and tests use only those committed SQL files and manifests; they never
+consume or reference the originating project at runtime.
+
+Expected Rust outcomes are independently authored from documented grammar
+behavior or derived from separately approved normalized compatibility fixtures.
+They are never copied from implementation outputs and remain subject to normal
+code review.
+
+### Regeneration and drift
+
+Snapshots are regenerated by a separate, access-controlled workflow. Regeneration
+first validates the allowlist and reviews, writes a candidate JSON package with a
+new profile/corpus revision and hashes, then requires review before a commit.
+Regeneration is never invoked by public CI and has no path from a public workflow
+to external credentials or tools.
+
+Each public run detects:
+
+- source file and metadata hash drift;
+- case additions, removals, renames, or dialect/profile changes;
+- normalization-schema or profile-version changes;
+- missing/duplicate case IDs;
+- expectation hash mismatches and stale review status.
+
+Intentional semantic changes require an updated snapshot, reviewed manifest, and
+support-matrix delta in one change. Accidental drift fails closed. Old profiles
+may coexist during migration only with explicit retention and expiry metadata.
 
 ## 7. Corpora, fuzzing, recovery, and round trips
 
@@ -217,7 +302,7 @@ Corpus buckets:
 
 - `hand-authored`: focused boundary and regression cases with stated intent;
 - `learn-derived`: original cases linked to reviewed Learn provenance;
-- `oracle-minimized`: reduced mismatches generated locally and reviewed;
+- `compatibility-minimized`: reduced snapshot mismatches reviewed and approved;
 - `real-world`: only data with checked-in permission; secrets and identifying
   data are prohibited;
 - `adversarial`: nested comments, long identifiers, deep expressions, malformed
@@ -259,8 +344,8 @@ alone is insufficient.
 A support-family row declares `experimental`, `supported`, or `unsupported`,
 syntax subfamily, dialect, minimum required corpus count, expected known
 mismatches with issue IDs, and metric threshold. `supported` requires 100%
-invariant tests (spans, no panic, source preservation) and at least 99% oracle
-agreement on the audited corpus; deviations require an issue-linked,
+invariant tests (spans, no panic, source preservation) and at least 99% frozen
+snapshot agreement on the audited corpus; deviations require an issue-linked,
 construct-level exception. The initial bootstrap matrix declares DI contracts
 only; grammar rows remain unimplemented until Stage 1/2 evidence exists.
 
@@ -277,7 +362,7 @@ contract write at a time:
 | Statement parser A | one assigned statement family and tests | AST approval; no shared visitor edits |
 | Statement parser B | a disjoint statement family and tests | same frozen contracts |
 | Generator | assigned node serializers and golden expectations | frozen AST for those nodes |
-| Differential/provenance | adapters, corpus metadata, metrics | source and oracle read-only contracts |
+| Differential/provenance | normalizers, corpus/snapshot metadata, metrics | frozen snapshot contracts |
 | CI/performance | workflows, budgets, report schema | no grammar/model changes |
 
 Non-overlapping rule: agents may prepare patches for disjoint paths, but only the
@@ -304,13 +389,16 @@ Subsequent required gates:
    contract breakage without a version decision;
 3. run corpus, span, no-progress recovery, round-trip, visitor-completeness,
    and idempotence suites;
-4. run deterministic ScriptDOM differential cases in an isolated oracle job and
-   publish normalized summaries, never oracle artifacts;
+4. load only committed SQL/JSON compatibility fixtures, validate every manifest
+   hash and approval field, and compare normalized Rust results to frozen
+   expectations;
 5. run short fuzz smoke with fixed time, then nightly extended fuzz;
 6. enforce support-matrix thresholds and reject denominator/corpus regressions;
 7. benchmark fixed large inputs and fail material regressions beyond a reviewed
    baseline;
-8. block Learn provenance records that are stale, unreviewed, or missing mapping.
+8. block Learn provenance records that are stale, unreviewed, or missing mapping;
+9. block snapshot or fixture additions with external-project identifiers, raw
+   implementation references, missing reviews, or unverifiable hashes.
 
 Failures are never hidden by snapshots: updates require a reviewed semantic diff,
 and baseline exceptions are construct-, dialect-, and tool-revision-specific.
