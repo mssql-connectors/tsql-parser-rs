@@ -80,10 +80,10 @@ impl Generator for UnsupportedGenerator {
 
 #[cfg(test)]
 mod tests {
-    use tsql_api::{EngineError, LexOutput, Lexer, ParseOutput, Parser};
+    use tsql_api::{EngineError, Generator, LexOutput, Lexer, ParseOutput, Parser};
     use tsql_model::{Dialect, Script, Source, SqlServerVersion};
 
-    use super::Engine;
+    use super::{Engine, UnsupportedGenerator, UnsupportedParser};
 
     struct SmokeLexer;
 
@@ -147,5 +147,32 @@ mod tests {
             .expect_err("unsupported flow must return an error");
 
         assert_eq!(error, EngineError::Unsupported("lexer"));
+    }
+
+    #[test]
+    fn unsupported_parser_is_replaceable_and_explicit() {
+        let engine = Engine::new(Box::new(SmokeLexer), Box::new(UnsupportedParser));
+        let error = engine
+            .parse(
+                &source(),
+                &Dialect::sql_server(SqlServerVersion::SqlServer2022),
+            )
+            .expect_err("unsupported parser must remain explicit");
+
+        assert_eq!(error, EngineError::Unsupported("parser"));
+        assert_eq!(engine.stage_names(), ("smoke-lexer", "parser"));
+    }
+
+    #[test]
+    fn unsupported_generator_reports_its_stage() {
+        let generator = UnsupportedGenerator;
+        assert_eq!(generator.name(), "generator");
+        let error = generator
+            .generate(
+                &Script::empty(),
+                &Dialect::sql_server(SqlServerVersion::SqlServer2025),
+            )
+            .expect_err("generation is intentionally unsupported");
+        assert_eq!(error, EngineError::Unsupported("generator"));
     }
 }

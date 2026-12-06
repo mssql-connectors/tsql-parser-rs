@@ -6,7 +6,7 @@
     "case_id": "select-literal",
     "dialect": "sqlserver-2025",
     "expected_acceptance": "accepted",
-    "source_sha256": "d3cd5042f97738960d802ad6b3a548dfa18152215118ba18f04493bc6944b0e4",
+    "source_sha256": "b4e0497804e46e0a0b0b8c31975b062152d551bac49c3c2e80932567b4085dcd",
     "observation_sha256": "0fe4f367f9c160ebbccf9ee4d44b9a6af574ad67416f8566e85ddc425c3fe53d",
     "corpus_revision": "2026.12.1",
     "normalizer_revision": "public-neutral-normalizer-v1",

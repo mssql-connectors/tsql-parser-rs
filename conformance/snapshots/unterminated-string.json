@@ -6,8 +6,8 @@
     "case_id": "unterminated-string",
     "dialect": "sqlserver-2025",
     "expected_acceptance": "rejected",
-    "source_sha256": "f7459b7b81adbc297f998094dd791abe13aa0df23805760cb2a9bf5e2086320f",
-    "observation_sha256": "861523668278d69c1534b59f073064f2d8ae28b51213fe9918e781d17ece7be7",
+    "source_sha256": "990595b03e400d73db186d94d228755d3a67f8012acd16a660755a3d408a486b",
+    "observation_sha256": "c2ab02bca6df4df891b296e4f332da1af4ef63aeada6e2a823bf47fba2724f3d",
     "corpus_revision": "2026.12.1",
     "normalizer_revision": "public-neutral-normalizer-v1",
     "generated_at_utc": "2026-12-06T00:00:00Z",
@@ -33,9 +33,9 @@
       },
       {
         "kind": "Unknown",
-        "text": "'open;",
+        "text": "'open;\n",
         "start": 7,
-        "end": 13,
+        "end": 14,
         "leading_trivia": [
           {"kind": "Whitespace", "text": " ", "start": 6, "end": 7}
         ]
@@ -45,9 +45,7 @@
         "text": "",
         "start": 14,
         "end": 14,
-        "leading_trivia": [
-          {"kind": "Newline", "text": "\n", "start": 13, "end": 14}
-        ]
+        "leading_trivia": []
       }
     ],
     "diagnostics": [
@@ -55,7 +53,7 @@
         "severity": "Error",
         "code": "LEX_UNTERMINATED_STRING",
         "start": 7,
-        "end": 13
+        "end": 14
       }
     ]
   }

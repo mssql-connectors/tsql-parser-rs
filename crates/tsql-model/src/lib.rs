@@ -288,7 +288,10 @@ pub struct SelectStatement {
 
 #[cfg(test)]
 mod tests {
-    use super::{Expression, Literal, LiteralKind, Span, Statement};
+    use super::{
+        Dialect, Expression, Literal, LiteralKind, Name, Script, SelectItem, SelectStatement,
+        Source, SourceId, Span, SqlServerVersion, Statement, UnaryOperator,
+    };
 
     #[test]
     fn span_rejects_reversed_offsets() {
@@ -307,5 +310,75 @@ mod tests {
 
         assert_eq!(expression.span(), span);
         assert_eq!(Statement::Unknown { span }.span(), span);
+    }
+
+    #[test]
+    fn source_span_and_expression_contracts_preserve_boundaries() {
+        let source_id = SourceId::new("fixture-1");
+        let source = Source::new(source_id.as_str(), "fixture.sql", "SELECT 1");
+        assert_eq!(source.id, source_id);
+        assert_eq!(source_id.as_str(), "fixture-1");
+        assert_eq!(source.name, "fixture.sql");
+        assert_eq!(&*source.text, "SELECT 1");
+        assert_eq!(Span::empty(3), Span::new(3, 3).expect("empty range"));
+        assert_eq!(Span::new(3, 7).expect("range").len(), 4);
+        assert!(!Span::new(3, 7).expect("range").is_empty());
+        assert!(Span::empty(3).is_empty());
+
+        let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2022);
+        assert_eq!(dialect.name, "T-SQL SqlServer2022");
+        assert_eq!(Script::empty().statements.len(), 0);
+        assert_eq!(
+            Statement::Empty {
+                span: Span::empty(2)
+            }
+            .span()
+            .end,
+            2
+        );
+    }
+
+    #[test]
+    fn all_expression_shapes_and_select_nodes_report_owned_spans() {
+        let span = Span::new(2, 9).expect("range");
+        let literal = Expression::Literal(Literal {
+            kind: LiteralKind::Binary,
+            text: "0xCAFE".to_owned(),
+            span,
+        });
+        let name = Expression::Name(Name {
+            parts: Vec::new(),
+            span,
+        });
+        let unary = Expression::Unary {
+            operator: UnaryOperator::Not,
+            operand: Box::new(literal.clone()),
+            span,
+        };
+        let binary = Expression::Binary {
+            left: Box::new(literal),
+            operator: super::BinaryOperator::And,
+            right: Box::new(name),
+            span,
+        };
+        let parenthesized = Expression::Parenthesized {
+            expression: Box::new(binary.clone()),
+            span,
+        };
+
+        for expression in [&unary, &binary, &parenthesized] {
+            assert_eq!(expression.span(), span);
+        }
+        let select = SelectStatement {
+            items: vec![SelectItem {
+                expression: parenthesized,
+                span,
+            }],
+            from: None,
+            where_clause: None,
+            order_by: Vec::new(),
+            span,
+        };
+        assert_eq!(Statement::Select(select).span(), span);
     }
 }

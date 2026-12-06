@@ -39,6 +39,23 @@ cargo clippy --manifest-path tsql-parser/Cargo.toml --all-targets --all-features
 cargo test --manifest-path tsql-parser/Cargo.toml --all-targets
 ```
 
+Measure source coverage with [cargo-llvm-cov](https://crates.io/crates/cargo-llvm-cov):
+
+```bash
+rustup toolchain install nightly --component llvm-tools-preview
+cargo install cargo-llvm-cov --locked
+python3 tsql-parser/scripts/coverage.py
+# Once all maintained crates are at the target:
+python3 tsql-parser/scripts/coverage.py --enforce --target 95
+```
+
+Coverage intentionally uses nightly LLVM branch instrumentation; the ordinary
+build, lint, and test gates remain on stable. The report is written to
+`tsql-parser/target/coverage/coverage-summary.md` with exact per-crate line,
+region, and branch counts. Integration-test files and `*_tests.rs` are explicitly
+classified as test-only; generated and intentionally untestable production files
+are reported separately. No production directory is broadly ignored.
+
 Run the parser smoke flow from this workspace:
 
 ```bash
@@ -62,7 +79,8 @@ hash drift, and missing license/privacy/IP approval. Each manifest identifies
 the original or approved provenance class, dialect, expected acceptance, content
 hash, and frozen normalized snapshot. The committed SQL and JSON files are the
 only public CI inputs; no external implementation, source tree, service, tool,
-credential, or runtime is required by this harness.
+credential, or runtime is required by this harness. Corpus files are forced to
+LF by `.gitattributes` so byte spans and hashes are stable across checkouts.
 
 Library consumers can implement `Subject` for normalized parser comparisons or
 `FixtureImporter` for reviewed SQL-only package producers. Both boundaries

@@ -6,7 +6,7 @@
     "case_id": "comment-leading",
     "dialect": "sqlserver-2025",
     "expected_acceptance": "accepted",
-    "source_sha256": "51f607cf6a4c5ecd55efac2a337a077413fb374170c64a15779f78b39999b96f",
+    "source_sha256": "06fc1b5610617940611db3c75bbe2312a48277a0d2e11b7cdb684e76b888ef81",
     "observation_sha256": "f9332f885a13c62d0243b4254c772fe4336eb39df966f0ae7f6980c49b3dd32c",
     "corpus_revision": "2026.12.1",
     "normalizer_revision": "public-neutral-normalizer-v1",

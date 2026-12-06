@@ -9,5 +9,8 @@ license.workspace = true
 tsql-differential = { path = "../tsql-differential" }
 tsql-parser = { path = "../tsql-facade" }
 
+[dev-dependencies]
+serde_json = "1"
+
 [lints]
 workspace = true

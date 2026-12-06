@@ -4,7 +4,7 @@ use tsql_model::{
     Statement, Token, TokenKind, UnaryOperator,
 };
 
-use super::HandwrittenParser;
+use super::{HandwrittenParser, ParserState};
 
 fn parse(sql: &str, tokens: &[(&str, TokenKind)]) -> Result<ParseOutput, EngineError> {
     let source = Source::new("parser-test", "query.sql", sql);
@@ -235,10 +235,13 @@ fn parses_literals_names_and_select_clauses() {
 
 #[test]
 fn parses_binary_literals_without_numeric_conversion() {
-    let output = parse("SELECT 0xCAFE", &[
-        ("SELECT", TokenKind::Keyword),
-        ("0xCAFE", TokenKind::BinaryLiteral),
-    ])
+    let output = parse(
+        "SELECT 0xCAFE",
+        &[
+            ("SELECT", TokenKind::Keyword),
+            ("0xCAFE", TokenKind::BinaryLiteral),
+        ],
+    )
     .expect("binary literal syntax should parse");
 
     assert!(matches!(
@@ -385,6 +388,222 @@ fn unsupported_select_modifier_returns_an_explicit_error() {
 }
 
 #[test]
+fn parses_every_supported_unary_and_binary_operator() {
+    let binary = [
+        ("OR", BinaryOperator::Or),
+        ("AND", BinaryOperator::And),
+        ("=", BinaryOperator::Equal),
+        ("!=", BinaryOperator::NotEqual),
+        ("<>", BinaryOperator::NotEqual),
+        ("<", BinaryOperator::Less),
+        ("<=", BinaryOperator::LessOrEqual),
+        (">", BinaryOperator::Greater),
+        (">=", BinaryOperator::GreaterOrEqual),
+        ("+", BinaryOperator::Add),
+        ("-", BinaryOperator::Subtract),
+        ("*", BinaryOperator::Multiply),
+        ("/", BinaryOperator::Divide),
+        ("%", BinaryOperator::Modulo),
+    ];
+    for (text, expected) in binary {
+        let kind = if matches!(text, "OR" | "AND") {
+            TokenKind::Keyword
+        } else {
+            TokenKind::Operator
+        };
+        let output = parse(
+            &format!("SELECT 1 {text} 2"),
+            &[
+                ("SELECT", TokenKind::Keyword),
+                ("1", TokenKind::Number),
+                (text, kind),
+                ("2", TokenKind::Number),
+            ],
+        )
+        .expect("operator should parse");
+        assert!(matches!(
+            &select(&output).items[0].expression,
+            Expression::Binary { operator, .. } if *operator == expected
+        ));
+    }
+
+    let unary = [
+        ("+", UnaryOperator::Plus),
+        ("-", UnaryOperator::Minus),
+        ("~", UnaryOperator::BitwiseNot),
+        ("NOT", UnaryOperator::Not),
+    ];
+    for (text, expected) in unary {
+        let kind = if text == "NOT" {
+            TokenKind::Keyword
+        } else {
+            TokenKind::Operator
+        };
+        let output = parse(
+            &format!("SELECT {text} 1"),
+            &[
+                ("SELECT", TokenKind::Keyword),
+                (text, kind),
+                ("1", TokenKind::Number),
+            ],
+        )
+        .expect("unary operator should parse");
+        assert!(matches!(
+            &select(&output).items[0].expression,
+            Expression::Unary { operator, .. } if *operator == expected
+        ));
+    }
+}
+
+#[test]
+fn unsupported_select_modifiers_share_one_explicit_contract() {
+    for modifier in ["ALL", "DISTINCT", "TOP", "PERCENT"] {
+        let error = parse(
+            &format!("SELECT {modifier} 1"),
+            &[
+                ("SELECT", TokenKind::Keyword),
+                (modifier, TokenKind::Keyword),
+                ("1", TokenKind::Number),
+            ],
+        )
+        .expect_err("modifier should be explicitly unsupported");
+        assert_eq!(error, EngineError::Unsupported("select modifiers"));
+    }
+}
+
+#[test]
+fn parser_recovers_missing_clauses_and_names_without_fabricating_nodes() {
+    let cases = [
+        ("SELECT", "PARSER_EXPECTED_EXPRESSION"),
+        ("SELECT FROM", "PARSER_EXPECTED_TOKEN"),
+        ("SELECT 1 WHERE", "PARSER_EXPECTED_EXPRESSION"),
+        ("SELECT a.", "PARSER_EXPECTED_TOKEN"),
+        ("SELECT , 1", "PARSER_UNCONSUMED_INPUT"),
+    ];
+
+    for (sql, expected_code) in cases {
+        let tokens: &[(&str, TokenKind)] = match sql {
+            "SELECT" => &[("SELECT", TokenKind::Keyword)],
+            "SELECT FROM" => &[("SELECT", TokenKind::Keyword), ("FROM", TokenKind::Keyword)],
+            "SELECT 1 WHERE" => &[
+                ("SELECT", TokenKind::Keyword),
+                ("1", TokenKind::Number),
+                ("WHERE", TokenKind::Keyword),
+            ],
+            "SELECT a." => &[
+                ("SELECT", TokenKind::Keyword),
+                ("a", TokenKind::Identifier),
+                (".", TokenKind::Punctuation),
+            ],
+            "SELECT , 1" => &[
+                ("SELECT", TokenKind::Keyword),
+                (",", TokenKind::Punctuation),
+                ("1", TokenKind::Number),
+            ],
+            _ => unreachable!(),
+        };
+        let output = parse(sql, tokens).expect("recovery should return diagnostics");
+        assert!(
+            output
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == expected_code),
+            "missing {expected_code} for {sql}: {:?}",
+            output.diagnostics
+        );
+        assert!(output.script.statements.len() <= 1);
+    }
+}
+
+#[test]
+fn unsupported_wildcards_and_unknown_operators_follow_distinct_contracts() {
+    let wildcard = parse(
+        "SELECT *",
+        &[("SELECT", TokenKind::Keyword), ("*", TokenKind::Operator)],
+    )
+    .expect_err("wildcard remains unsupported");
+    assert_eq!(wildcard, EngineError::Unsupported("wildcard select items"));
+
+    let output = parse(
+        "SELECT 1 ? 2",
+        &[
+            ("SELECT", TokenKind::Keyword),
+            ("1", TokenKind::Number),
+            ("?", TokenKind::Operator),
+            ("2", TokenKind::Number),
+        ],
+    )
+    .expect("unknown operator should recover");
+    assert!(output
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == "PARSER_UNCONSUMED_INPUT"));
+}
+
+#[test]
+fn recovers_from_missing_operands_in_nested_expressions() {
+    for (sql, tokens) in [
+        (
+            "SELECT ()",
+            &[
+                ("SELECT", TokenKind::Keyword),
+                ("(", TokenKind::Punctuation),
+                (")", TokenKind::Punctuation),
+            ][..],
+        ),
+        (
+            "SELECT 1 +",
+            &[
+                ("SELECT", TokenKind::Keyword),
+                ("1", TokenKind::Number),
+                ("+", TokenKind::Operator),
+            ][..],
+        ),
+        (
+            "SELECT +",
+            &[("SELECT", TokenKind::Keyword), ("+", TokenKind::Operator)][..],
+        ),
+        (
+            "SELECT 1 ORDER BY",
+            &[
+                ("SELECT", TokenKind::Keyword),
+                ("1", TokenKind::Number),
+                ("ORDER", TokenKind::Keyword),
+                ("BY", TokenKind::Keyword),
+            ][..],
+        ),
+    ] {
+        let output = parse(sql, tokens).expect("missing operand should recover");
+        assert!(!output.diagnostics.is_empty(), "no diagnostic for {sql}");
+    }
+}
+
+#[test]
+fn recovery_stops_at_each_clause_and_punctuation_boundary() {
+    for separator in [",", ";", "FROM", "WHERE", "ORDER", ")"] {
+        let sql = format!("SELECT bad bad {separator}");
+        let separator_kind = match separator {
+            "," | ";" | ")" => TokenKind::Punctuation,
+            _ => TokenKind::Keyword,
+        };
+        let output = parse(
+            &sql,
+            &[
+                ("SELECT", TokenKind::Keyword),
+                ("bad", TokenKind::Unknown),
+                ("bad", TokenKind::Unknown),
+                (separator, separator_kind),
+            ],
+        )
+        .expect("recovery boundary should not panic");
+        assert!(matches!(
+            output.script.statements.as_slice(),
+            [Statement::Select(_)]
+        ));
+    }
+}
+
+#[test]
 fn rejects_tokens_that_do_not_match_the_source() {
     let source = Source::new("invalid", "query.sql", "SELECT x");
     let tokens = vec![
@@ -439,6 +658,84 @@ fn rejects_lex_output_without_an_eof_token() {
         error,
         EngineError::InvalidInput("lex output must end with an EOF token".to_owned())
     );
+}
+
+#[test]
+fn accepts_an_empty_stream_and_rejects_empty_nonempty_source_tokens() {
+    let empty = parse("", &[]).expect("empty source is a valid empty script");
+    assert_eq!(empty.script.statements.len(), 0);
+    assert_eq!(empty.script.span, Span::empty(0));
+
+    let source = Source::new("invalid", "query.sql", "SELECT");
+    let error = HandwrittenParser
+        .parse(
+            &source,
+            &Dialect::sql_server(SqlServerVersion::SqlServer2025),
+            LexOutput {
+                tokens: Vec::new(),
+                diagnostics: Vec::new(),
+            },
+        )
+        .expect_err("nonempty source cannot have an empty token stream");
+    assert_eq!(
+        error,
+        EngineError::InvalidInput("lex output has no EOF token".to_owned())
+    );
+}
+
+#[test]
+fn rejects_eof_before_the_final_token_and_invalid_spans() {
+    let source = Source::new("invalid", "query.sql", "é");
+    for tokens in [
+        vec![
+            Token {
+                kind: TokenKind::Eof,
+                span: Span::empty(source.text.len()),
+                text: String::new(),
+                leading_trivia: Vec::new(),
+            },
+            Token {
+                kind: TokenKind::Identifier,
+                span: Span::new(0, 2).expect("range"),
+                text: "é".to_owned(),
+                leading_trivia: Vec::new(),
+            },
+        ],
+        vec![Token {
+            kind: TokenKind::Eof,
+            span: Span::empty(1),
+            text: String::new(),
+            leading_trivia: Vec::new(),
+        }],
+        vec![Token {
+            kind: TokenKind::Eof,
+            span: Span::new(0, 3).expect("syntactic range"),
+            text: String::new(),
+            leading_trivia: Vec::new(),
+        }],
+    ] {
+        let error = HandwrittenParser
+            .parse(
+                &source,
+                &Dialect::sql_server(SqlServerVersion::SqlServer2025),
+                LexOutput {
+                    tokens,
+                    diagnostics: Vec::new(),
+                },
+            )
+            .expect_err("invalid token stream must fail");
+        assert!(matches!(error, EngineError::InvalidInput(_)));
+    }
+}
+
+#[test]
+fn parser_state_fallbacks_are_progress_safe() {
+    let source = Source::new("state", "query.sql", "");
+    let mut state = ParserState::new(&source, Vec::new());
+    assert_eq!(state.current().kind, TokenKind::Eof);
+    assert_eq!(state.previous_span(), Span::empty(0));
+    assert_eq!(state.advance().kind, TokenKind::Eof);
+    assert_eq!(state.position, 0);
 }
 
 fn diagnostic_codes(diagnostics: &[Diagnostic]) -> Vec<&str> {

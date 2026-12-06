@@ -413,3 +413,311 @@ pub(crate) fn parse_dialect(value: &str) -> Result<Dialect, EngineError> {
 fn normalize_diagnostic_code(code: &str) -> String {
     code.strip_prefix("TSQL_").unwrap_or(code).to_owned()
 }
+
+#[cfg(test)]
+mod tests {
+    use tsql_api::{EngineError, LexOutput, ParseOutput};
+    use tsql_model::{
+        Diagnostic, DiagnosticSeverity, Dialect, Script, SelectStatement, Source, Span,
+        SqlServerVersion, Statement, Token, TokenKind, Trivia, TriviaKind,
+    };
+
+    use super::{
+        dialect_id, normalize_diagnostic_code, parse_dialect, sha256_hex, AstFingerprint,
+        ComparisonCase, ComparisonOutcome, DiagnosticFingerprint, DifferentialHarness,
+        FrozenSnapshot, MissingSnapshotStore, NormalizedObservation, ReviewMetadata, ReviewStatus,
+        SnapshotManifest, SnapshotStore, Subject, TokenFingerprint, SNAPSHOT_SCHEMA_VERSION,
+    };
+
+    fn dialect(version: SqlServerVersion) -> Dialect {
+        Dialect::sql_server(version)
+    }
+
+    fn case() -> ComparisonCase {
+        ComparisonCase {
+            id: "coverage-case".to_owned(),
+            source: Source::new("coverage-case", "coverage.sql", "SELECT 1;"),
+            dialect: dialect(SqlServerVersion::SqlServer2025),
+        }
+    }
+
+    fn review() -> ReviewMetadata {
+        ReviewMetadata {
+            status: ReviewStatus::Approved,
+            license_review_id: "license".to_owned(),
+            privacy_review_id: "privacy".to_owned(),
+            ip_review_id: "ip".to_owned(),
+            reviewers: vec!["reviewer".to_owned()],
+        }
+    }
+
+    fn observation() -> NormalizedObservation {
+        NormalizedObservation {
+            ast: AstFingerprint {
+                statements: vec!["select".to_owned()],
+            },
+            tokens: vec![TokenFingerprint {
+                kind: "Keyword".to_owned(),
+                text: "SELECT".to_owned(),
+                start: 0,
+                end: 6,
+                leading_trivia: Vec::new(),
+            }],
+            diagnostics: Vec::new(),
+        }
+    }
+
+    fn snapshot(case: &ComparisonCase) -> FrozenSnapshot {
+        let observation = observation();
+        FrozenSnapshot {
+            manifest: SnapshotManifest {
+                schema_version: SNAPSHOT_SCHEMA_VERSION,
+                profile_id: "profile".to_owned(),
+                profile_version: 1,
+                case_id: case.id.clone(),
+                dialect: dialect_id(&case.dialect).to_owned(),
+                expected_acceptance: super::ExpectedAcceptance::Accepted,
+                source_sha256: sha256_hex(case.source.text.as_bytes()),
+                observation_sha256: observation.sha256().expect("known JSON serializes"),
+                corpus_revision: "corpus".to_owned(),
+                normalizer_revision: "normalizer".to_owned(),
+                generated_at_utc: "2026-01-01T00:00:00Z".to_owned(),
+                review: review(),
+            },
+            observation,
+        }
+    }
+
+    struct StaticSubject(NormalizedObservation);
+
+    impl Subject for StaticSubject {
+        fn name(&self) -> &'static str {
+            "static"
+        }
+
+        fn observe(&self, _case: &ComparisonCase) -> Result<NormalizedObservation, EngineError> {
+            Ok(self.0.clone())
+        }
+    }
+
+    struct StaticSnapshots(FrozenSnapshot);
+
+    impl SnapshotStore for StaticSnapshots {
+        fn load(&self, _case: &ComparisonCase) -> Result<FrozenSnapshot, EngineError> {
+            Ok(self.0.clone())
+        }
+    }
+
+    struct FailingSubject;
+
+    impl Subject for FailingSubject {
+        fn name(&self) -> &'static str {
+            "failing"
+        }
+
+        fn observe(&self, _case: &ComparisonCase) -> Result<NormalizedObservation, EngineError> {
+            Err(EngineError::InvalidInput("subject failed".to_owned()))
+        }
+    }
+
+    #[test]
+    fn normalizes_ast_token_trivia_and_diagnostics() {
+        let span = Span::new(0, 1).expect("range");
+        let output = ParseOutput {
+            script: Script {
+                statements: vec![
+                    Statement::Empty { span },
+                    Statement::Unknown { span },
+                    Statement::Select(SelectStatement {
+                        items: Vec::new(),
+                        from: None,
+                        where_clause: None,
+                        order_by: Vec::new(),
+                        span,
+                    }),
+                ],
+                span,
+            },
+            diagnostics: vec![
+                Diagnostic {
+                    severity: DiagnosticSeverity::Warning,
+                    code: "TSQL_WARN_DEMO".to_owned(),
+                    message: "warning".to_owned(),
+                    span: None,
+                },
+                Diagnostic {
+                    severity: DiagnosticSeverity::Error,
+                    code: "OTHER".to_owned(),
+                    message: "error".to_owned(),
+                    span: Some(span),
+                },
+            ],
+        };
+        let tokens = vec![TokenFingerprint {
+            kind: "Identifier".to_owned(),
+            text: "demo".to_owned(),
+            start: 0,
+            end: 4,
+            leading_trivia: Vec::new(),
+        }];
+
+        let normalized = NormalizedObservation::from_parse(&output, tokens);
+        assert_eq!(normalized.ast.statements, ["empty", "unknown", "select"]);
+        assert_eq!(
+            normalized.diagnostics,
+            [
+                DiagnosticFingerprint {
+                    severity: "Warning".to_owned(),
+                    code: "WARN_DEMO".to_owned(),
+                    start: None,
+                    end: None,
+                },
+                DiagnosticFingerprint {
+                    severity: "Error".to_owned(),
+                    code: "OTHER".to_owned(),
+                    start: Some(0),
+                    end: Some(1),
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn lexical_failure_normalization_preserves_every_byte_and_span() {
+        let token = Token {
+            kind: TokenKind::Unknown,
+            span: Span::new(1, 4).expect("range"),
+            text: "'x'".to_owned(),
+            leading_trivia: vec![Trivia {
+                kind: TriviaKind::Whitespace,
+                span: Span::new(0, 1).expect("range"),
+                text: " ".to_owned(),
+            }],
+        };
+        let lexed = LexOutput {
+            tokens: vec![token],
+            diagnostics: vec![Diagnostic {
+                severity: DiagnosticSeverity::Error,
+                code: "TSQL_LEX_BAD".to_owned(),
+                message: "bad".to_owned(),
+                span: Some(Span::new(1, 4).expect("range")),
+            }],
+        };
+
+        let normalized = NormalizedObservation::from_lexical_failure(&lexed);
+        assert_eq!(normalized.ast.statements, ["unknown"]);
+        assert_eq!(normalized.tokens[0].kind, "Unknown");
+        assert_eq!(normalized.tokens[0].leading_trivia[0].kind, "Whitespace");
+        assert_eq!(normalized.diagnostics[0].code, "LEX_BAD");
+    }
+
+    #[test]
+    fn review_validation_covers_each_missing_approval_field() {
+        let mut pending = review();
+        pending.status = ReviewStatus::Pending;
+        assert!(pending
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("approved"));
+
+        for field in 0..5 {
+            let mut incomplete = review();
+            match field {
+                0 => incomplete.license_review_id.clear(),
+                1 => incomplete.privacy_review_id.clear(),
+                2 => incomplete.ip_review_id.clear(),
+                3 => incomplete.reviewers.clear(),
+                4 => incomplete.reviewers[0].clear(),
+                _ => unreachable!(),
+            }
+            assert!(incomplete
+                .validate()
+                .expect_err("review is incomplete")
+                .to_string()
+                .contains("review"));
+        }
+    }
+
+    #[test]
+    fn snapshot_validation_rejects_every_identity_drift() {
+        let case = case();
+        for drift in 0..11 {
+            let mut invalid = snapshot(&case);
+            match drift {
+                0 => invalid.manifest.schema_version += 1,
+                1 => invalid.manifest.profile_version = 0,
+                2 => invalid.manifest.profile_id.clear(),
+                3 => invalid.manifest.normalizer_revision.clear(),
+                4 => invalid.manifest.corpus_revision.clear(),
+                5 => invalid.manifest.generated_at_utc.clear(),
+                6 => invalid.manifest.case_id = "other".to_owned(),
+                7 => invalid.manifest.dialect = "sqlserver-2022".to_owned(),
+                8 => invalid.manifest.source_sha256 = "wrong".to_owned(),
+                9 => {
+                    invalid.observation.ast.statements[0] = "changed".to_owned();
+                }
+                10 => invalid.manifest.review.status = ReviewStatus::Rejected,
+                _ => unreachable!(),
+            }
+            assert!(invalid.validate(&case).is_err(), "drift {drift} accepted");
+        }
+        snapshot(&case)
+            .validate(&case)
+            .expect("unchanged reviewed snapshot is valid");
+    }
+
+    #[test]
+    fn comparison_and_rendering_cover_match_mismatch_and_missing_snapshot() {
+        let case = case();
+        let expected = snapshot(&case);
+        let harness = DifferentialHarness::new(
+            StaticSubject(expected.observation.clone()),
+            StaticSnapshots(expected.clone()),
+        );
+        assert_eq!(
+            harness.compare(&case).expect("match"),
+            ComparisonOutcome::Match
+        );
+        assert!(ComparisonOutcome::Match
+            .render(&case)
+            .expect("render match")
+            .starts_with("MATCH "));
+
+        let mut actual = expected.observation.clone();
+        actual.ast.statements[0] = "different".to_owned();
+        let mismatch =
+            DifferentialHarness::new(StaticSubject(actual), StaticSnapshots(expected.clone()))
+                .compare(&case)
+                .expect("mismatch result");
+        assert!(matches!(mismatch, ComparisonOutcome::Mismatch { .. }));
+        assert!(mismatch
+            .render(&case)
+            .expect("render mismatch")
+            .contains("MISMATCH coverage-case (static)"));
+
+        let error = DifferentialHarness::new(FailingSubject, StaticSnapshots(expected))
+            .compare(&case)
+            .expect_err("subject error must propagate");
+        assert!(error.to_string().contains("subject failed"));
+
+        let error = DifferentialHarness::new(StaticSubject(observation()), MissingSnapshotStore)
+            .compare(&case)
+            .expect_err("missing snapshot must fail");
+        assert!(error.to_string().contains("missing snapshot"));
+    }
+
+    #[test]
+    fn dialect_and_diagnostic_helpers_cover_supported_and_unsupported_values() {
+        assert_eq!(
+            parse_dialect("sqlserver-2022").expect("supported"),
+            dialect(SqlServerVersion::SqlServer2022)
+        );
+        assert!(parse_dialect("unknown").is_err());
+        assert_eq!(
+            normalize_diagnostic_code("TSQL_PARSER_EXPECTED"),
+            "PARSER_EXPECTED"
+        );
+        assert_eq!(normalize_diagnostic_code("CUSTOM"), "CUSTOM");
+    }
+}

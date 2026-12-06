@@ -12,16 +12,19 @@ use tsql_parser::{
 fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
     match arguments.as_slice() {
+        [command] if command == "verify" => usage(),
         [command, manifest] if command == "verify" => verify_corpus(manifest),
         [sql] => parse_sql(sql),
         [command, sql] if command == "parse" => parse_sql(sql),
-        _ => {
-            eprintln!(
-                "usage:\n  tsql-parser-cli <T-SQL>\n  tsql-parser-cli parse <T-SQL>\n  tsql-parser-cli verify <CORPUS-MANIFEST>"
-            );
-            ExitCode::from(2)
-        }
+        _ => usage(),
     }
+}
+
+fn usage() -> ExitCode {
+    eprintln!(
+        "usage:\n  tsql-parser-cli <T-SQL>\n  tsql-parser-cli parse <T-SQL>\n  tsql-parser-cli verify <CORPUS-MANIFEST>"
+    );
+    ExitCode::from(2)
 }
 
 fn verify_corpus(manifest: &str) -> ExitCode {
@@ -57,15 +60,13 @@ fn verify_corpus(manifest: &str) -> ExitCode {
             ComparisonOutcome::Match => {
                 println!(
                     "VALID {} {} {}",
-                    fixture.manifest.case_id,
-                    fixture.manifest.dialect,
-                    fixture.manifest.profile_id
+                    fixture.manifest.case_id, fixture.manifest.dialect, fixture.manifest.profile_id
                 );
             }
-            mismatch => {
+            outcome @ ComparisonOutcome::Mismatch { .. } => {
                 eprintln!(
                     "{}",
-                    mismatch
+                    outcome
                         .render(&case)
                         .unwrap_or_else(|error| format!("could not render mismatch: {error}"))
                 );

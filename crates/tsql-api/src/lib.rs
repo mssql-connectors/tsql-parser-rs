@@ -148,11 +148,11 @@ fn walk_expression(visitor: &mut dyn AstVisitor, expression: &Expression) {
 #[cfg(test)]
 mod tests {
     use tsql_model::{
-        BinaryOperator, Expression, Identifier, Literal, LiteralKind, Name, Script, SelectItem,
-        SelectStatement, Span, Statement,
+        BinaryOperator, Expression, Identifier, Literal, LiteralKind, Name, OrderByItem, Script,
+        SelectItem, SelectStatement, Span, Statement, UnaryOperator,
     };
 
-    use super::{walk_script, AstVisitor};
+    use super::{walk_script, AstVisitor, EngineError};
 
     #[derive(Default)]
     struct Counter {
@@ -161,6 +161,10 @@ mod tests {
         expressions: usize,
         names: usize,
         identifiers: usize,
+        selects: usize,
+        items: usize,
+        order_by: usize,
+        literals: usize,
     }
 
     impl AstVisitor for Counter {
@@ -170,6 +174,18 @@ mod tests {
 
         fn visit_statement(&mut self, _statement: &tsql_model::Statement) {
             self.statements += 1;
+        }
+
+        fn visit_select_statement(&mut self, _statement: &SelectStatement) {
+            self.selects += 1;
+        }
+
+        fn visit_select_item(&mut self, _item: &SelectItem) {
+            self.items += 1;
+        }
+
+        fn visit_order_by_item(&mut self, _item: &OrderByItem) {
+            self.order_by += 1;
         }
 
         fn visit_expression(&mut self, _expression: &Expression) {
@@ -183,7 +199,15 @@ mod tests {
         fn visit_identifier(&mut self, _identifier: &Identifier) {
             self.identifiers += 1;
         }
+
+        fn visit_literal(&mut self, _literal: &Literal) {
+            self.literals += 1;
+        }
     }
+
+    struct NoopVisitor;
+
+    impl AstVisitor for NoopVisitor {}
 
     #[test]
     fn visitor_walks_the_root_before_children() {
@@ -225,10 +249,96 @@ mod tests {
         let mut counter = Counter::default();
 
         walk_script(&mut counter, &script);
+        walk_script(&mut NoopVisitor, &script);
 
         assert_eq!(counter.statements, 1);
         assert_eq!(counter.expressions, 3);
         assert_eq!(counter.names, 1);
         assert_eq!(counter.identifiers, 1);
+        assert_eq!(counter.selects, 1);
+        assert_eq!(counter.items, 1);
+        assert_eq!(counter.literals, 1);
+    }
+
+    #[test]
+    fn visitor_dispatches_every_expression_and_select_surface() {
+        let span = Span::empty(4);
+        let literal = || {
+            Expression::Literal(Literal {
+                kind: LiteralKind::Number,
+                text: "1".to_owned(),
+                span,
+            })
+        };
+        let name = || Name {
+            parts: vec![Identifier {
+                text: "value".to_owned(),
+                span,
+            }],
+            span,
+        };
+        let select = SelectStatement {
+            items: vec![
+                SelectItem {
+                    expression: Expression::Unary {
+                        operator: UnaryOperator::Minus,
+                        operand: Box::new(Expression::Parenthesized {
+                            expression: Box::new(literal()),
+                            span,
+                        }),
+                        span,
+                    },
+                    span,
+                },
+                SelectItem {
+                    expression: Expression::Name(name()),
+                    span,
+                },
+            ],
+            from: Some(name()),
+            where_clause: Some(Expression::Binary {
+                left: Box::new(literal()),
+                operator: BinaryOperator::Equal,
+                right: Box::new(Expression::Name(name())),
+                span,
+            }),
+            order_by: vec![OrderByItem {
+                expression: literal(),
+                span,
+            }],
+            span,
+        };
+        let script = Script {
+            statements: vec![
+                Statement::Unknown { span },
+                Statement::Empty { span },
+                Statement::Select(select),
+            ],
+            span,
+        };
+        let mut counter = Counter::default();
+
+        walk_script(&mut counter, &script);
+
+        assert_eq!(counter.statements, 3);
+        assert_eq!(counter.selects, 1);
+        assert_eq!(counter.items, 2);
+        assert_eq!(counter.order_by, 1);
+        assert_eq!(counter.names, 3);
+        assert_eq!(counter.identifiers, 3);
+        assert_eq!(counter.literals, 3);
+        assert_eq!(counter.expressions, 8);
+    }
+
+    #[test]
+    fn engine_errors_have_stable_messages() {
+        assert_eq!(
+            EngineError::Unsupported("generator").to_string(),
+            "unsupported: generator"
+        );
+        assert_eq!(
+            EngineError::InvalidInput("bad tokens".to_owned()).to_string(),
+            "invalid input: bad tokens"
+        );
     }
 }

@@ -340,6 +340,8 @@ alone is insufficient.
 - generation idempotence / all generated declared cases;
 - fuzz crash-free executions and unique crash count;
 - throughput and peak RSS for fixed large-script benchmarks.
+- line, region, and branch coverage for every maintained crate, reported with
+  exact covered/total counts and explicit test-only/generated classifications.
 
 A support-family row declares `experimental`, `supported`, or `unsupported`,
 syntax subfamily, dialect, minimum required corpus count, expected known
@@ -348,6 +350,32 @@ invariant tests (spans, no panic, source preservation) and at least 99% frozen
 snapshot agreement on the audited corpus; deviations require an issue-linked,
 construct-level exception. The initial bootstrap matrix declares DI contracts
 only; grammar rows remain unimplemented until Stage 1/2 evidence exists.
+
+### Test and coverage requirement
+
+Every maintained module must have both unit tests and integration coverage. The
+required target is at least 95% line, region, and branch coverage per maintained
+crate. Tests must exercise observable behavior rather than constants/accessors:
+boundary and malformed inputs, no-panic guarantees, public API contracts,
+dependency injection/replacement, lexer/parser/generator interactions,
+diagnostics and recovery, snapshots, corpus drift, CLI exit behavior, and
+round-trip/unsupported behavior.
+
+`cargo-llvm-cov` on nightly LLVM branch instrumentation is the reproducible
+measurement tool; normal build, lint, and test jobs remain on stable. The
+checked-in reporting script runs all workspace targets/features, emits raw JSON
+plus a Markdown per-crate report, classifies only explicit test-only, generated,
+or intentionally untestable files, and can fail below 95% with `--enforce`. CI
+always publishes the exact report and LCOV/raw JSON artifacts. While a maintained
+crate is below 95%, the milestone report must list the exact measured gap, its
+uncovered behavior, the next test cases, and the blocker if one exists; snapshots
+are never changed merely to improve coverage.
+
+Once all maintained crates have met 95% consistently on Linux for two consecutive
+validated revisions, the coverage job becomes a required merge/release gate by
+running `coverage.py --enforce --target 95`. New source is ineligible for a broad
+coverage exclusion. Any generated or genuinely untestable file requires a
+file-specific rationale, owner, removal/reassessment date, and CI report entry.
 
 ## 9. Agentic parallel work decomposition
 
@@ -392,12 +420,14 @@ Subsequent required gates:
 4. load only committed SQL/JSON compatibility fixtures, validate every manifest
    hash and approval field, and compare normalized Rust results to frozen
    expectations;
-5. run short fuzz smoke with fixed time, then nightly extended fuzz;
-6. enforce support-matrix thresholds and reject denominator/corpus regressions;
-7. benchmark fixed large inputs and fail material regressions beyond a reviewed
+5. measure exact per-crate line/region/branch coverage and publish raw/report
+   artifacts; enforce at least 95% for every maintained crate once stable;
+6. run short fuzz smoke with fixed time, then nightly extended fuzz;
+7. enforce support-matrix thresholds and reject denominator/corpus regressions;
+8. benchmark fixed large inputs and fail material regressions beyond a reviewed
    baseline;
-8. block Learn provenance records that are stale, unreviewed, or missing mapping;
-9. block snapshot or fixture additions with external-project identifiers, raw
+9. block Learn provenance records that are stale, unreviewed, or missing mapping;
+10. block snapshot or fixture additions with external-project identifiers, raw
    implementation references, missing reviews, or unverifiable hashes.
 
 Failures are never hidden by snapshots: updates require a reviewed semantic diff,

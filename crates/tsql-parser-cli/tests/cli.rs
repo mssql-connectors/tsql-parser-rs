@@ -1,0 +1,189 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use tsql_differential::sha256_hex;
+
+fn cli() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_tsql-parser-cli"))
+}
+
+fn text(output: &[u8]) -> String {
+    String::from_utf8_lossy(output).into_owned()
+}
+
+static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
+
+fn copied_corpus() -> PathBuf {
+    let root = std::env::temp_dir().join(format!(
+        "tsql-cli-{}-{}",
+        std::process::id(),
+        NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed)
+    ));
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance");
+    copy_tree(&source, &root);
+    root
+}
+
+fn copy_tree(source: &Path, destination: &Path) {
+    fs::create_dir_all(destination).expect("create temp directory");
+    for entry in fs::read_dir(source).expect("read source directory") {
+        let entry = entry.expect("read source entry");
+        let target = destination.join(entry.file_name());
+        if entry.file_type().expect("entry type").is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).expect("copy source file");
+        }
+    }
+}
+
+#[test]
+fn default_pipeline_parses_supported_select_expression() {
+    let output: Output = cli()
+        .args(["parse", "SELECT 0xCAFE + 1;"])
+        .output()
+        .expect("run CLI");
+
+    assert!(output.status.success());
+    assert_eq!(text(&output.stdout), "parsed 1 statement(s)\n");
+    assert_eq!(output.stderr.len(), 0);
+}
+
+#[test]
+fn unsupported_syntax_fails_explicitly() {
+    let output = cli().arg("INSERT 1;").output().expect("run CLI");
+
+    assert!(!output.status.success());
+    assert!(
+        text(&output.stderr).contains("unsupported: statement syntax"),
+        "stderr was {}",
+        text(&output.stderr)
+    );
+}
+
+#[test]
+fn corpus_verification_executes_the_concrete_pipeline() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/manifest.json");
+    let output = cli()
+        .args(["verify", manifest.to_str().expect("UTF-8 test path")])
+        .output()
+        .expect("run CLI");
+
+    assert!(
+        output.status.success(),
+        "stderr was {}",
+        text(&output.stderr)
+    );
+    let stdout = text(&output.stdout);
+    assert!(stdout.contains("VALID select-literal"));
+    assert!(stdout.contains("verified 3 fixture(s)"));
+}
+
+#[test]
+fn malformed_invocation_returns_usage() {
+    let output = cli().arg("verify").output().expect("run CLI");
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).contains("usage:"));
+}
+
+#[test]
+fn missing_arguments_return_usage_without_parsing() {
+    let output = cli().output().expect("run CLI");
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).contains("usage:"));
+}
+
+#[test]
+fn parser_diagnostics_and_unavailable_corpus_fail_closed() {
+    let malformed = cli().arg("SELECT 'unterminated").output().expect("run CLI");
+    assert!(!malformed.status.success());
+    assert!(text(&malformed.stderr).contains("LEX_UNTERMINATED_STRING"));
+
+    let missing = cli()
+        .args(["verify", "does-not-exist.json"])
+        .output()
+        .expect("run CLI");
+    assert!(!missing.status.success());
+    assert!(text(&missing.stderr).contains("corpus verification failed"));
+}
+
+#[test]
+fn corpus_mismatch_is_reported_with_both_sides() {
+    let root = copied_corpus();
+    let snapshot_path = root.join("snapshots/select-literal.json");
+    let mut snapshot: tsql_differential::FrozenSnapshot =
+        serde_json::from_str(&fs::read_to_string(&snapshot_path).expect("read snapshot"))
+            .expect("parse snapshot");
+    snapshot.observation.ast.statements[0] = "different".to_owned();
+    snapshot.manifest.observation_sha256 = snapshot
+        .observation
+        .sha256()
+        .expect("known normalized value serializes");
+    let serialized = serde_json::to_string_pretty(&snapshot).expect("serialize snapshot");
+    fs::write(&snapshot_path, &serialized).expect("write snapshot");
+
+    let manifest = root.join("manifest.json");
+    let output = cli()
+        .args(["verify", manifest.to_str().expect("UTF-8 path")])
+        .output()
+        .expect("run CLI");
+
+    let _ = fs::remove_dir_all(&root);
+    assert!(!output.status.success());
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.contains("MISMATCH select-literal"),
+        "stderr was {stderr}"
+    );
+    assert!(stderr.contains("--- expected"));
+    assert!(stderr.contains("+++ actual"));
+}
+
+#[test]
+fn concrete_subject_errors_are_reported_per_fixture() {
+    let root = copied_corpus();
+    let sql = "INSERT 1;\n";
+    fs::write(root.join("sql/select-literal.sql"), sql).expect("replace SQL");
+    let hash = sha256_hex(sql.as_bytes());
+
+    for path in [
+        root.join("fixtures/select-literal.json"),
+        root.join("snapshots/select-literal.json"),
+    ] {
+        let mut value: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).expect("read JSON"))
+                .expect("parse JSON");
+        let target = if path
+            .components()
+            .any(|part| part.as_os_str() == "snapshots")
+        {
+            &mut value["manifest"]["source_sha256"]
+        } else {
+            &mut value["source_sha256"]
+        };
+        *target = hash.clone().into();
+        fs::write(
+            &path,
+            serde_json::to_string_pretty(&value).expect("serialize JSON"),
+        )
+        .expect("write JSON");
+    }
+
+    let manifest = root.join("manifest.json");
+    let output = cli()
+        .args(["verify", manifest.to_str().expect("UTF-8 path")])
+        .output()
+        .expect("run CLI");
+    let _ = fs::remove_dir_all(&root);
+
+    assert!(!output.status.success());
+    assert!(
+        text(&output.stderr).contains("unsupported: statement syntax"),
+        "stderr was {}",
+        text(&output.stderr)
+    );
+}

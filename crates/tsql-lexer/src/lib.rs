@@ -742,6 +742,67 @@ mod tests {
     }
 
     #[test]
+    fn distinguishes_complete_and_unterminated_prefixed_delimiters() {
+        let complete = lex("n'ok''ay' \"quoted\" [bracketed]]name]");
+        assert_eq!(
+            complete
+                .tokens
+                .iter()
+                .map(|token| token.kind)
+                .collect::<Vec<_>>(),
+            [
+                TokenKind::StringLiteral,
+                TokenKind::Identifier,
+                TokenKind::Identifier,
+                TokenKind::Eof
+            ]
+        );
+
+        for (source, expected_kind, expected_code) in [
+            ("N'open", TokenKind::Unknown, "TSQL_LEX_UNTERMINATED_STRING"),
+            (
+                "\"open",
+                TokenKind::Identifier,
+                "TSQL_LEX_UNTERMINATED_QUOTED_IDENTIFIER",
+            ),
+            (
+                "[open",
+                TokenKind::Identifier,
+                "TSQL_LEX_UNTERMINATED_BRACKETED_IDENTIFIER",
+            ),
+        ] {
+            let output = lex(source);
+            assert_eq!(output.tokens[0].kind, expected_kind);
+            assert_eq!(output.diagnostics[0].code, expected_code);
+        }
+    }
+
+    #[test]
+    fn covers_numeric_and_operator_boundaries() {
+        let output = lex(".5 1. 1e2 1e-2 0XFACE :: && || -> !< !> ? @@name");
+        assert_eq!(output.diagnostics, []);
+        assert!(output
+            .tokens
+            .iter()
+            .any(|token| token.kind == TokenKind::BinaryLiteral && token.text == "0XFACE"));
+        assert!(output
+            .tokens
+            .iter()
+            .filter(|token| token.kind == TokenKind::Operator)
+            .any(|token| token.text == "->"));
+
+        let invalid = lex("0X 1e-");
+        assert_eq!(
+            invalid
+                .diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.code.as_str())
+                .collect::<Vec<_>>(),
+            ["TSQL_LEX_INVALID_HEX_LITERAL", "TSQL_LEX_INVALID_EXPONENT"]
+        );
+    }
+
+    #[test]
     fn arbitrary_utf8_smoke_never_panics_or_loses_boundaries() {
         let alphabet = [
             'a', 'Z', '0', '\'', '[', ']', '/', '*', '\n', '🙂', '中', '@',

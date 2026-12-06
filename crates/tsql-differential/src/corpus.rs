@@ -7,8 +7,8 @@ use tsql_api::EngineError;
 use tsql_model::Source;
 
 use crate::{
-    dialect_id, parse_dialect, sha256_hex, snapshot_error, ComparisonCase, ExpectedAcceptance,
-    FrozenSnapshot, ReviewMetadata, IMPORT_SCHEMA_VERSION,
+    parse_dialect, sha256_hex, snapshot_error, ComparisonCase, ExpectedAcceptance, FrozenSnapshot,
+    ReviewMetadata, IMPORT_SCHEMA_VERSION,
 };
 
 pub const CORPUS_SCHEMA_VERSION: u32 = 1;
@@ -350,20 +350,6 @@ fn validate_snapshot(
     }
 
     snapshot.validate(&case)?;
-    validate_snapshot_dialect(&fixture.dialect, snapshot)
-}
-
-fn validate_snapshot_dialect(
-    fixture_dialect: &str,
-    snapshot: &FrozenSnapshot,
-) -> Result<(), EngineError> {
-    if snapshot.manifest.dialect != fixture_dialect {
-        return Err(snapshot_error("snapshot dialect drift"));
-    }
-    let dialect = parse_dialect(fixture_dialect)?;
-    if fixture_dialect != dialect_id(&dialect) {
-        return Err(snapshot_error("unsupported fixture dialect"));
-    }
     Ok(())
 }
 
@@ -509,4 +495,96 @@ fn validate_nonempty(label: &str, value: &str) -> Result<(), EngineError> {
         return Err(snapshot_error(format!("{label} must not be empty")));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use super::{
+        collect_inventory, ensure_exact_inventory, resolve_relative, validate_nonempty,
+        validate_relative_path, validate_relative_sql_path,
+    };
+
+    static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_dir() -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "tsql-corpus-unit-{}-{}",
+            std::process::id(),
+            NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&path).expect("create temp directory");
+        path
+    }
+
+    #[test]
+    fn path_and_metadata_contracts_cover_unsafe_forms() {
+        for path in [
+            "",
+            "../case.sql",
+            "dir\\case.sql",
+            "C:case.sql",
+            "/case.sql",
+        ] {
+            assert!(validate_relative_path(path, None).is_err(), "{path:?}");
+        }
+        assert!(validate_relative_path("dir/case.sql", None).is_ok());
+        assert!(validate_relative_sql_path("dir/case.SQL").is_ok());
+        assert!(validate_relative_sql_path("dir/case.txt").is_err());
+        assert!(validate_relative_sql_path("case").is_err());
+        assert!(validate_nonempty("field", "\t ").is_err());
+        assert!(validate_nonempty("field", "value").is_ok());
+    }
+
+    #[test]
+    fn resolution_and_inventory_fail_closed_on_missing_paths() {
+        let root = temp_dir();
+        fs::create_dir(root.join("sql")).expect("create SQL directory");
+        let missing = root.join("missing");
+
+        assert!(resolve_relative(&missing, "fixture.json").is_err());
+        assert!(resolve_relative(&root, "../fixture.json").is_err());
+        assert!(resolve_relative(&root, "missing.json").is_err());
+        assert!(collect_inventory(&root, &missing, "sql").is_err());
+        assert!(ensure_exact_inventory(&root, "sql", "sql", ["sql/missing.sql"]).is_err());
+
+        fs::remove_dir_all(root).expect("remove temp directory");
+    }
+
+    #[test]
+    fn inventory_classifies_recursive_and_unexpected_entries() {
+        let root = temp_dir();
+        let nested = root.join("sql/nested");
+        fs::create_dir_all(&nested).expect("create nested directory");
+        fs::write(nested.join("case.SQL"), "SELECT 1;\n").expect("write nested SQL");
+        let inventory =
+            collect_inventory(&root, &root.join("sql"), "sql").expect("collect nested inventory");
+        assert!(inventory.contains("sql/nested/case.SQL"));
+
+        fs::write(root.join("sql/notes.txt"), "notes").expect("write unexpected entry");
+        assert!(collect_inventory(&root, &root.join("sql"), "sql").is_err());
+        fs::remove_dir_all(root).expect("remove temp directory");
+    }
+
+    #[test]
+    fn filesystem_root_has_no_manifest_parent() {
+        let root = Path::new(std::path::MAIN_SEPARATOR_STR);
+        assert!(super::Corpus::load(root).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn inventory_rejects_symlink_entries() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_dir();
+        fs::create_dir(root.join("sql")).expect("create SQL directory");
+        fs::write(root.join("target.sql"), "SELECT 1;\n").expect("write target");
+        symlink(root.join("target.sql"), root.join("sql/link.sql")).expect("create symlink");
+        assert!(collect_inventory(&root, &root.join("sql"), "sql").is_err());
+        fs::remove_dir_all(root).expect("remove temp directory");
+    }
 }

@@ -67,7 +67,8 @@ impl Default for TsqlParser {
 #[cfg(test)]
 mod tests {
     use super::{
-        Dialect, LexOutput, Lexer, Source, Span, SqlServerVersion, Token, TokenKind, TsqlParser,
+        Dialect, HandwrittenParser, LexOutput, Lexer, Source, Span, SqlServerVersion, Token,
+        TokenKind, TsqlParser,
     };
     use crate::{EngineError, Statement};
 
@@ -150,6 +151,24 @@ mod tests {
             .expect("the supplied lexer should drive the concrete parser");
 
         assert_eq!(output.diagnostics, []);
+        assert!(matches!(
+            output.script.statements.as_slice(),
+            [Statement::Select(_)]
+        ));
+        assert_eq!(parser.stage_names(), ("select-one", "handwritten-pratt"));
+    }
+
+    #[test]
+    fn facade_replaces_both_public_plugins() {
+        let parser =
+            TsqlParser::with_plugins(Box::new(SelectOneLexer), Box::new(HandwrittenParser));
+        let output = parser
+            .parse(
+                &Source::new("facade", "query.sql", "SELECT 1"),
+                &Dialect::sql_server(SqlServerVersion::SqlServer2025),
+            )
+            .expect("both public plugin implementations should compose");
+
         assert!(matches!(
             output.script.statements.as_slice(),
             [Statement::Select(_)]

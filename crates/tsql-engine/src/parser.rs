@@ -379,7 +379,7 @@ impl<'a> ParserState<'a> {
                 | BinaryOperator::GreaterOrEqual => 30,
                 BinaryOperator::Add | BinaryOperator::Subtract => 40,
                 BinaryOperator::Multiply | BinaryOperator::Divide | BinaryOperator::Modulo => 50,
-                BinaryOperator::Or | BinaryOperator::And => unreachable!("handled as keywords"),
+                BinaryOperator::Or | BinaryOperator::And => 0,
             };
             Some((operator, precedence))
         }

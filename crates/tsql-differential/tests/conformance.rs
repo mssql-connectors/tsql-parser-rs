@@ -13,6 +13,7 @@ use tsql_differential::{
 use tsql_model::{Dialect, Source};
 
 static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
+type JsonMutation = fn(&mut Value);
 
 struct TempCorpus {
     root: PathBuf,
@@ -196,7 +197,18 @@ fn snapshot_profile_drift_is_reported() {
 
 #[test]
 fn generic_importer_rejects_unapproved_packages() {
-    let package = ImportPackage {
+    let package = approved_package();
+
+    let mut unapproved = package;
+    unapproved.manifest.review.status = ReviewStatus::Pending;
+    let error = ApprovedFixtureImporter
+        .import(unapproved)
+        .expect_err("pending external package must not be imported");
+    assert!(error.to_string().contains("not approved"));
+}
+
+fn approved_package() -> ImportPackage {
+    ImportPackage {
         manifest: FixtureImportManifest {
             schema_version: tsql_differential::IMPORT_SCHEMA_VERSION,
             case_id: "imported".to_owned(),
@@ -209,7 +221,7 @@ fn generic_importer_rejects_unapproved_packages() {
             source_sha256: tsql_differential::sha256_hex(b"SELECT 1;\n"),
             expected_acceptance: ExpectedAcceptance::Accepted,
             review: ReviewMetadata {
-                status: ReviewStatus::Pending,
+                status: ReviewStatus::Approved,
                 license_review_id: "license".to_owned(),
                 privacy_review_id: "privacy".to_owned(),
                 ip_review_id: "ip".to_owned(),
@@ -217,12 +229,167 @@ fn generic_importer_rejects_unapproved_packages() {
             },
         },
         sql: "SELECT 1;\n".to_owned(),
-    };
+    }
+}
 
-    let error = ApprovedFixtureImporter
-        .import(package)
-        .expect_err("pending external package must not be imported");
-    assert!(error.to_string().contains("not approved"));
+#[test]
+fn generic_importer_validates_every_public_import_contract_field() {
+    let valid = ApprovedFixtureImporter
+        .import(approved_package())
+        .expect("approved package should import");
+    valid
+        .clone()
+        .into_comparison_case()
+        .expect("validated fixture should convert to a public request");
+
+    for mutation in 0..9 {
+        let mut package = approved_package();
+        match mutation {
+            0 => package.manifest.schema_version = 99,
+            1 => package.manifest.sql_file = "../outside.sql".to_owned(),
+            2 => package.manifest.case_id.clear(),
+            3 => package.manifest.profile_id.clear(),
+            4 => package.manifest.profile_version = 0,
+            5 => package.manifest.corpus_revision.clear(),
+            6 => package.manifest.dialect = "unknown".to_owned(),
+            7 => package.manifest.source_sha256 = "wrong".to_owned(),
+            8 => package.manifest.review.ip_review_id.clear(),
+            _ => unreachable!(),
+        }
+        assert!(
+            ApprovedFixtureImporter.import(package).is_err(),
+            "invalid import mutation {mutation} was accepted"
+        );
+    }
+}
+
+#[test]
+fn corpus_index_rejects_empty_and_unsafe_metadata() {
+    let cases = [
+        ("corpus_id", " ".into(), "corpus ID"),
+        ("corpus_revision", " ".into(), "corpus revision"),
+        ("fixtures", Value::Array(Vec::new()), "corpus contains"),
+        (
+            "fixtures",
+            Value::Array(vec![Value::String("../outside.json".to_owned())]),
+            "unsafe relative path",
+        ),
+    ];
+    for (field, replacement, needle) in cases {
+        let corpus = TempCorpus::copy_committed();
+        update_json(&corpus.manifest(), |value| {
+            value[field] = replacement.clone();
+        });
+        expect_error_contains(Corpus::load(corpus.manifest()), needle);
+    }
+}
+
+#[test]
+fn fixture_manifests_reject_schema_identity_path_and_profile_drift() {
+    let mutations: [(JsonMutation, &str); 8] = [
+        (|v| v["schema_version"] = 99.into(), "fixture schema"),
+        (|v| v["case_id"] = " ".into(), "case ID"),
+        (|v| v["sql_file"] = "../outside.sql".into(), "unsafe"),
+        (
+            |v| v["snapshot_file"] = "snapshots\\select-literal.json".into(),
+            "unsafe",
+        ),
+        (|v| v["profile_id"] = " ".into(), "profile ID"),
+        (|v| v["profile_version"] = 0.into(), "positive"),
+        (|v| v["corpus_revision"] = "other".into(), "revision drift"),
+        (|v| v["dialect"] = "unknown".into(), "dialect"),
+    ];
+    for (update, needle) in mutations {
+        let corpus = TempCorpus::copy_committed();
+        update_json(&corpus.fixture("select-literal"), update);
+        expect_error_contains(Corpus::load(corpus.manifest()), needle);
+    }
+}
+
+#[test]
+fn corpus_detects_duplicate_case_source_and_snapshot_identities() {
+    let mutations: [(JsonMutation, &str); 3] = [
+        (
+            |v| v["case_id"] = "comment-leading".into(),
+            "duplicate fixture case ID",
+        ),
+        (
+            |v| v["sql_file"] = "sql/comment-leading.sql".into(),
+            "duplicate SQL path",
+        ),
+        (
+            |v| v["snapshot_file"] = "snapshots/comment-leading.json".into(),
+            "duplicate snapshot path",
+        ),
+    ];
+    for (update, needle) in mutations {
+        let corpus = TempCorpus::copy_committed();
+        update_json(&corpus.fixture("select-literal"), update);
+        expect_error_contains(Corpus::load(corpus.manifest()), needle);
+    }
+}
+
+#[test]
+fn snapshot_manifest_rejects_profile_provenance_acceptance_and_identity_drift() {
+    let mutations: [(JsonMutation, &str); 5] = [
+        (
+            |v| v["manifest"]["corpus_revision"] = "other".into(),
+            "snapshot corpus revision drift",
+        ),
+        (
+            |v| v["manifest"]["expected_acceptance"] = "rejected".into(),
+            "expected acceptance drift",
+        ),
+        (
+            |v| v["manifest"]["source_sha256"] = "wrong".into(),
+            "snapshot source identity drift",
+        ),
+        (
+            |v| v["manifest"]["dialect"] = "sqlserver-2022".into(),
+            "dialect drift",
+        ),
+        (
+            |v| {
+                v["manifest"]["case_id"] = "other".into();
+            },
+            "case ID drift",
+        ),
+    ];
+    for (update, needle) in mutations {
+        let corpus = TempCorpus::copy_committed();
+        update_json(&corpus.snapshot("select-literal"), update);
+        expect_error_contains(Corpus::load(corpus.manifest()), needle);
+    }
+}
+
+#[test]
+fn corpus_rejects_missing_unexpected_and_non_json_inventory_entries() {
+    let missing = TempCorpus::copy_committed();
+    fs::remove_file(missing.root.join("sql/select-literal.sql")).expect("remove indexed SQL");
+    expect_error_contains(Corpus::load(missing.manifest()), "resolve corpus path");
+
+    let unexpected = TempCorpus::copy_committed();
+    fs::write(unexpected.root.join("sql/readme.txt"), "not SQL").expect("write unexpected file");
+    expect_error_contains(Corpus::load(unexpected.manifest()), "unexpected file");
+
+    let nested = TempCorpus::copy_committed();
+    fs::create_dir(nested.root.join("snapshots/nested")).expect("create nested directory");
+    fs::write(nested.root.join("snapshots/nested/unlisted.json"), "{}").expect("write nested file");
+    expect_error_contains(Corpus::load(nested.manifest()), "unlisted corpus file");
+}
+
+#[test]
+fn corpus_read_and_json_failures_are_actionable() {
+    let missing = TempCorpus::copy_committed();
+    fs::remove_file(missing.manifest()).expect("remove manifest");
+    expect_error_contains(Corpus::load(missing.manifest()), "read corpus index");
+
+    let snapshot = TempCorpus::copy_committed();
+    fs::write(snapshot.snapshot("select-literal"), "{").expect("write malformed snapshot");
+    expect_error_contains(
+        Corpus::load(snapshot.manifest()),
+        "malformed frozen snapshot",
+    );
 }
 
 struct LoadedSnapshots(FrozenSnapshot);

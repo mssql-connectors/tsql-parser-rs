@@ -209,6 +209,7 @@ dependencies = [
 name = "tsql-parser-cli"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "tsql-differential",
  "tsql-parser",
 ]
