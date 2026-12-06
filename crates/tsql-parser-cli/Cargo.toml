@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+tsql-differential = { path = "../tsql-differential" }
 tsql-parser = { path = "../tsql-facade" }
 
 [lints]

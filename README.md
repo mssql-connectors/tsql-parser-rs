@@ -49,6 +49,24 @@ It parses the supported `SELECT` slice and exits successfully. Syntax outside th
 slice still returns an explicit unsupported error; consumers can use
 `TsqlParser::with_plugins` to replace either stage.
 
-Public conformance runs consume only SQL-only fixtures and sanitized normalized
-snapshots committed to this repository after license, privacy, and provenance
-review. External tooling and source trees are not build or test dependencies.
+Verify the committed, reviewed corpus independently of parser plugins:
+
+```bash
+cargo run --manifest-path tsql-parser/Cargo.toml -p tsql-parser-cli -- \
+  verify tsql-parser/conformance/manifest.json
+```
+
+The corpus loader is deterministic and fails closed on malformed or unknown JSON,
+unsafe paths, schema/profile mismatches, duplicate cases, source or observation
+hash drift, and missing license/privacy/IP approval. Each manifest identifies
+the original or approved provenance class, dialect, expected acceptance, content
+hash, and frozen normalized snapshot. The committed SQL and JSON files are the
+only public CI inputs; no external implementation, source tree, service, tool,
+credential, or runtime is required by this harness.
+
+Library consumers can implement `Subject` for normalized parser comparisons or
+`FixtureImporter` for reviewed SQL-only package producers. Both boundaries
+operate on public Rust values and files only. `RoundTripSubject` defines the
+future AST round-trip, diagnostic-equivalence, and formatting-idempotence
+contract; the bootstrap marks generation unsupported rather than fabricating
+results.

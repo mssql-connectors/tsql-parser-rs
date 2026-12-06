@@ -1,28 +1,137 @@
 use std::{env, process::ExitCode};
 
-use tsql_parser::{Dialect, Source, SqlServerVersion, TsqlParser};
+use tsql_differential::{
+    ComparisonCase, ComparisonOutcome, Corpus, DifferentialHarness, FrozenSnapshot,
+    NormalizedObservation, SnapshotStore, Subject,
+};
+use tsql_parser::{
+    Dialect, EngineError, HandwrittenParser, Lexer, Parser, Source, SqlServerVersion, TsqlLexer,
+    TsqlParser,
+};
 
 fn main() -> ExitCode {
-    let Some(sql) = env::args().nth(1) else {
-        eprintln!("usage: tsql-parser-cli <T-SQL>");
-        return ExitCode::from(2);
+    let arguments: Vec<String> = env::args().skip(1).collect();
+    match arguments.as_slice() {
+        [command, manifest] if command == "verify" => verify_corpus(manifest),
+        [sql] => parse_sql(sql),
+        [command, sql] if command == "parse" => parse_sql(sql),
+        _ => {
+            eprintln!(
+                "usage:\n  tsql-parser-cli <T-SQL>\n  tsql-parser-cli parse <T-SQL>\n  tsql-parser-cli verify <CORPUS-MANIFEST>"
+            );
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn verify_corpus(manifest: &str) -> ExitCode {
+    let corpus = match Corpus::load(manifest) {
+        Ok(corpus) => corpus,
+        Err(error) => {
+            eprintln!("corpus verification failed: {error}");
+            return ExitCode::FAILURE;
+        }
     };
 
+    for fixture in corpus.fixtures() {
+        let case = match fixture.to_comparison_case() {
+            Ok(case) => case,
+            Err(error) => {
+                eprintln!("fixture {} failed: {error}", fixture.manifest.case_id);
+                return ExitCode::FAILURE;
+            }
+        };
+        let outcome = match DifferentialHarness::new(
+            ConcreteSubject,
+            LoadedSnapshotStore(fixture.snapshot.clone()),
+        )
+        .compare(&case)
+        {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                eprintln!("fixture {} failed: {error}", fixture.manifest.case_id);
+                return ExitCode::FAILURE;
+            }
+        };
+        match outcome {
+            ComparisonOutcome::Match => {
+                println!(
+                    "VALID {} {} {}",
+                    fixture.manifest.case_id,
+                    fixture.manifest.dialect,
+                    fixture.manifest.profile_id
+                );
+            }
+            mismatch => {
+                eprintln!(
+                    "{}",
+                    mismatch
+                        .render(&case)
+                        .unwrap_or_else(|error| format!("could not render mismatch: {error}"))
+                );
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+
+    println!("{}", corpus.verification_report().render());
+    ExitCode::SUCCESS
+}
+
+fn parse_sql(sql: &str) -> ExitCode {
     let parser = TsqlParser::default();
     let source = Source::new("cli", "stdin", sql);
     let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
 
     match parser.parse(&source, &dialect) {
-        Ok(output) => {
-            eprintln!(
-                "unexpected success with {} statements",
-                output.script.statements.len()
-            );
+        Ok(output) if output.diagnostics.is_empty() => {
+            println!("parsed {} statement(s)", output.script.statements.len());
             ExitCode::SUCCESS
+        }
+        Ok(output) => {
+            for diagnostic in output.diagnostics {
+                eprintln!("{}: {}", diagnostic.code, diagnostic.message);
+            }
+            ExitCode::FAILURE
         }
         Err(error) => {
             eprintln!("{error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+struct ConcreteSubject;
+
+impl Subject for ConcreteSubject {
+    fn name(&self) -> &'static str {
+        "concrete-lexer-parser"
+    }
+
+    fn observe(&self, case: &ComparisonCase) -> Result<NormalizedObservation, EngineError> {
+        let lexed = TsqlLexer.lex(&case.source, &case.dialect)?;
+        if lexed
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.severity == tsql_parser::DiagnosticSeverity::Error)
+        {
+            return Ok(NormalizedObservation::from_lexical_failure(&lexed));
+        }
+
+        let tokens: Vec<_> = lexed
+            .tokens
+            .iter()
+            .map(tsql_differential::TokenFingerprint::from)
+            .collect();
+        let parsed = HandwrittenParser.parse(&case.source, &case.dialect, lexed)?;
+        Ok(NormalizedObservation::from_parse(&parsed, tokens))
+    }
+}
+
+struct LoadedSnapshotStore(FrozenSnapshot);
+
+impl SnapshotStore for LoadedSnapshotStore {
+    fn load(&self, _case: &ComparisonCase) -> Result<FrozenSnapshot, EngineError> {
+        Ok(self.0.clone())
     }
 }

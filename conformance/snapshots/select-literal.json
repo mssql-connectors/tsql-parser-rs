@@ -1,0 +1,62 @@
+{
+  "manifest": {
+    "schema_version": 1,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 1,
+    "case_id": "select-literal",
+    "dialect": "sqlserver-2025",
+    "expected_acceptance": "accepted",
+    "source_sha256": "d3cd5042f97738960d802ad6b3a548dfa18152215118ba18f04493bc6944b0e4",
+    "observation_sha256": "0fe4f367f9c160ebbccf9ee4d44b9a6af574ad67416f8566e85ddc425c3fe53d",
+    "corpus_revision": "2026.12.1",
+    "normalizer_revision": "public-neutral-normalizer-v1",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": ["repository-review"]
+    }
+  },
+  "observation": {
+    "ast": {
+      "statements": ["select"]
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "SELECT",
+        "start": 0,
+        "end": 6,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Number",
+        "text": "1",
+        "start": 7,
+        "end": 8,
+        "leading_trivia": [
+          {"kind": "Whitespace", "text": " ", "start": 6, "end": 7}
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 8,
+        "end": 9,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 10,
+        "end": 10,
+        "leading_trivia": [
+          {"kind": "Newline", "text": "\n", "start": 9, "end": 10}
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

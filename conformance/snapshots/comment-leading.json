@@ -1,0 +1,65 @@
+{
+  "manifest": {
+    "schema_version": 1,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 1,
+    "case_id": "comment-leading",
+    "dialect": "sqlserver-2025",
+    "expected_acceptance": "accepted",
+    "source_sha256": "51f607cf6a4c5ecd55efac2a337a077413fb374170c64a15779f78b39999b96f",
+    "observation_sha256": "f9332f885a13c62d0243b4254c772fe4336eb39df966f0ae7f6980c49b3dd32c",
+    "corpus_revision": "2026.12.1",
+    "normalizer_revision": "public-neutral-normalizer-v1",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": ["repository-review"]
+    }
+  },
+  "observation": {
+    "ast": {
+      "statements": ["select"]
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "SELECT",
+        "start": 20,
+        "end": 26,
+        "leading_trivia": [
+          {"kind": "LineComment", "text": "-- reviewed example", "start": 0, "end": 19},
+          {"kind": "Newline", "text": "\n", "start": 19, "end": 20}
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "[order]",
+        "start": 27,
+        "end": 34,
+        "leading_trivia": [
+          {"kind": "Whitespace", "text": " ", "start": 26, "end": 27}
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 34,
+        "end": 35,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 36,
+        "end": 36,
+        "leading_trivia": [
+          {"kind": "Newline", "text": "\n", "start": 35, "end": 36}
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

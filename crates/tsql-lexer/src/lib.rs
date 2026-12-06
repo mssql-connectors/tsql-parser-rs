@@ -252,13 +252,19 @@ impl<'a> Scanner<'a> {
             && self.source[self.offset + current.len_utf8()..].starts_with('\'')
         {
             self.bump();
-            self.scan_quoted('\'', "STRING");
-            return TokenKind::StringLiteral;
+            return if self.scan_quoted('\'', "STRING") {
+                TokenKind::StringLiteral
+            } else {
+                TokenKind::Unknown
+            };
         }
 
         if current == '\'' {
-            self.scan_quoted('\'', "STRING");
-            return TokenKind::StringLiteral;
+            return if self.scan_quoted('\'', "STRING") {
+                TokenKind::StringLiteral
+            } else {
+                TokenKind::Unknown
+            };
         }
 
         if current == '"' {
@@ -315,7 +321,7 @@ impl<'a> Scanner<'a> {
         TokenKind::Unknown
     }
 
-    fn scan_quoted(&mut self, delimiter: char, name: &str) {
+    fn scan_quoted(&mut self, delimiter: char, name: &str) -> bool {
         let start = self.offset;
         if self.current() != Some(delimiter) {
             self.bump();
@@ -336,14 +342,14 @@ impl<'a> Scanner<'a> {
                         "quoted identifier is not terminated"
                     };
                     self.add_diagnostic(code, message, start, self.offset);
-                    return;
+                    return false;
                 }
                 Some(ch) if ch == delimiter => {
                     self.bump();
                     if self.current() == Some(delimiter) {
                         self.bump();
                     } else {
-                        return;
+                        return true;
                     }
                 }
                 Some(_) => {

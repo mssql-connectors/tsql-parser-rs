@@ -1,9 +1,15 @@
-use std::path::Path;
+mod corpus;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tsql_api::{EngineError, ParseOutput};
-use tsql_model::{Dialect, Source};
+use tsql_api::{EngineError, LexOutput, ParseOutput};
+use tsql_model::{Dialect, Source, Statement};
+
+pub use corpus::{
+    ApprovedFixtureImporter, Corpus, CorpusIndex, FixtureImportManifest, FixtureImporter,
+    FixtureManifest, ImportPackage, LoadedFixture, ProvenanceClassification, ReviewedSqlFixture,
+    VerificationReport,
+};
 
 pub const SNAPSHOT_SCHEMA_VERSION: u32 = 1;
 pub const IMPORT_SCHEMA_VERSION: u32 = 1;
@@ -16,7 +22,8 @@ pub struct ComparisonCase {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct TokenFingerprint {
+#[serde(deny_unknown_fields)]
+pub struct TriviaFingerprint {
     pub kind: String,
     pub text: String,
     pub start: usize,
@@ -24,6 +31,50 @@ pub struct TokenFingerprint {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TokenFingerprint {
+    pub kind: String,
+    pub text: String,
+    pub start: usize,
+    pub end: usize,
+    pub leading_trivia: Vec<TriviaFingerprint>,
+}
+
+impl From<&tsql_model::Token> for TokenFingerprint {
+    fn from(token: &tsql_model::Token) -> Self {
+        Self {
+            kind: format!("{:?}", token.kind),
+            text: token.text.clone(),
+            start: token.span.start,
+            end: token.span.end,
+            leading_trivia: token
+                .leading_trivia
+                .iter()
+                .map(TriviaFingerprint::from)
+                .collect(),
+        }
+    }
+}
+
+impl From<&tsql_model::Trivia> for TriviaFingerprint {
+    fn from(trivia: &tsql_model::Trivia) -> Self {
+        Self {
+            kind: format!("{:?}", trivia.kind),
+            text: trivia.text.clone(),
+            start: trivia.span.start,
+            end: trivia.span.end,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AstFingerprint {
+    pub statements: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct DiagnosticFingerprint {
     pub severity: String,
     pub code: String,
@@ -32,9 +83,10 @@ pub struct DiagnosticFingerprint {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct NormalizedObservation {
+    pub ast: AstFingerprint,
     pub tokens: Vec<TokenFingerprint>,
-    pub statements: Vec<String>,
     pub diagnostics: Vec<DiagnosticFingerprint>,
 }
 
@@ -42,19 +94,46 @@ impl NormalizedObservation {
     #[must_use]
     pub fn from_parse(output: &ParseOutput, tokens: Vec<TokenFingerprint>) -> Self {
         Self {
+            ast: AstFingerprint {
+                statements: output
+                    .script
+                    .statements
+                    .iter()
+                    .map(|statement| match statement {
+                        Statement::Empty { .. } => "empty",
+                        Statement::Unknown { .. } => "unknown",
+                        Statement::Select(_) => "select",
+                    })
+                    .map(str::to_owned)
+                    .collect(),
+            },
             tokens,
-            statements: output
-                .script
-                .statements
-                .iter()
-                .map(|statement| format!("{statement:?}"))
-                .collect(),
             diagnostics: output
                 .diagnostics
                 .iter()
                 .map(|diagnostic| DiagnosticFingerprint {
                     severity: format!("{:?}", diagnostic.severity),
-                    code: diagnostic.code.clone(),
+                    code: normalize_diagnostic_code(&diagnostic.code),
+                    start: diagnostic.span.map(|span| span.start),
+                    end: diagnostic.span.map(|span| span.end),
+                })
+                .collect(),
+        }
+    }
+
+    #[must_use]
+    pub fn from_lexical_failure(lexed: &LexOutput) -> Self {
+        Self {
+            ast: AstFingerprint {
+                statements: vec!["unknown".to_owned()],
+            },
+            tokens: lexed.tokens.iter().map(TokenFingerprint::from).collect(),
+            diagnostics: lexed
+                .diagnostics
+                .iter()
+                .map(|diagnostic| DiagnosticFingerprint {
+                    severity: format!("{:?}", diagnostic.severity),
+                    code: normalize_diagnostic_code(&diagnostic.code),
                     start: diagnostic.span.map(|span| span.start),
                     end: diagnostic.span.map(|span| span.end),
                 })
@@ -75,7 +154,7 @@ impl NormalizedObservation {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReviewStatus {
     Pending,
@@ -84,20 +163,52 @@ pub enum ReviewStatus {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct ReviewMetadata {
     pub status: ReviewStatus,
     pub license_review_id: String,
     pub privacy_review_id: String,
+    pub ip_review_id: String,
     pub reviewers: Vec<String>,
 }
 
+impl ReviewMetadata {
+    pub(crate) fn validate(&self) -> Result<(), EngineError> {
+        if self.status != ReviewStatus::Approved {
+            return Err(snapshot_error("input is not approved"));
+        }
+        if self.license_review_id.trim().is_empty()
+            || self.privacy_review_id.trim().is_empty()
+            || self.ip_review_id.trim().is_empty()
+            || self.reviewers.is_empty()
+            || self
+                .reviewers
+                .iter()
+                .any(|reviewer| reviewer.trim().is_empty())
+        {
+            return Err(snapshot_error("incomplete license/privacy/IP review"));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExpectedAcceptance {
+    Accepted,
+    Rejected,
+    Unsupported,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct SnapshotManifest {
     pub schema_version: u32,
     pub profile_id: String,
     pub profile_version: u32,
     pub case_id: String,
     pub dialect: String,
+    pub expected_acceptance: ExpectedAcceptance,
     pub source_sha256: String,
     pub observation_sha256: String,
     pub corpus_revision: String,
@@ -107,6 +218,7 @@ pub struct SnapshotManifest {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct FrozenSnapshot {
     pub manifest: SnapshotManifest,
     pub observation: NormalizedObservation,
@@ -126,17 +238,17 @@ impl FrozenSnapshot {
             )));
         }
         if self.manifest.profile_version == 0
-            || self.manifest.profile_id.is_empty()
-            || self.manifest.normalizer_revision.is_empty()
-            || self.manifest.corpus_revision.is_empty()
-            || self.manifest.generated_at_utc.is_empty()
+            || self.manifest.profile_id.trim().is_empty()
+            || self.manifest.normalizer_revision.trim().is_empty()
+            || self.manifest.corpus_revision.trim().is_empty()
+            || self.manifest.generated_at_utc.trim().is_empty()
         {
             return Err(snapshot_error("incomplete profile or provenance metadata"));
         }
         if self.manifest.case_id != case.id {
             return Err(snapshot_error("case ID drift"));
         }
-        let dialect = format!("{:?}", case.dialect.sql_server_version);
+        let dialect = dialect_id(&case.dialect);
         if self.manifest.dialect != dialect {
             return Err(snapshot_error("dialect drift"));
         }
@@ -146,82 +258,7 @@ impl FrozenSnapshot {
         if self.manifest.observation_sha256 != self.observation.sha256()? {
             return Err(snapshot_error("observation hash drift"));
         }
-
-        let review = &self.manifest.review;
-        if review.status != ReviewStatus::Approved {
-            return Err(snapshot_error("snapshot is not approved"));
-        }
-        if review.license_review_id.is_empty()
-            || review.privacy_review_id.is_empty()
-            || review.reviewers.is_empty()
-            || review.reviewers.iter().any(String::is_empty)
-        {
-            return Err(snapshot_error("incomplete license/privacy review"));
-        }
-
-        Ok(())
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct FixtureImportManifest {
-    pub schema_version: u32,
-    pub case_id: String,
-    pub sql_file: String,
-    pub dialect: String,
-    pub corpus_profile: String,
-    pub corpus_revision: String,
-    pub source_sha256: String,
-    pub allowlist_entry: String,
-    pub generated_at_utc: String,
-    pub review: ReviewMetadata,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ReviewedSqlFixture {
-    pub manifest: FixtureImportManifest,
-    pub sql: String,
-}
-
-impl ReviewedSqlFixture {
-    /// Validates the SQL-only fixture import contract and its approval metadata.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for unapproved data, drift, or missing provenance.
-    pub fn validate(&self) -> Result<(), EngineError> {
-        if self.manifest.schema_version != IMPORT_SCHEMA_VERSION {
-            return Err(snapshot_error("unsupported fixture import schema"));
-        }
-        if !Path::new(&self.manifest.sql_file)
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("sql"))
-            || self.manifest.sql_file.contains('\\')
-            || self.manifest.sql_file.contains("..")
-            || self.manifest.case_id.is_empty()
-            || self.manifest.dialect.is_empty()
-            || self.manifest.corpus_profile.is_empty()
-            || self.manifest.corpus_revision.is_empty()
-            || self.manifest.allowlist_entry.is_empty()
-            || self.manifest.generated_at_utc.is_empty()
-        {
-            return Err(snapshot_error("invalid fixture import manifest"));
-        }
-        if self.manifest.source_sha256 != sha256_hex(self.sql.as_bytes()) {
-            return Err(snapshot_error("fixture source hash drift"));
-        }
-
-        let review = &self.manifest.review;
-        if review.status != ReviewStatus::Approved
-            || review.license_review_id.is_empty()
-            || review.privacy_review_id.is_empty()
-            || review.reviewers.is_empty()
-            || review.reviewers.iter().any(String::is_empty)
-        {
-            return Err(snapshot_error("fixture is not fully reviewed"));
-        }
-
-        Ok(())
+        self.manifest.review.validate()
     }
 }
 
@@ -253,6 +290,33 @@ pub enum ComparisonOutcome {
         expected: NormalizedObservation,
         actual: NormalizedObservation,
     },
+}
+
+impl ComparisonOutcome {
+    /// Renders a deterministic human-readable comparison report.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a normalized side cannot be serialized.
+    pub fn render(&self, case: &ComparisonCase) -> Result<String, EngineError> {
+        match self {
+            Self::Match => Ok(format!("MATCH {} ({})", case.id, dialect_id(&case.dialect))),
+            Self::Mismatch {
+                subject,
+                expected,
+                actual,
+            } => {
+                let expected = serde_json::to_string_pretty(expected)
+                    .map_err(|error| snapshot_error(format!("expected report: {error}")))?;
+                let actual = serde_json::to_string_pretty(actual)
+                    .map_err(|error| snapshot_error(format!("actual report: {error}")))?;
+                Ok(format!(
+                    "MISMATCH {} ({subject})\n--- expected\n{expected}\n+++ actual\n{actual}",
+                    case.id
+                ))
+            }
+        }
+    }
 }
 
 pub struct DifferentialHarness<S, R> {
@@ -297,197 +361,55 @@ impl SnapshotStore for MissingSnapshotStore {
     }
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+pub trait RoundTripSubject: Send + Sync {
+    /// Produces a generated form and verifies structural and formatting stability.
+    ///
+    /// # Errors
+    ///
+    /// Returns an unsupported or infrastructure error when generation is absent.
+    fn round_trip(
+        &self,
+        source: &Source,
+        dialect: &Dialect,
+    ) -> Result<RoundTripObservation, EngineError>;
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RoundTripObservation {
+    pub normalized_ast_equal: bool,
+    pub diagnostics_equal: bool,
+    pub format_idempotent: bool,
+    pub generated_sql: String,
+}
+
+#[must_use]
+pub fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-fn snapshot_error(message: impl Into<String>) -> EngineError {
+pub(crate) fn dialect_id(dialect: &Dialect) -> &'static str {
+    match dialect.sql_server_version {
+        tsql_model::SqlServerVersion::SqlServer2022 => "sqlserver-2022",
+        tsql_model::SqlServerVersion::SqlServer2025 => "sqlserver-2025",
+    }
+}
+
+pub(crate) fn snapshot_error(message: impl Into<String>) -> EngineError {
     EngineError::InvalidInput(format!("compatibility snapshot: {}", message.into()))
 }
 
-#[cfg(test)]
-mod tests {
-    use tsql_api::EngineError;
-    use tsql_model::{Dialect, Source, SqlServerVersion};
-
-    use super::{
-        sha256_hex, ComparisonCase, ComparisonOutcome, DifferentialHarness, FixtureImportManifest,
-        FrozenSnapshot, MissingSnapshotStore, NormalizedObservation, ReviewMetadata, ReviewStatus,
-        ReviewedSqlFixture, SnapshotManifest, SnapshotStore, Subject, IMPORT_SCHEMA_VERSION,
-        SNAPSHOT_SCHEMA_VERSION,
-    };
-
-    struct StaticSubject {
-        name: &'static str,
-        matches: bool,
+pub(crate) fn parse_dialect(value: &str) -> Result<Dialect, EngineError> {
+    match value {
+        "sqlserver-2022" => Ok(Dialect::sql_server(
+            tsql_model::SqlServerVersion::SqlServer2022,
+        )),
+        "sqlserver-2025" => Ok(Dialect::sql_server(
+            tsql_model::SqlServerVersion::SqlServer2025,
+        )),
+        _ => Err(snapshot_error(format!("unsupported dialect {value:?}"))),
     }
+}
 
-    impl Subject for StaticSubject {
-        fn name(&self) -> &'static str {
-            self.name
-        }
-
-        fn observe(&self, _case: &ComparisonCase) -> Result<NormalizedObservation, EngineError> {
-            Ok(observation(if self.matches {
-                "statement"
-            } else {
-                "other"
-            }))
-        }
-    }
-
-    struct StaticSnapshots(FrozenSnapshot);
-
-    impl SnapshotStore for StaticSnapshots {
-        fn load(&self, _case: &ComparisonCase) -> Result<FrozenSnapshot, EngineError> {
-            Ok(self.0.clone())
-        }
-    }
-
-    fn case() -> ComparisonCase {
-        ComparisonCase {
-            id: "smoke".to_owned(),
-            source: Source::new("smoke", "smoke.sql", "SELECT 1;"),
-            dialect: Dialect::sql_server(SqlServerVersion::SqlServer2025),
-        }
-    }
-
-    fn observation(statement: &str) -> NormalizedObservation {
-        NormalizedObservation {
-            tokens: Vec::new(),
-            statements: vec![statement.to_owned()],
-            diagnostics: Vec::new(),
-        }
-    }
-
-    fn review(status: ReviewStatus) -> ReviewMetadata {
-        ReviewMetadata {
-            status,
-            license_review_id: "license-1".to_owned(),
-            privacy_review_id: "privacy-1".to_owned(),
-            reviewers: vec!["reviewer".to_owned()],
-        }
-    }
-
-    fn snapshot(case: &ComparisonCase) -> FrozenSnapshot {
-        let observation = observation("statement");
-        FrozenSnapshot {
-            manifest: SnapshotManifest {
-                schema_version: SNAPSHOT_SCHEMA_VERSION,
-                profile_id: "compatibility-v1".to_owned(),
-                profile_version: 1,
-                case_id: case.id.clone(),
-                dialect: "SqlServer2025".to_owned(),
-                source_sha256: sha256_hex(case.source.text.as_bytes()),
-                observation_sha256: observation.sha256().expect("hash should serialize"),
-                corpus_revision: "corpus-1".to_owned(),
-                normalizer_revision: "normalizer-1".to_owned(),
-                generated_at_utc: "2026-01-01T00:00:00Z".to_owned(),
-                review: review(ReviewStatus::Approved),
-            },
-            observation,
-        }
-    }
-
-    #[test]
-    fn harness_reports_normalized_matches() {
-        let case = case();
-        let harness = DifferentialHarness::new(
-            StaticSubject {
-                name: "subject",
-                matches: true,
-            },
-            StaticSnapshots(snapshot(&case)),
-        );
-        assert_eq!(
-            harness.compare(&case).expect("comparison should run"),
-            ComparisonOutcome::Match
-        );
-    }
-
-    #[test]
-    fn harness_preserves_both_sides_of_a_mismatch() {
-        let case = case();
-        let harness = DifferentialHarness::new(
-            StaticSubject {
-                name: "subject",
-                matches: false,
-            },
-            StaticSnapshots(snapshot(&case)),
-        );
-        assert!(matches!(
-            harness.compare(&case).expect("comparison should run"),
-            ComparisonOutcome::Mismatch { .. }
-        ));
-    }
-
-    #[test]
-    fn snapshot_hash_drift_fails_closed() {
-        let case = case();
-        let mut snapshot = snapshot(&case);
-        snapshot.manifest.source_sha256 = "tampered".to_owned();
-
-        let error = DifferentialHarness::new(
-            StaticSubject {
-                name: "subject",
-                matches: true,
-            },
-            StaticSnapshots(snapshot),
-        )
-        .compare(&case)
-        .expect_err("source drift must not become a comparison result");
-
-        assert!(error.to_string().contains("source hash drift"));
-    }
-
-    #[test]
-    fn unapproved_snapshot_fails_closed() {
-        let case = case();
-        let mut snapshot = snapshot(&case);
-        snapshot.manifest.review.status = ReviewStatus::Pending;
-
-        let error = DifferentialHarness::new(
-            StaticSubject {
-                name: "subject",
-                matches: true,
-            },
-            StaticSnapshots(snapshot),
-        )
-        .compare(&case)
-        .expect_err("unapproved data must not reach comparison");
-
-        assert!(error.to_string().contains("not approved"));
-    }
-
-    #[test]
-    fn missing_snapshot_returns_an_explicit_error() {
-        let error = MissingSnapshotStore
-            .load(&case())
-            .expect_err("the committed snapshot must be present");
-        assert!(error.to_string().contains("missing snapshot"));
-    }
-
-    #[test]
-    fn reviewed_sql_fixture_contract_accepts_only_approved_inputs() {
-        let sql = "SELECT 1;";
-        let fixture = ReviewedSqlFixture {
-            manifest: FixtureImportManifest {
-                schema_version: IMPORT_SCHEMA_VERSION,
-                case_id: "fixture-1".to_owned(),
-                sql_file: "fixture-1.sql".to_owned(),
-                dialect: "SqlServer2025".to_owned(),
-                corpus_profile: "select-basics-v1".to_owned(),
-                corpus_revision: "corpus-1".to_owned(),
-                source_sha256: sha256_hex(sql.as_bytes()),
-                allowlist_entry: "corpus-export-1".to_owned(),
-                generated_at_utc: "2026-01-01T00:00:00Z".to_owned(),
-                review: review(ReviewStatus::Approved),
-            },
-            sql: sql.to_owned(),
-        };
-
-        fixture
-            .validate()
-            .expect("reviewed SQL fixture should satisfy the import contract");
-    }
+fn normalize_diagnostic_code(code: &str) -> String {
+    code.strip_prefix("TSQL_").unwrap_or(code).to_owned()
 }

@@ -1,0 +1,62 @@
+{
+  "manifest": {
+    "schema_version": 1,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 1,
+    "case_id": "unterminated-string",
+    "dialect": "sqlserver-2025",
+    "expected_acceptance": "rejected",
+    "source_sha256": "f7459b7b81adbc297f998094dd791abe13aa0df23805760cb2a9bf5e2086320f",
+    "observation_sha256": "861523668278d69c1534b59f073064f2d8ae28b51213fe9918e781d17ece7be7",
+    "corpus_revision": "2026.12.1",
+    "normalizer_revision": "public-neutral-normalizer-v1",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": ["repository-review"]
+    }
+  },
+  "observation": {
+    "ast": {
+      "statements": ["unknown"]
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "SELECT",
+        "start": 0,
+        "end": 6,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Unknown",
+        "text": "'open;",
+        "start": 7,
+        "end": 13,
+        "leading_trivia": [
+          {"kind": "Whitespace", "text": " ", "start": 6, "end": 7}
+        ]
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 14,
+        "end": 14,
+        "leading_trivia": [
+          {"kind": "Newline", "text": "\n", "start": 13, "end": 14}
+        ]
+      }
+    ],
+    "diagnostics": [
+      {
+        "severity": "Error",
+        "code": "LEX_UNTERMINATED_STRING",
+        "start": 7,
+        "end": 13
+      }
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "case_id": "unterminated-string",
+  "sql_file": "sql/unterminated-string.sql",
+  "snapshot_file": "snapshots/unterminated-string.json",
+  "provenance_classification": "adversarial",
+  "dialect": "sqlserver-2025",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 1,
+  "corpus_revision": "2026.12.1",
+  "source_sha256": "f7459b7b81adbc297f998094dd791abe13aa0df23805760cb2a9bf5e2086320f",
+  "expected_acceptance": "rejected",
+  "review": {
+    "status": "approved",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "ip_review_id": "public-ip-review-v1",
+    "reviewers": ["repository-review"]
+  }
+}
