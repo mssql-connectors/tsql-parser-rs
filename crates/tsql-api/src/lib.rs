@@ -2,10 +2,12 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use tsql_model::{
-    Alias, Batch, CommonTableExpression, DataType, Diagnostic, Dialect, Expression, FromSource,
-    FunctionCall, GoSeparator, Identifier, InValues, JoinCondition, Literal, Name, OffsetFetch,
-    OrderByItem, QueryOption, Script, SelectItem, SelectStatement, SetOperand, Source, Statement,
-    Token, TopClause, WindowFrame, WindowFrameBound, WindowSpecification, WithClause,
+    Alias, Batch, CommonTableExpression, DataType, Diagnostic, Dialect, ExecuteArgument,
+    ExecuteSource, Expression, FromSource, FunctionCall, GoSeparator, Identifier, InValues,
+    InsertSource, InsertStatement, InsertValueRow, JoinCondition, Literal, Name, OffsetFetch,
+    OrderByItem, OutputClause, OutputTarget, QueryOption, Script, SelectItem, SelectStatement,
+    SetOperand, Source, Statement, Token, TopClause, WindowFrame, WindowFrameBound,
+    WindowSpecification, WithClause,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -93,6 +95,20 @@ pub trait AstVisitor {
 
     fn visit_select_statement(&mut self, _statement: &SelectStatement) {}
 
+    fn visit_insert_statement(&mut self, _statement: &InsertStatement) {}
+
+    fn visit_output_clause(&mut self, _clause: &OutputClause) {}
+
+    fn visit_output_target(&mut self, _target: &OutputTarget) {}
+
+    fn visit_insert_source(&mut self, _source: &InsertSource) {}
+
+    fn visit_insert_value_row(&mut self, _row: &InsertValueRow) {}
+
+    fn visit_execute_source(&mut self, _source: &ExecuteSource) {}
+
+    fn visit_execute_argument(&mut self, _argument: &ExecuteArgument) {}
+
     fn visit_with_clause(&mut self, _clause: &WithClause) {}
 
     fn visit_common_table_expression(&mut self, _cte: &CommonTableExpression) {}
@@ -150,6 +166,7 @@ fn walk_batch(visitor: &mut dyn AstVisitor, batch: &Batch) {
             Statement::Error { .. } => visitor.visit_error_statement(statement),
             Statement::Unknown { .. } => visitor.visit_unknown_statement(statement),
             Statement::Select(select) => walk_select_statement(visitor, select),
+            Statement::Insert(insert) => walk_insert_statement(visitor, insert),
         }
     }
     if let Some(separator) = &batch.separator {
@@ -157,18 +174,81 @@ fn walk_batch(visitor: &mut dyn AstVisitor, batch: &Batch) {
     }
 }
 
+fn walk_insert_statement(visitor: &mut dyn AstVisitor, statement: &InsertStatement) {
+    visitor.visit_insert_statement(statement);
+    if let Some(with_clause) = &statement.with_clause {
+        walk_with_clause(visitor, with_clause);
+    }
+    if let Some(top) = &statement.top {
+        visitor.visit_top_clause(top);
+        walk_expression(visitor, &top.expression);
+    }
+    walk_name(visitor, &statement.target);
+    for column in &statement.columns {
+        visitor.visit_identifier(column);
+    }
+    if let Some(output) = &statement.output {
+        visitor.visit_output_clause(output);
+        for item in &output.items {
+            visitor.visit_select_item(item);
+            walk_expression(visitor, &item.expression);
+            if let Some(alias) = &item.alias {
+                walk_alias(visitor, alias);
+            }
+        }
+        if let Some(target) = &output.into {
+            visitor.visit_output_target(target);
+            walk_name(visitor, &target.name);
+            for column in &target.columns {
+                visitor.visit_identifier(column);
+            }
+        }
+    }
+    visitor.visit_insert_source(&statement.source);
+    match &statement.source {
+        InsertSource::Values { rows, .. } => {
+            for row in rows {
+                visitor.visit_insert_value_row(row);
+                for value in &row.values {
+                    walk_expression(visitor, value);
+                }
+            }
+        }
+        InsertSource::DefaultValues { .. } => {}
+        InsertSource::Select(select) => walk_select_statement(visitor, select),
+        InsertSource::Execute(execute) => {
+            visitor.visit_execute_source(execute);
+            walk_name(visitor, &execute.procedure);
+            for argument in &execute.arguments {
+                visitor.visit_execute_argument(argument);
+                if let Some(parameter) = &argument.parameter {
+                    visitor.visit_identifier(parameter);
+                }
+                walk_expression(visitor, &argument.value);
+            }
+        }
+    }
+    for option in &statement.option {
+        walk_query_option(visitor, option);
+    }
+}
+
+fn walk_with_clause(visitor: &mut dyn AstVisitor, with_clause: &WithClause) {
+    visitor.visit_with_clause(with_clause);
+    for cte in &with_clause.ctes {
+        visitor.visit_common_table_expression(cte);
+        visitor.visit_identifier(&cte.name);
+        for column in &cte.columns {
+            visitor.visit_identifier(column);
+        }
+        walk_select_statement(visitor, &cte.query);
+    }
+}
+
 fn walk_select_statement(visitor: &mut dyn AstVisitor, statement: &SelectStatement) {
     visitor.visit_select_statement(statement);
     if let Some(with_clause) = &statement.with_clause {
-        visitor.visit_with_clause(with_clause);
-        for cte in &with_clause.ctes {
-            visitor.visit_common_table_expression(cte);
-            visitor.visit_identifier(&cte.name);
-            for column in &cte.columns {
-                visitor.visit_identifier(column);
-            }
-            walk_select_statement(visitor, &cte.query);
-        }
+        walk_with_clause(visitor, with_clause);
     }
     if let Some(top) = &statement.top {
         visitor.visit_top_clause(top);

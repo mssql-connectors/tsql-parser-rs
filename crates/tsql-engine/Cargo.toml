@@ -10,6 +10,8 @@ tsql-api = { path = "../tsql-api" }
 tsql-model = { path = "../tsql-model" }
 
 [dev-dependencies]
+serde_json = "1"
+tsql-differential = { path = "../tsql-differential" }
 tsql-lexer = { path = "../tsql-lexer" }
 
 [lints]

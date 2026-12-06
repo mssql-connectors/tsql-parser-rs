@@ -54,12 +54,28 @@ impl ParserState<'_> {
     }
 
     pub(super) fn parse_statement(&mut self) -> Result<Statement, EngineError> {
-        if self.at_keyword("SELECT") || self.at_keyword("WITH") {
+        if self.at_keyword("SELECT") {
             return self.parse_select().map(Statement::Select);
         }
+        if self.at_keyword("INSERT") {
+            return self.parse_insert_statement(None);
+        }
+        if self.at_keyword("WITH") {
+            let with_clause = self.parse_with_clause()?;
+            if self.at_keyword("SELECT") {
+                return self
+                    .parse_select_with_clause(with_clause, true)
+                    .map(Statement::Select);
+            }
+            if self.at_keyword("INSERT") {
+                return self.parse_insert_statement(with_clause);
+            }
+            self.expected_token("SELECT or INSERT after WITH clause", self.current().span);
+            return Ok(self.recover_statement(self.current().span.start));
+        }
         if [
-            "INSERT", "UPDATE", "DELETE", "MERGE", "CREATE", "ALTER", "DROP", "EXEC", "EXECUTE",
-            "DECLARE", "SET", "BEGIN",
+            "UPDATE", "DELETE", "MERGE", "CREATE", "ALTER", "DROP", "EXEC", "EXECUTE", "DECLARE",
+            "SET", "BEGIN",
         ]
         .iter()
         .any(|keyword| self.at_keyword(keyword))
@@ -67,7 +83,10 @@ impl ParserState<'_> {
             return Err(EngineError::Unsupported("statement syntax"));
         }
 
-        let start = self.current().span.start;
+        Ok(self.recover_statement(self.current().span.start))
+    }
+
+    pub(super) fn recover_statement(&mut self, start: usize) -> Statement {
         self.synchronize_statement();
         let end = if self.position > 0 {
             self.previous_span().end.max(start)
@@ -77,11 +96,11 @@ impl ParserState<'_> {
         let span = Span::new(start, end).expect("recovery consumes tokens in source order");
         let message = "statement syntax is malformed or outside the current support profile";
         self.error(RECOVERED_ERROR, message.to_owned(), span);
-        Ok(Statement::Error {
+        Statement::Error {
             code: RECOVERED_ERROR.to_owned(),
             message: message.to_owned(),
             span,
-        })
+        }
     }
 
     pub(super) fn synchronize_statement(&mut self) {
@@ -90,6 +109,7 @@ impl ParserState<'_> {
             && !self.at_punctuation(";")
             && !self.is_go_separator()
             && !self.at_keyword("SELECT")
+            && !self.at_keyword("INSERT")
         {
             self.advance();
         }

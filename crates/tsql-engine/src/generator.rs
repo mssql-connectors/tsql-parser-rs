@@ -1,9 +1,10 @@
 use tsql_api::{EngineError, Generator};
 use tsql_model::{
     Alias, Batch, BinaryOperator, Dialect, Expression, ForMode, FromSource, FunctionCall, InValues,
-    JoinCondition, JoinType, Literal, Name, PivotOperator, QueryOption, Script, SelectModifier,
-    SelectStatement, SetOperator, Statement, UnaryOperator, WindowFrameBound, WindowFrameDirection,
-    WindowFrameUnit, WindowSpecification,
+    InsertSource, InsertStatement, JoinCondition, JoinType, Literal, Name, OutputClause,
+    PivotOperator, QueryOption, Script, SelectModifier, SelectStatement, SetOperator, Statement,
+    UnaryOperator, WindowFrameBound, WindowFrameDirection, WindowFrameUnit, WindowSpecification,
+    WithClause,
 };
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -33,11 +34,12 @@ fn render_batch(batch: &Batch) -> Result<String, EngineError> {
     for statement in &batch.statements {
         let rendered = match statement {
             Statement::Select(select) => render_select(select)?,
+            Statement::Insert(insert) => render_insert(insert)?,
             Statement::Empty { .. } => ";".to_owned(),
             Statement::Error { .. } => return Err(EngineError::Unsupported("error statement")),
             Statement::Unknown { .. } => return Err(EngineError::Unsupported("unknown statement")),
         };
-        if !output.is_empty() && matches!(statement, Statement::Select(_)) {
+        if !output.is_empty() && matches!(statement, Statement::Select(_) | Statement::Insert(_)) {
             output.push('\n');
         }
         output.push_str(&rendered);
@@ -69,33 +71,7 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
     }
     let mut output = String::new();
     if let Some(with_clause) = &statement.with_clause {
-        if with_clause.ctes.is_empty() {
-            return Err(EngineError::InvalidInput(
-                "WITH requires at least one CTE".to_owned(),
-            ));
-        }
-        output.push_str("WITH ");
-        for (index, cte) in with_clause.ctes.iter().enumerate() {
-            if index != 0 {
-                output.push_str(", ");
-            }
-            output.push_str(&cte.name.text);
-            if !cte.columns.is_empty() {
-                output.push('(');
-                output.push_str(
-                    &cte.columns
-                        .iter()
-                        .map(|column| column.text.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                );
-                output.push(')');
-            }
-            output.push_str(" AS (");
-            output.push_str(&render_select(&cte.query)?);
-            output.push(')');
-        }
-        output.push(' ');
+        output.push_str(&render_with_clause(with_clause)?);
     }
     output.push_str("SELECT ");
     if let Some(modifier) = statement.modifier {
@@ -230,6 +206,189 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
         }
         output.push(')');
     }
+    Ok(output)
+}
+
+fn render_insert(statement: &InsertStatement) -> Result<String, EngineError> {
+    let mut output = String::new();
+    if let Some(with_clause) = &statement.with_clause {
+        output.push_str(&render_with_clause(with_clause)?);
+    }
+    output.push_str("INSERT ");
+    if let Some(top) = &statement.top {
+        if top.with_ties {
+            return Err(EngineError::InvalidInput(
+                "INSERT TOP does not support WITH TIES".to_owned(),
+            ));
+        }
+        output.push_str("TOP (");
+        output.push_str(&render_expression(&top.expression, 0)?);
+        output.push(')');
+        if top.percent {
+            output.push_str(" PERCENT");
+        }
+        output.push(' ');
+    }
+    output.push_str("INTO ");
+    output.push_str(&render_name(&statement.target)?);
+    if !statement.columns.is_empty() {
+        output.push('(');
+        output.push_str(
+            &statement
+                .columns
+                .iter()
+                .map(|column| column.text.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+        );
+        output.push(')');
+    }
+    if let Some(output_clause) = &statement.output {
+        output.push(' ');
+        output.push_str(&render_output_clause(output_clause)?);
+    }
+    output.push(' ');
+    output.push_str(&render_insert_source(&statement.source)?);
+    if !statement.option.is_empty() {
+        output.push_str(" OPTION (");
+        for (index, option) in statement.option.iter().enumerate() {
+            if index != 0 {
+                output.push_str(", ");
+            }
+            output.push_str(&render_query_option(option)?);
+        }
+        output.push(')');
+    }
+    Ok(output)
+}
+
+fn render_output_clause(output_clause: &OutputClause) -> Result<String, EngineError> {
+    if output_clause.items.is_empty() {
+        return Err(EngineError::InvalidInput(
+            "OUTPUT requires at least one expression".to_owned(),
+        ));
+    }
+    let mut output = String::from("OUTPUT ");
+    for (index, item) in output_clause.items.iter().enumerate() {
+        if index != 0 {
+            output.push_str(", ");
+        }
+        if let Some(alias) = &item.alias {
+            if alias.explicit && alias.span.start < item.expression.span().start {
+                output.push_str(&alias.name.text);
+                output.push_str(" = ");
+                output.push_str(&render_expression(&item.expression, 0)?);
+                continue;
+            }
+        }
+        output.push_str(&render_expression(&item.expression, 0)?);
+        if let Some(alias) = &item.alias {
+            output.push(' ');
+            output.push_str(&render_alias(alias)?);
+        }
+    }
+    if let Some(target) = &output_clause.into {
+        output.push_str(" INTO ");
+        output.push_str(&render_name(&target.name)?);
+        if !target.columns.is_empty() {
+            output.push('(');
+            output.push_str(
+                &target
+                    .columns
+                    .iter()
+                    .map(|column| column.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            );
+            output.push(')');
+        }
+    }
+    Ok(output)
+}
+
+fn render_insert_source(source: &InsertSource) -> Result<String, EngineError> {
+    let mut output = String::new();
+    match source {
+        InsertSource::Values { rows, .. } => {
+            if rows.is_empty() {
+                return Err(EngineError::InvalidInput(
+                    "VALUES requires at least one row".to_owned(),
+                ));
+            }
+            output.push_str("VALUES ");
+            for (row_index, row) in rows.iter().enumerate() {
+                if row_index != 0 {
+                    output.push_str(", ");
+                }
+                if row.values.is_empty() {
+                    return Err(EngineError::InvalidInput(
+                        "VALUES row requires at least one expression".to_owned(),
+                    ));
+                }
+                output.push('(');
+                for (index, value) in row.values.iter().enumerate() {
+                    if index != 0 {
+                        output.push_str(", ");
+                    }
+                    output.push_str(&render_expression(value, 0)?);
+                }
+                output.push(')');
+            }
+        }
+        InsertSource::DefaultValues { .. } => output.push_str("DEFAULT VALUES"),
+        InsertSource::Select(select) => output.push_str(&render_select(select)?),
+        InsertSource::Execute(execute) => {
+            output.push_str("EXEC ");
+            output.push_str(&render_name(&execute.procedure)?);
+            if !execute.arguments.is_empty() {
+                output.push(' ');
+                for (index, argument) in execute.arguments.iter().enumerate() {
+                    if index != 0 {
+                        output.push_str(", ");
+                    }
+                    if let Some(parameter) = &argument.parameter {
+                        output.push_str(&parameter.text);
+                        output.push_str(" = ");
+                    }
+                    output.push_str(&render_expression(&argument.value, 0)?);
+                    if argument.output {
+                        output.push_str(" OUTPUT");
+                    }
+                }
+            }
+        }
+    }
+    Ok(output)
+}
+
+fn render_with_clause(with_clause: &WithClause) -> Result<String, EngineError> {
+    if with_clause.ctes.is_empty() {
+        return Err(EngineError::InvalidInput(
+            "WITH requires at least one CTE".to_owned(),
+        ));
+    }
+    let mut output = String::from("WITH ");
+    for (index, cte) in with_clause.ctes.iter().enumerate() {
+        if index != 0 {
+            output.push_str(", ");
+        }
+        output.push_str(&cte.name.text);
+        if !cte.columns.is_empty() {
+            output.push('(');
+            output.push_str(
+                &cte.columns
+                    .iter()
+                    .map(|column| column.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            );
+            output.push(')');
+        }
+        output.push_str(" AS (");
+        output.push_str(&render_select(&cte.query)?);
+        output.push(')');
+    }
+    output.push(' ');
     Ok(output)
 }
 

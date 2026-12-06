@@ -88,6 +88,7 @@ const KEYWORDS: &[&str] = &[
     "OR",
     "ORDER",
     "OUTER",
+    "OUTPUT",
     "OVER",
     "PARTITION",
     "PATH",

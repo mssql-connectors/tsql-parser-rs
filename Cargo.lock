@@ -179,7 +179,9 @@ dependencies = [
 name = "tsql-engine"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "tsql-api",
+ "tsql-differential",
  "tsql-lexer",
  "tsql-model",
 ]

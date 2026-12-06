@@ -4,8 +4,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tsql_api::{EngineError, LexOutput, ParseOutput};
 use tsql_model::{
-    Batch, Dialect, Expression, FromSource, GoSeparator, Identifier, InValues, Name, OrderByItem,
-    SelectItem, SelectStatement, Source, Span, Statement,
+    Batch, Dialect, ExecuteSource, Expression, FromSource, GoSeparator, Identifier, InValues,
+    InsertSource, InsertStatement, Name, OrderByItem, SelectItem, SelectStatement, Source, Span,
+    Statement,
 };
 
 pub use corpus::{
@@ -828,6 +829,19 @@ pub enum StatementFingerprint {
         option: Vec<QueryOptionFingerprint>,
         span: SpanFingerprint,
     },
+    Insert {
+        #[serde(default)]
+        with_clause: Option<WithFingerprint>,
+        #[serde(default)]
+        top: Option<TopFingerprint>,
+        target: NameFingerprint,
+        columns: Vec<IdentifierFingerprint>,
+        output: Option<OutputClauseFingerprint>,
+        source: InsertSourceFingerprint,
+        #[serde(default)]
+        option: Vec<QueryOptionFingerprint>,
+        span: SpanFingerprint,
+    },
 }
 
 fn nullable_vec<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
@@ -857,6 +871,7 @@ impl From<&Statement> for StatementFingerprint {
                 span: (*span).into(),
             },
             Statement::Select(statement) => Self::from(statement),
+            Statement::Insert(statement) => Self::from(statement),
         }
     }
 }
@@ -916,6 +931,29 @@ impl From<&SelectStatement> for StatementFingerprint {
     }
 }
 
+impl From<&InsertStatement> for StatementFingerprint {
+    fn from(statement: &InsertStatement) -> Self {
+        Self::Insert {
+            with_clause: statement.with_clause.as_ref().map(WithFingerprint::from),
+            top: statement.top.as_ref().map(TopFingerprint::from),
+            target: (&statement.target).into(),
+            columns: statement
+                .columns
+                .iter()
+                .map(IdentifierFingerprint::from)
+                .collect(),
+            output: statement.output.as_ref().map(OutputClauseFingerprint::from),
+            source: (&statement.source).into(),
+            option: statement
+                .option
+                .iter()
+                .map(QueryOptionFingerprint::from)
+                .collect(),
+            span: statement.span.into(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct QueryOptionFingerprint {
@@ -962,6 +1000,147 @@ impl From<&tsql_model::ForClause> for ForClauseFingerprint {
                 .map(QueryOptionFingerprint::from)
                 .collect(),
             span: for_clause.span.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutputClauseFingerprint {
+    pub items: Vec<SelectItemFingerprint>,
+    pub into: Option<OutputTargetFingerprint>,
+    pub span: SpanFingerprint,
+}
+
+impl From<&tsql_model::OutputClause> for OutputClauseFingerprint {
+    fn from(clause: &tsql_model::OutputClause) -> Self {
+        Self {
+            items: clause
+                .items
+                .iter()
+                .map(SelectItemFingerprint::from)
+                .collect(),
+            into: clause.into.as_ref().map(OutputTargetFingerprint::from),
+            span: clause.span.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutputTargetFingerprint {
+    pub name: NameFingerprint,
+    pub columns: Vec<IdentifierFingerprint>,
+    pub span: SpanFingerprint,
+}
+
+impl From<&tsql_model::OutputTarget> for OutputTargetFingerprint {
+    fn from(target: &tsql_model::OutputTarget) -> Self {
+        Self {
+            name: (&target.name).into(),
+            columns: target
+                .columns
+                .iter()
+                .map(IdentifierFingerprint::from)
+                .collect(),
+            span: target.span.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[allow(clippy::large_enum_variant)]
+pub enum InsertSourceFingerprint {
+    Values {
+        rows: Vec<InsertValueRowFingerprint>,
+        span: SpanFingerprint,
+    },
+    DefaultValues {
+        span: SpanFingerprint,
+    },
+    Select {
+        query: Box<StatementFingerprint>,
+    },
+    Execute {
+        execute: ExecuteSourceFingerprint,
+    },
+}
+
+impl From<&InsertSource> for InsertSourceFingerprint {
+    fn from(source: &InsertSource) -> Self {
+        match source {
+            InsertSource::Values { rows, span } => Self::Values {
+                rows: rows.iter().map(InsertValueRowFingerprint::from).collect(),
+                span: (*span).into(),
+            },
+            InsertSource::DefaultValues { span } => Self::DefaultValues {
+                span: (*span).into(),
+            },
+            InsertSource::Select(select) => Self::Select {
+                query: Box::new(StatementFingerprint::from(select.as_ref())),
+            },
+            InsertSource::Execute(execute) => Self::Execute {
+                execute: execute.into(),
+            },
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct InsertValueRowFingerprint {
+    pub values: Vec<ExpressionFingerprint>,
+    pub span: SpanFingerprint,
+}
+
+impl From<&tsql_model::InsertValueRow> for InsertValueRowFingerprint {
+    fn from(row: &tsql_model::InsertValueRow) -> Self {
+        Self {
+            values: row.values.iter().map(ExpressionFingerprint::from).collect(),
+            span: row.span.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExecuteSourceFingerprint {
+    pub procedure: NameFingerprint,
+    pub arguments: Vec<ExecuteArgumentFingerprint>,
+    pub span: SpanFingerprint,
+}
+
+impl From<&ExecuteSource> for ExecuteSourceFingerprint {
+    fn from(execute: &ExecuteSource) -> Self {
+        Self {
+            procedure: (&execute.procedure).into(),
+            arguments: execute
+                .arguments
+                .iter()
+                .map(ExecuteArgumentFingerprint::from)
+                .collect(),
+            span: execute.span.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExecuteArgumentFingerprint {
+    pub parameter: Option<IdentifierFingerprint>,
+    pub value: ExpressionFingerprint,
+    pub output: bool,
+    pub span: SpanFingerprint,
+}
+
+impl From<&tsql_model::ExecuteArgument> for ExecuteArgumentFingerprint {
+    fn from(argument: &tsql_model::ExecuteArgument) -> Self {
+        Self {
+            parameter: argument.parameter.as_ref().map(IdentifierFingerprint::from),
+            value: (&argument.value).into(),
+            output: argument.output,
+            span: argument.span.into(),
         }
     }
 }

@@ -190,6 +190,7 @@ pub enum Statement {
         span: Span,
     },
     Select(SelectStatement),
+    Insert(InsertStatement),
 }
 
 impl Statement {
@@ -198,6 +199,7 @@ impl Statement {
         match self {
             Self::Empty { span } | Self::Error { span, .. } | Self::Unknown { span } => *span,
             Self::Select(select) => select.span,
+            Self::Insert(insert) => insert.span,
         }
     }
 }
@@ -516,6 +518,78 @@ pub struct TopClause {
     pub expression: Expression,
     pub percent: bool,
     pub with_ties: bool,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InsertStatement {
+    pub with_clause: Option<WithClause>,
+    pub top: Option<TopClause>,
+    pub target: Name,
+    pub columns: Vec<Identifier>,
+    pub output: Option<OutputClause>,
+    pub source: InsertSource,
+    pub option: Vec<QueryOption>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OutputClause {
+    pub items: Vec<SelectItem>,
+    pub into: Option<OutputTarget>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OutputTarget {
+    pub name: Name,
+    pub columns: Vec<Identifier>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(clippy::large_enum_variant)]
+pub enum InsertSource {
+    Values {
+        rows: Vec<InsertValueRow>,
+        span: Span,
+    },
+    DefaultValues {
+        span: Span,
+    },
+    Select(Box<SelectStatement>),
+    Execute(ExecuteSource),
+}
+
+impl InsertSource {
+    #[must_use]
+    pub const fn span(&self) -> Span {
+        match self {
+            Self::Values { span, .. } | Self::DefaultValues { span } => *span,
+            Self::Select(select) => select.span,
+            Self::Execute(execute) => execute.span,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InsertValueRow {
+    pub values: Vec<Expression>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExecuteSource {
+    pub procedure: Name,
+    pub arguments: Vec<ExecuteArgument>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExecuteArgument {
+    pub parameter: Option<Identifier>,
+    pub value: Expression,
+    pub output: bool,
     pub span: Span,
 }
 

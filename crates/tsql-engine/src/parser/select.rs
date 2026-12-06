@@ -10,16 +10,33 @@ use super::ParserState;
 
 impl ParserState<'_> {
     pub(super) fn parse_select(&mut self) -> Result<SelectStatement, EngineError> {
-        self.parse_select_internal(true)
+        let with_clause = self.parse_with_clause()?;
+        self.parse_select_with_clause(with_clause, true)
+    }
+
+    pub(super) fn parse_select_without_option(&mut self) -> Result<SelectStatement, EngineError> {
+        let with_clause = self.parse_with_clause()?;
+        self.parse_select_with_clause(with_clause, false)
+    }
+
+    pub(super) fn parse_select_with_clause(
+        &mut self,
+        with_clause: Option<WithClause>,
+        include_option: bool,
+    ) -> Result<SelectStatement, EngineError> {
+        self.parse_select_internal(with_clause, true, include_option)
     }
 
     #[allow(clippy::too_many_lines)]
     fn parse_select_internal(
         &mut self,
+        with_clause: Option<WithClause>,
         include_query_tail: bool,
+        include_option: bool,
     ) -> Result<SelectStatement, EngineError> {
-        let start = self.current().span.start;
-        let with_clause = self.parse_with_clause()?;
+        let start = with_clause
+            .as_ref()
+            .map_or(self.current().span.start, |clause| clause.span.start);
         let select = self.take_keyword("SELECT").unwrap_or_else(|| {
             self.expected_token("SELECT", self.current().span);
             self.advance()
@@ -119,7 +136,11 @@ impl ParserState<'_> {
                 order_by,
                 self.parse_offset_fetch()?,
                 self.parse_for_clause()?,
-                self.parse_option_clause()?,
+                if include_option {
+                    self.parse_option_clause()?
+                } else {
+                    Vec::new()
+                },
             )
         } else {
             (Vec::new(), None, None, Vec::new())
@@ -145,7 +166,7 @@ impl ParserState<'_> {
         })
     }
 
-    fn parse_with_clause(&mut self) -> Result<Option<WithClause>, EngineError> {
+    pub(super) fn parse_with_clause(&mut self) -> Result<Option<WithClause>, EngineError> {
         let Some(with) = self.take_keyword("WITH") else {
             return Ok(None);
         };
@@ -194,7 +215,7 @@ impl ParserState<'_> {
     }
 
     fn parse_set_operand(&mut self) -> Result<SelectStatement, EngineError> {
-        self.parse_select_internal(false)
+        self.parse_select_internal(None, false, false)
     }
 
     fn take_set_operator(&mut self) -> Option<(tsql_model::Token, SetOperator)> {
@@ -217,7 +238,7 @@ impl ParserState<'_> {
             })
     }
 
-    fn parse_top_clause(&mut self) -> Result<Option<TopClause>, EngineError> {
+    pub(super) fn parse_top_clause(&mut self) -> Result<Option<TopClause>, EngineError> {
         let Some(top) = self.take_keyword("TOP") else {
             return Ok(None);
         };
@@ -706,7 +727,7 @@ impl ParserState<'_> {
         }))
     }
 
-    fn parse_option_clause(&mut self) -> Result<Vec<QueryOption>, EngineError> {
+    pub(super) fn parse_option_clause(&mut self) -> Result<Vec<QueryOption>, EngineError> {
         if self.take_keyword("OPTION").is_none() {
             return Ok(Vec::new());
         }
