@@ -10,8 +10,15 @@ parser that handles the first handwritten grammar slice:
 - unary `+`, `-`, `~`, and `NOT`;
 - arithmetic, comparison, `AND`, and `OR` binary expressions;
 - parenthesized expressions; and
-- one `SELECT` with select-list expressions and optional `FROM`, `WHERE`,
-  `ORDER BY`, and trailing semicolon.
+- `SELECT` statements with select-list expressions and optional `FROM`,
+  `WHERE`, and `ORDER BY`.
+
+The public `parser-core-batching-v1` profile also handles multiple script
+batches, explicit semicolon/empty boundaries, and line-leading case-insensitive
+`GO` separators. `GO` accepts an optional positive decimal repeat count; `GO` in
+comments, strings, identifiers, or non-leading line positions is ordinary input.
+Malformed supported framing produces ordered diagnostics and recoverable error
+nodes, while unsupported statement families fail explicitly.
 
 Syntax outside that slice returns an explicit unsupported error or a deterministic
 recovery diagnostic; it is never represented by a fabricated `Unknown` node.
@@ -21,11 +28,11 @@ exposes parse and generation through replaceable public stages.
 ## Layout
 
 - `tsql-model`: value contracts for sources, spans, tokens/trivia, diagnostics,
-  dialects, and a minimal AST;
+  dialects, and the frozen batch-first AST;
 - `tsql-api`: lexer, parser, generator, and visitor interfaces;
 - `tsql-lexer`: default UTF-8-safe lexer with exact source and trivia retention;
-- `tsql-engine`: plugin composition, explicit unsupported implementations, and the
-  handwritten Pratt parser and generator;
+- `tsql-engine`: plugin composition, explicit unsupported implementations, and
+  modular framing, statement, expression, validation, and generation modules;
 - `tsql-facade`: stable public facade and re-exports;
 - `tsql-differential`: normalized, versioned compatibility-snapshot contracts;
 - `tsql-parser-cli`: parse, generation, and reviewed-corpus commands.
@@ -66,12 +73,13 @@ Run the parser smoke flow from this workspace:
 ```bash
 cargo run -p tsql-parser-cli -- "SELECT 1;"
 cargo run -p tsql-parser-cli -- generate "SELECT (1 + 2) * 3;"
+cargo run -p tsql-parser-cli -- parse $'SELECT 1;\nGO 2\nSELECT 2;'
 ```
 
-The parse command and generation command exit successfully for the supported
-`SELECT` slice. Syntax outside the slice still returns an explicit unsupported
-error; consumers can use `TsqlParser::with_plugins` or `with_stages` to replace
-the lexer, parser, and generator.
+The parse and generation commands exit successfully for the batch/`SELECT` slice.
+Syntax outside the profile still returns an explicit unsupported error;
+consumers can use `TsqlParser::with_plugins` or `with_stages` to replace the
+lexer, parser, and generator.
 
 Verify the committed, reviewed corpus independently of parser plugins:
 

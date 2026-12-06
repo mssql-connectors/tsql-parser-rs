@@ -195,8 +195,7 @@ impl Statement {
     #[must_use]
     pub const fn span(&self) -> Span {
         match self {
-            Self::Empty { span } | Self::Unknown { span } => *span,
-            Self::Error { span, .. } => *span,
+            Self::Empty { span } | Self::Error { span, .. } | Self::Unknown { span } => *span,
             Self::Select(select) => select.span,
         }
     }

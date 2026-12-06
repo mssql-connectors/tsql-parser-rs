@@ -376,18 +376,18 @@ impl NormalizedObservation {
     #[must_use]
     pub fn from_lexical_failure(lexed: &LexOutput) -> Self {
         let source_len = lexed.tokens.last().map_or(0, |token| token.span.end);
+        let source_span = Span {
+            start: 0,
+            end: source_len,
+        };
         Self {
             ast: AstFingerprint {
                 batches: vec![BatchFingerprint {
                     statements: vec![StatementFingerprint::Unknown { span: None }],
                     separator: None,
-                    span: Span::new(0, source_len)
-                        .expect("token offsets preserve order")
-                        .into(),
+                    span: source_span.into(),
                 }],
-                span: Span::new(0, source_len)
-                    .expect("token offsets preserve order")
-                    .into(),
+                span: source_span.into(),
             },
             tokens: lexed.tokens.iter().map(TokenFingerprint::from).collect(),
             diagnostics: lexed

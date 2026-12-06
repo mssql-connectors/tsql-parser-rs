@@ -77,6 +77,18 @@ one accepted literal, one accepted comment/identifier case, and one rejected
 unterminated string. It is evidence for infrastructure, not broad grammar
 support.
 
+The current parser-support profile is `parser-core-batching-v1`. It freezes:
+
+- `Script -> Batch -> Statement` as the public ownership model;
+- a batch's optional case-insensitive, line-leading `GO` separator with an
+  optional positive decimal repeat count;
+- semicolons as explicit `Empty` statement boundaries, plus recovery `Error`
+  statements for malformed supported framing;
+- source byte spans on scripts, batches, separators, statements, and expressions;
+- exact lexer token/trivia preservation and deterministic parser recovery; and
+- the current expression/`SELECT` slice only, with every other statement family
+  and unsupported AST generation returning an explicit error.
+
 | Family | SQL Server 2022 | SQL Server 2025 | Completion criterion |
 | --- | --- | --- | --- |
 | Source/span/model contracts | implemented | implemented | no unsafe code; public constructors, span, dialect, token, AST, and visitor behavior tested |
@@ -84,11 +96,11 @@ support.
 | Lexer: whitespace/comments/trivia | implemented | implemented | exact source reconstruction, nested block comments, all newline forms, malformed delimiters |
 | Lexer: identifiers/literals/operators | implemented | implemented | documented token families, UTF-8 boundaries, positive/negative/boundary corpus, no source loss |
 | Current expressions | implemented | implemented | literals, multipart names, four unary and supported binary operators, parentheses, exact spans |
-| Current single `SELECT` | implemented | implemented | expression list, one `FROM` name, `WHERE`, `ORDER BY`, diagnostics, no unsupported AST fabrication |
-| Current generator | implemented | implemented | all current AST variants; parse-generate-parse structural equivalence and byte idempotence |
-| Visitor for current AST | implemented | implemented | every current AST variant reached once in deterministic pre-order |
+| Current `SELECT` slice | implemented | implemented | multiple semicolon-delimited or boundary-delimited statements, expression list, one `FROM` name, `WHERE`, `ORDER BY`, diagnostics, no unsupported AST fabrication |
+| Current generator | implemented | implemented | all profile AST variants represented by supported grammar, including batches, `GO`, repeat counts, semicolons; unsupported/error variants fail |
+| Visitor for current AST | implemented | implemented | scripts, batches, separators, statements, selects, expressions, names, and identifiers reached once in deterministic pre-order |
 | Reviewed conformance/snapshots | implemented | implemented | schema 2 semantic AST, token/trivia/spans/diagnostics, hashes/reviews/profile/inventory validated |
-| Script/batches and `GO` | unsupported | unsupported | multiple batches, terminators, comments/trivia, deterministic synchronization and boundaries |
+| Script/batches and `GO` | implemented | implemented | `parser-core-batching-v1`: LF/CRLF/CR boundaries, case-insensitive `GO`, positive repeat counts, comments/strings/identifiers excluded, deterministic recovery and spans |
 | SELECT: modifiers/aliases/wildcards | unsupported | unsupported | `ALL`, `DISTINCT`, `TOP`, aliases, wildcard qualification, `INTO`, `OPTION` |
 | SELECT: grouping/query combination | unsupported | unsupported | `GROUP BY`, `HAVING`, `UNION`, `INTERSECT`, `EXCEPT`, nested/subqueries, set semantics |
 | SELECT: joins and table sources | unsupported | unsupported | all join forms, derived tables, table functions, `PIVOT`/`UNPIVOT`, hints |
@@ -159,7 +171,7 @@ P2/P3/P4/P5/P9 ---------------------> P10 full fidelity/support declaration
 | Priority | Work package | Dependency | Exit criterion |
 | --- | --- | --- | --- |
 | P0 | Semantic conformance + current-slice generator + injected-token validation | none | schema 2 hashes verify; current supported AST generates; complete-source token invariant rejects gaps |
-| P1 | Parser module/dispatch refactor and script/batch framing | P0 | parser no longer is one shared grammar file; batches/`GO`/empty statements/recovery tested |
+| P1 | Parser module/dispatch refactor and script/batch framing | P0 | complete: parser modules are framing/select/expression/validation; batches/`GO`/repeat/empty/error recovery and public dispatch are frozen and tested |
 | P2A | SELECT projections and table/query sources | P1 | aliases, wildcard, joins, derived/query sources, hints, subqueries and focused corpus pass |
 | P2B | Expression/predicate/type/function grammar | P1 | complete expression family table, precedence/associativity, calls/casts/predicates/`CASE` pass |
 | P2C | CTE/window/group/set query grammar | P2A/P2B | CTE, grouping, windows, set operations and nested queries pass |
@@ -192,7 +204,7 @@ grammar modules only after P1 freezes statement dispatch and AST ownership.
 | Session | Exclusive files after handoff | Prerequisite and result |
 | --- | --- | --- |
 | Contract owner | `tsql-model/src/lib.rs`, `tsql-api/src/lib.rs` | approved node/diagnostic/trait ADR; downstream compile |
-| Parser core | `tsql-engine/src/lib.rs`, `parser.rs`, dispatcher/recovery core | P0; exposes module dispatch and synchronization API |
+| Parser core | `tsql-engine/src/lib.rs`, `parser.rs`, `parser/{framing,select,expression,validation}.rs` | P1 complete; exposes no parser-private state through the facade |
 | Query parser | query/expression modules and tests outside the shared dispatcher | frozen AST for P2; never edits other grammar families |
 | DML parser | DML modules and tests | frozen DML AST and parser-core snapshot |
 | Procedural parser | procedural modules and tests | frozen procedural AST and parser-core snapshot |
@@ -225,8 +237,8 @@ These paths must be declared in every session assignment:
 - `crates/tsql-api/src/lib.rs`: visitor/trait/request/result changes and
   `walk_*` dispatch.
 - `crates/tsql-engine/src/lib.rs`: public implementation exports and composition.
-- `crates/tsql-engine/src/parser.rs`: current statement/Expression dispatch until
-  P1 splits this module; it is the principal grammar merge bottleneck.
+- `crates/tsql-engine/src/parser.rs` and `parser/{framing,select,expression,validation}.rs`:
+  shared parser entrypoint, framing dispatch, synchronization, and validation.
 - `crates/tsql-engine/src/generator.rs`: current generator dispatch until
   family-specific modules are introduced.
 - `crates/tsql-facade/src/lib.rs`: re-exports, constructors, and stage wiring.
@@ -295,25 +307,25 @@ gap, behavior uncovered, next cases, and any blocker. Coverage exclusions for
 generated or genuinely untestable files require file-specific rationale, owner,
 reassessment date, and report visibility.
 
-### Current audit baseline
+### Current parser-core baseline
 
-The local nightly LLVM measurement after the P0 foundation has 97 tests and the
-following production counts:
+The local nightly LLVM measurement after P1 has 115 tests and satisfies the
+enforced 95% line/region/branch target without exclusions:
 
 | Crate | Lines | Regions | Branches | Immediate gap |
 | --- | ---: | ---: | ---: | --- |
-| `tsql-api` | 99.49% (196/197) | 99.08% (215/217) | 100.00% (6/6) | one visitor/default dispatch path |
-| `tsql-differential` | 91.51% (808/883) | 91.30% (777/851) | 94.79% (91/96) | all fingerprint variants and filesystem/error branches |
-| `tsql-engine` | 96.93% (725/748) | 95.88% (699/729) | 95.06% (154/162) | none below target |
-| `tsql-facade` | 100.00% (178/178) | 100.00% (171/171) | N/A | none |
+| `tsql-api` | 98.00% (245/250) | 96.43% (270/280) | 100.00% (6/6) | no target gap |
+| `tsql-differential` | 96.31% (1070/1111) | 95.16% (982/1032) | 95.00% (95/100) | no target gap |
+| `tsql-engine` | 99.36% (1085/1092) | 98.85% (1033/1045) | 95.05% (211/222) | no target gap |
+| `tsql-facade` | 100.00% (179/179) | 100.00% (173/173) | N/A | no target gap |
 | `tsql-lexer` | 99.47% (565/568) | 99.33% (589/593) | 95.31% (122/128) | three boundary branches in scanner helpers |
-| `tsql-model` | 100.00% (133/133) | 100.00% (131/131) | 100.00% (2/2) | none |
-| `tsql-parser-cli` | 94.85% (92/97) | 91.87% (113/123) | 92.86% (13/14) | final generation/corpus error reporting paths |
+| `tsql-model` | 100.00% (143/143) | 100.00% (142/142) | 100.00% (2/2) | no target gap |
+| `tsql-parser-cli` | 98.63% (144/146) | 97.22% (175/180) | 100.00% (14/14) | no target gap |
 
-The next coverage work is P0 test hardening, not exclusion or a reduced
-denominator: exercise semantic fingerprints for every public expression/select
-shape, corpus filesystem failure branches, and the final CLI generation/corpus
-error-reporting paths.
+The P0 differential/CLI hardening gap is closed without exclusions. Coverage
+enforcement is validated locally with `coverage.py --enforce --target 95`; CI
+remains report-only until a second validated at-target revision satisfies the
+existing policy.
 
 Required full validation:
 
@@ -324,5 +336,5 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-targets --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
 cargo run -p tsql-parser-cli -- verify conformance/manifest.json
-python3 scripts/coverage.py
+python3 scripts/coverage.py --enforce --target 95
 ```

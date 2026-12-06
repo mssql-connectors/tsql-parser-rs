@@ -893,7 +893,7 @@ fn parses_multiple_batches_repeated_go_and_statement_boundaries() {
     let sql = "SELECT 1;\r\nGO 2\r\nselect 2\r\ngo\r\nSELECT 3;";
     let output = parse_text(sql);
 
-    assert!(output.diagnostics.is_empty());
+    assert_eq!(output.diagnostics, []);
     assert_eq!(output.script.batches.len(), 3);
     assert_eq!(
         output.script.batches[0]
@@ -902,7 +902,7 @@ fn parses_multiple_batches_repeated_go_and_statement_boundaries() {
             .and_then(|separator| separator.repeat_count),
         Some(2)
     );
-    assert_eq!(output.script.batches[1].separator.is_some(), true);
+    assert!(output.script.batches[1].separator.is_some());
     assert_eq!(
         output.script.batches[1]
             .separator
@@ -964,7 +964,7 @@ fn handles_comments_and_trivia_without_reclassifying_go() {
             .and_then(|separator| separator.repeat_count),
         Some(3)
     );
-    assert!(output.diagnostics.is_empty());
+    assert_eq!(output.diagnostics, []);
 
     for newline in ["\n", "\r", "\r\n"] {
         let sql = format!("SELECT 1{newline}GO 2 /* repeat */{newline}SELECT 2");
@@ -974,7 +974,7 @@ fn handles_comments_and_trivia_without_reclassifying_go() {
     }
 
     let nested = parse_text("SELECT 1\nGO /* outer /* inner */ done */\nSELECT 2");
-    assert!(nested.diagnostics.is_empty());
+    assert_eq!(nested.diagnostics, []);
 }
 
 #[test]

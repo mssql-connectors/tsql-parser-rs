@@ -165,10 +165,10 @@ impl Subject for ConcreteSubject {
 }
 
 fn observe_with_lexer(
-    lexer: &dyn Lexer,
+    lexer_stage: &dyn Lexer,
     case: &ComparisonCase,
 ) -> Result<NormalizedObservation, EngineError> {
-    let lexed = lexer.lex(&case.source, &case.dialect)?;
+    let lexed = lexer_stage.lex(&case.source, &case.dialect)?;
     if lexed
         .diagnostics
         .iter()

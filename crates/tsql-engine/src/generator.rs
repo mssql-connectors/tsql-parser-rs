@@ -324,9 +324,7 @@ mod tests {
         assert!(HandwrittenGenerator.generate(&invalid, &dialect()).is_err());
     }
 
-    #[test]
-    fn generation_reports_invalid_nested_public_ast_shapes() {
-        let span = tsql_model::Span::empty(0);
+    fn invalid_nested_selects(span: tsql_model::Span) -> Vec<tsql_model::SelectStatement> {
         let invalid_name = tsql_model::Name {
             parts: Vec::new(),
             span,
@@ -340,7 +338,7 @@ mod tests {
             }),
             span,
         };
-        let mut selects = vec![
+        vec![
             tsql_model::SelectStatement {
                 items: vec![base_item()],
                 from: Some(invalid_name.clone()),
@@ -365,36 +363,40 @@ mod tests {
                 }],
                 span,
             },
-        ];
-        selects.push(tsql_model::SelectStatement {
-            items: vec![tsql_model::SelectItem {
-                expression: tsql_model::Expression::Unary {
-                    operator: tsql_model::UnaryOperator::Not,
-                    operand: Box::new(invalid_expression),
+            tsql_model::SelectStatement {
+                items: vec![tsql_model::SelectItem {
+                    expression: tsql_model::Expression::Unary {
+                        operator: tsql_model::UnaryOperator::Not,
+                        operand: Box::new(invalid_expression),
+                        span,
+                    },
                     span,
-                },
+                }],
+                from: None,
+                where_clause: None,
+                order_by: Vec::new(),
                 span,
-            }],
-            from: None,
-            where_clause: None,
-            order_by: Vec::new(),
-            span,
-        });
-        selects.push(tsql_model::SelectStatement {
-            items: vec![tsql_model::SelectItem {
-                expression: tsql_model::Expression::Parenthesized {
-                    expression: Box::new(tsql_model::Expression::Name(invalid_name)),
+            },
+            tsql_model::SelectStatement {
+                items: vec![tsql_model::SelectItem {
+                    expression: tsql_model::Expression::Parenthesized {
+                        expression: Box::new(tsql_model::Expression::Name(invalid_name)),
+                        span,
+                    },
                     span,
-                },
+                }],
+                from: None,
+                where_clause: None,
+                order_by: Vec::new(),
                 span,
-            }],
-            from: None,
-            where_clause: None,
-            order_by: Vec::new(),
-            span,
-        });
+            },
+        ]
+    }
 
-        for select in selects {
+    #[test]
+    fn generation_reports_invalid_nested_public_ast_shapes() {
+        let span = tsql_model::Span::empty(0);
+        for select in invalid_nested_selects(span) {
             let script = Script {
                 batches: vec![tsql_model::Batch {
                     statements: vec![tsql_model::Statement::Select(select)],

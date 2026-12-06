@@ -135,8 +135,7 @@ impl ParserState<'_> {
                 _ => return None,
             };
             let precedence = match operator {
-                BinaryOperator::Or => unreachable!("handled above"),
-                BinaryOperator::And => unreachable!("handled above"),
+                BinaryOperator::Or | BinaryOperator::And => unreachable!("handled above"),
                 BinaryOperator::Equal
                 | BinaryOperator::NotEqual
                 | BinaryOperator::Less
