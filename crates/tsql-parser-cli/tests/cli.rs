@@ -135,6 +135,13 @@ fn malformed_invocation_returns_usage() {
 
     assert_eq!(output.status.code(), Some(2));
     assert!(text(&output.stderr).contains("usage:"));
+
+    let unknown_pair = cli()
+        .args(["unknown", "SELECT 1"])
+        .output()
+        .expect("run CLI");
+    assert_eq!(unknown_pair.status.code(), Some(2));
+    assert!(text(&unknown_pair.stderr).contains("usage:"));
 }
 
 #[test]

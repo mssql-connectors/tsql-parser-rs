@@ -5,8 +5,8 @@ use tsql_differential::{
     NormalizedObservation, SnapshotStore, Subject,
 };
 use tsql_parser::{
-    Dialect, EngineError, HandwrittenParser, Lexer, Parser, Source, SqlServerVersion, TsqlLexer,
-    TsqlParser,
+    Dialect, EngineError, HandwrittenParser, Lexer, Parser, Script, Source, SqlServerVersion,
+    TsqlLexer, TsqlParser,
 };
 
 fn main() -> ExitCode {
@@ -67,9 +67,7 @@ fn verify_corpus(manifest: &str) -> ExitCode {
             outcome @ ComparisonOutcome::Mismatch { .. } => {
                 eprintln!(
                     "{}",
-                    outcome
-                        .render(&case)
-                        .unwrap_or_else(|error| format!("could not render mismatch: {error}"))
+                    render_comparison_with(&outcome, &case, ComparisonOutcome::render)
                 );
                 return ExitCode::FAILURE;
             }
@@ -78,6 +76,14 @@ fn verify_corpus(manifest: &str) -> ExitCode {
 
     println!("{}", corpus.verification_report().render());
     ExitCode::SUCCESS
+}
+
+fn render_comparison_with(
+    outcome: &ComparisonOutcome,
+    case: &ComparisonCase,
+    render: impl FnOnce(&ComparisonOutcome, &ComparisonCase) -> Result<String, EngineError>,
+) -> String {
+    render(outcome, case).unwrap_or_else(|error| format!("could not render mismatch: {error}"))
 }
 
 fn parse_sql(sql: &str) -> ExitCode {
@@ -118,22 +124,26 @@ fn generate_sql(sql: &str) -> ExitCode {
 
     match parser.parse(&source, &dialect) {
         Ok(output) if output.diagnostics.is_empty() => {
-            match parser.generate(&output.script, &dialect) {
-                Ok(generated) => {
-                    println!("{generated}");
-                    ExitCode::SUCCESS
-                }
-                Err(error) => {
-                    eprintln!("{error}");
-                    ExitCode::FAILURE
-                }
-            }
+            emit_generated(&parser, &output.script, &dialect)
         }
         Ok(output) => {
             for diagnostic in output.diagnostics {
                 eprintln!("{}: {}", diagnostic.code, diagnostic.message);
             }
             ExitCode::FAILURE
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn emit_generated(parser: &TsqlParser, script: &Script, dialect: &Dialect) -> ExitCode {
+    match parser.generate(script, dialect) {
+        Ok(generated) => {
+            println!("{generated}");
+            ExitCode::SUCCESS
         }
         Err(error) => {
             eprintln!("{error}");
@@ -150,23 +160,30 @@ impl Subject for ConcreteSubject {
     }
 
     fn observe(&self, case: &ComparisonCase) -> Result<NormalizedObservation, EngineError> {
-        let lexed = TsqlLexer.lex(&case.source, &case.dialect)?;
-        if lexed
-            .diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.severity == tsql_parser::DiagnosticSeverity::Error)
-        {
-            return Ok(NormalizedObservation::from_lexical_failure(&lexed));
-        }
-
-        let tokens: Vec<_> = lexed
-            .tokens
-            .iter()
-            .map(tsql_differential::TokenFingerprint::from)
-            .collect();
-        let parsed = HandwrittenParser.parse(&case.source, &case.dialect, lexed)?;
-        Ok(NormalizedObservation::from_parse(&parsed, tokens))
+        observe_with_lexer(&TsqlLexer, case)
     }
+}
+
+fn observe_with_lexer(
+    lexer: &dyn Lexer,
+    case: &ComparisonCase,
+) -> Result<NormalizedObservation, EngineError> {
+    let lexed = lexer.lex(&case.source, &case.dialect)?;
+    if lexed
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.severity == tsql_parser::DiagnosticSeverity::Error)
+    {
+        return Ok(NormalizedObservation::from_lexical_failure(&lexed));
+    }
+
+    let tokens: Vec<_> = lexed
+        .tokens
+        .iter()
+        .map(tsql_differential::TokenFingerprint::from)
+        .collect();
+    let parsed = HandwrittenParser.parse(&case.source, &case.dialect, lexed)?;
+    Ok(NormalizedObservation::from_parse(&parsed, tokens))
 }
 
 struct LoadedSnapshotStore(FrozenSnapshot);
@@ -174,5 +191,55 @@ struct LoadedSnapshotStore(FrozenSnapshot);
 impl SnapshotStore for LoadedSnapshotStore {
     fn load(&self, _case: &ComparisonCase) -> Result<FrozenSnapshot, EngineError> {
         Ok(self.0.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tsql_differential::ComparisonCase;
+    use tsql_parser::{EngineError, LexOutput, Lexer, Source};
+
+    use super::{
+        emit_generated, observe_with_lexer, render_comparison_with, ComparisonOutcome, Dialect,
+        Script, SqlServerVersion, TsqlParser,
+    };
+
+    struct FailingLexer;
+
+    impl Lexer for FailingLexer {
+        fn name(&self) -> &'static str {
+            "failing"
+        }
+
+        fn lex(&self, _source: &Source, _dialect: &Dialect) -> Result<LexOutput, EngineError> {
+            Err(EngineError::InvalidInput("lexer failed".to_owned()))
+        }
+    }
+
+    #[test]
+    fn generation_output_covers_success_and_explicit_stage_failure() {
+        let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
+        assert_eq!(
+            emit_generated(&TsqlParser::default(), &Script::empty(), &dialect),
+            std::process::ExitCode::SUCCESS
+        );
+        assert_eq!(
+            emit_generated(&TsqlParser::unsupported(), &Script::empty(), &dialect),
+            std::process::ExitCode::FAILURE
+        );
+
+        let case = ComparisonCase {
+            id: "failing-lexer".to_owned(),
+            source: Source::new("failing-lexer", "query.sql", "SELECT 1"),
+            dialect,
+        };
+        assert!(observe_with_lexer(&FailingLexer, &case).is_err());
+        assert_eq!(FailingLexer.name(), "failing");
+
+        let outcome = ComparisonOutcome::Match;
+        let failure = render_comparison_with(&outcome, &case, |_, _| {
+            Err(EngineError::InvalidInput("renderer failed".to_owned()))
+        });
+        assert!(failure.contains("could not render mismatch"));
     }
 }

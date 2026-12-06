@@ -809,6 +809,53 @@ fn rejects_eof_before_the_final_token_and_invalid_spans() {
 }
 
 #[test]
+fn validates_token_kinds_even_when_source_slices_are_exact() {
+    let empty_source = Source::new("invalid", "query.sql", "");
+    let error = HandwrittenParser
+        .parse(
+            &empty_source,
+            &Dialect::sql_server(SqlServerVersion::SqlServer2025),
+            LexOutput {
+                tokens: vec![
+                    Token {
+                        kind: TokenKind::Identifier,
+                        span: Span::empty(0),
+                        text: String::new(),
+                        leading_trivia: Vec::new(),
+                    },
+                    Token {
+                        kind: TokenKind::Eof,
+                        span: Span::empty(0),
+                        text: String::new(),
+                        leading_trivia: Vec::new(),
+                    },
+                ],
+                diagnostics: Vec::new(),
+            },
+        )
+        .expect_err("empty non-EOF token must fail");
+    assert!(error.to_string().contains("does not match its source span"));
+
+    let nonempty_source = Source::new("invalid", "query.sql", "x");
+    let error = HandwrittenParser
+        .parse(
+            &nonempty_source,
+            &Dialect::sql_server(SqlServerVersion::SqlServer2025),
+            LexOutput {
+                tokens: vec![Token {
+                    kind: TokenKind::Eof,
+                    span: Span::new(0, 1).expect("range"),
+                    text: "x".to_owned(),
+                    leading_trivia: Vec::new(),
+                }],
+                diagnostics: Vec::new(),
+            },
+        )
+        .expect_err("nonempty EOF token must fail");
+    assert!(error.to_string().contains("does not match its source span"));
+}
+
+#[test]
 fn parser_state_fallbacks_are_progress_safe() {
     let source = Source::new("state", "query.sql", "");
     let mut state = ParserState::new(&source, Vec::new(), Vec::new());
@@ -816,6 +863,29 @@ fn parser_state_fallbacks_are_progress_safe() {
     assert_eq!(state.previous_span(), Span::empty(0));
     assert_eq!(state.advance().kind, TokenKind::Eof);
     assert_eq!(state.position, 0);
+}
+
+#[test]
+fn recovery_synchronization_guarantees_progress_at_a_boundary() {
+    let source = Source::new("state", "query.sql", ";");
+    let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
+    let lexed = tsql_lexer::TsqlLexer
+        .lex(&source, &dialect)
+        .expect("semicolon should lex");
+    let mut state = ParserState::new(&source, lexed.tokens, Vec::new());
+
+    state.synchronize_statement();
+
+    assert_eq!(state.position, 1);
+    assert_eq!(state.diagnostics[0].code, "PARSER_UNCONSUMED_INPUT");
+
+    let empty = Source::new("state", "query.sql", "");
+    let mut empty_state = ParserState::new(&empty, Vec::new(), Vec::new());
+    let recovered = empty_state
+        .parse_statement()
+        .expect("EOF statement recovery remains explicit");
+    assert!(matches!(recovered, Statement::Error { .. }));
+    assert_eq!(empty_state.position, 0);
 }
 
 #[test]
@@ -902,6 +972,9 @@ fn handles_comments_and_trivia_without_reclassifying_go() {
         assert_eq!(output.script.batches.len(), 2, "newline {newline:?}");
         assert_eq!(output.diagnostics.len(), 0, "newline {newline:?}");
     }
+
+    let nested = parse_text("SELECT 1\nGO /* outer /* inner */ done */\nSELECT 2");
+    assert!(nested.diagnostics.is_empty());
 }
 
 #[test]
@@ -920,6 +993,7 @@ fn diagnoses_missing_and_invalid_go_repeat_counts() {
             "GO 2 /* comment */ SELECT 1\nSELECT 2;",
             "PARSER_INVALID_GO_REPEAT",
         ),
+        ("GO /* unterminated\nSELECT 1;", "PARSER_INVALID_GO_REPEAT"),
     ];
 
     for (sql, code) in cases {

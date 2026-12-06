@@ -44,10 +44,7 @@ impl ParserState<'_> {
                 continue;
             }
 
-            match self.parse_statement()? {
-                Some(statement) => statements.push(statement),
-                None => {}
-            }
+            statements.push(self.parse_statement()?);
         }
 
         Ok(Script {
@@ -56,11 +53,9 @@ impl ParserState<'_> {
         })
     }
 
-    pub(super) fn parse_statement(&mut self) -> Result<Option<Statement>, EngineError> {
+    pub(super) fn parse_statement(&mut self) -> Result<Statement, EngineError> {
         if self.at_keyword("SELECT") {
-            return self
-                .parse_select()
-                .map(|select| Some(Statement::Select(select)));
+            return self.parse_select().map(Statement::Select);
         }
         if [
             "INSERT", "UPDATE", "DELETE", "MERGE", "CREATE", "ALTER", "DROP", "EXEC", "EXECUTE",
@@ -82,14 +77,14 @@ impl ParserState<'_> {
         let span = Span::new(start, end).expect("recovery consumes tokens in source order");
         let message = "statement syntax is malformed or outside the current support profile";
         self.error(RECOVERED_ERROR, message.to_owned(), span);
-        Ok(Some(Statement::Error {
+        Ok(Statement::Error {
             code: RECOVERED_ERROR.to_owned(),
             message: message.to_owned(),
             span,
-        }))
+        })
     }
 
-    fn synchronize_statement(&mut self) {
+    pub(super) fn synchronize_statement(&mut self) {
         let start = self.position;
         while !self.at_end()
             && !self.at_punctuation(";")

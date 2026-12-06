@@ -275,6 +275,169 @@ mod tests {
     }
 
     #[test]
+    fn generation_covers_every_operator_and_clause_dispatch() {
+        for expression in [
+            "+1", "~1", "NOT 1", "1 OR 2", "1 AND 2", "1 <> 2", "1 < 2", "1 <= 2", "1 > 2",
+            "1 >= 2", "1 / 2", "1 % 2",
+        ] {
+            let script = parse(&format!(
+                "SELECT {expression} FROM dbo.tbl WHERE enabled = 1 ORDER BY 1"
+            ));
+            let generated = HandwrittenGenerator
+                .generate(&script, &dialect())
+                .expect("operator must generate");
+            assert!(generated.starts_with("SELECT "));
+        }
+    }
+
+    #[test]
+    fn generation_handles_empty_batches_and_invalid_repeat_counts_explicitly() {
+        let empty = Script {
+            batches: vec![tsql_model::Batch {
+                statements: Vec::new(),
+                separator: Some(tsql_model::GoSeparator {
+                    repeat_count: None,
+                    span: tsql_model::Span::empty(0),
+                }),
+                span: tsql_model::Span::empty(0),
+            }],
+            span: tsql_model::Span::empty(0),
+        };
+        assert_eq!(
+            HandwrittenGenerator
+                .generate(&empty, &dialect())
+                .expect("empty batch with GO is representable"),
+            "GO"
+        );
+
+        let invalid = Script {
+            batches: vec![tsql_model::Batch {
+                statements: Vec::new(),
+                separator: Some(tsql_model::GoSeparator {
+                    repeat_count: Some(0),
+                    span: tsql_model::Span::empty(0),
+                }),
+                span: tsql_model::Span::empty(0),
+            }],
+            span: tsql_model::Span::empty(0),
+        };
+        assert!(HandwrittenGenerator.generate(&invalid, &dialect()).is_err());
+    }
+
+    #[test]
+    fn generation_reports_invalid_nested_public_ast_shapes() {
+        let span = tsql_model::Span::empty(0);
+        let invalid_name = tsql_model::Name {
+            parts: Vec::new(),
+            span,
+        };
+        let invalid_expression = tsql_model::Expression::Name(invalid_name.clone());
+        let base_item = || tsql_model::SelectItem {
+            expression: tsql_model::Expression::Literal(tsql_model::Literal {
+                kind: tsql_model::LiteralKind::Number,
+                text: "1".to_owned(),
+                span,
+            }),
+            span,
+        };
+        let mut selects = vec![
+            tsql_model::SelectStatement {
+                items: vec![base_item()],
+                from: Some(invalid_name.clone()),
+                where_clause: None,
+                order_by: Vec::new(),
+                span,
+            },
+            tsql_model::SelectStatement {
+                items: vec![base_item()],
+                from: None,
+                where_clause: Some(invalid_expression.clone()),
+                order_by: Vec::new(),
+                span,
+            },
+            tsql_model::SelectStatement {
+                items: vec![base_item()],
+                from: None,
+                where_clause: None,
+                order_by: vec![tsql_model::OrderByItem {
+                    expression: invalid_expression.clone(),
+                    span,
+                }],
+                span,
+            },
+        ];
+        selects.push(tsql_model::SelectStatement {
+            items: vec![tsql_model::SelectItem {
+                expression: tsql_model::Expression::Unary {
+                    operator: tsql_model::UnaryOperator::Not,
+                    operand: Box::new(invalid_expression),
+                    span,
+                },
+                span,
+            }],
+            from: None,
+            where_clause: None,
+            order_by: Vec::new(),
+            span,
+        });
+        selects.push(tsql_model::SelectStatement {
+            items: vec![tsql_model::SelectItem {
+                expression: tsql_model::Expression::Parenthesized {
+                    expression: Box::new(tsql_model::Expression::Name(invalid_name)),
+                    span,
+                },
+                span,
+            }],
+            from: None,
+            where_clause: None,
+            order_by: Vec::new(),
+            span,
+        });
+
+        for select in selects {
+            let script = Script {
+                batches: vec![tsql_model::Batch {
+                    statements: vec![tsql_model::Statement::Select(select)],
+                    separator: None,
+                    span,
+                }],
+                span,
+            };
+            assert!(HandwrittenGenerator.generate(&script, &dialect()).is_err());
+        }
+
+        let separated = Script {
+            batches: vec![
+                tsql_model::Batch {
+                    statements: Vec::new(),
+                    separator: None,
+                    span,
+                },
+                tsql_model::Batch {
+                    statements: Vec::new(),
+                    separator: Some(tsql_model::GoSeparator {
+                        repeat_count: None,
+                        span,
+                    }),
+                    span,
+                },
+                tsql_model::Batch {
+                    statements: Vec::new(),
+                    separator: None,
+                    span,
+                },
+            ],
+            span,
+        };
+        assert_eq!(
+            HandwrittenGenerator
+                .generate(&separated, &dialect())
+                .expect("second batch renders GO"),
+            "GO"
+        );
+    }
+
+    #[test]
     fn rejects_unrepresentable_public_ast_shapes() {
         assert_eq!(
             HandwrittenGenerator

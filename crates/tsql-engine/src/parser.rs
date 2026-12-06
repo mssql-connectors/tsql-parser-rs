@@ -104,7 +104,8 @@ impl<'a> ParserState<'a> {
     pub(super) fn previous_span(&self) -> Span {
         self.tokens
             .get(self.position.saturating_sub(1))
-            .map_or_else(|| Span::empty(0), |token| token.span)
+            .expect("validated token stream is nonempty")
+            .span
     }
 
     pub(super) fn advance(&mut self) -> Token {

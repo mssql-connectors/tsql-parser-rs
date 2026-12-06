@@ -409,9 +409,7 @@ impl NormalizedObservation {
     ///
     /// Returns an error if the observation cannot be serialized.
     pub fn sha256(&self) -> Result<String, EngineError> {
-        let canonical = serde_json::to_vec(self).map_err(|error| {
-            EngineError::InvalidInput(format!("snapshot serialization: {error}"))
-        })?;
+        let canonical = serialize_canonical(self)?;
         Ok(sha256_hex(&canonical))
     }
 }
@@ -568,10 +566,8 @@ impl ComparisonOutcome {
                 expected,
                 actual,
             } => {
-                let expected = serde_json::to_string_pretty(expected)
-                    .map_err(|error| snapshot_error(format!("expected report: {error}")))?;
-                let actual = serde_json::to_string_pretty(actual)
-                    .map_err(|error| snapshot_error(format!("actual report: {error}")))?;
+                let expected = serialize_pretty(expected, "expected report")?;
+                let actual = serialize_pretty(actual, "actual report")?;
                 Ok(format!(
                     "MISMATCH {} ({subject})\n--- expected\n{expected}\n+++ actual\n{actual}",
                     case.id
@@ -676,12 +672,24 @@ fn normalize_diagnostic_code(code: &str) -> String {
     code.strip_prefix("TSQL_").unwrap_or(code).to_owned()
 }
 
+fn serialize_canonical(value: &impl Serialize) -> Result<Vec<u8>, EngineError> {
+    serde_json::to_vec(value)
+        .map_err(|error| EngineError::InvalidInput(format!("snapshot serialization: {error}")))
+}
+
+fn serialize_pretty(value: &impl Serialize, label: &str) -> Result<String, EngineError> {
+    serde_json::to_string_pretty(value).map_err(|error| snapshot_error(format!("{label}: {error}")))
+}
+
 #[cfg(test)]
 mod tests {
+    use serde::ser::Error as _;
     use tsql_api::{EngineError, LexOutput, ParseOutput};
     use tsql_model::{
-        Batch, Diagnostic, DiagnosticSeverity, Dialect, Script, SelectStatement, Source, Span,
-        SqlServerVersion, Statement, Token, TokenKind, Trivia, TriviaKind,
+        Batch, BinaryOperator, Diagnostic, DiagnosticSeverity, Dialect, Expression, GoSeparator,
+        Identifier, Literal, LiteralKind, Name, OrderByItem, Script, SelectItem, SelectStatement,
+        Source, Span, SqlServerVersion, Statement, Token, TokenKind, Trivia, TriviaKind,
+        UnaryOperator,
     };
 
     use super::{
@@ -694,6 +702,17 @@ mod tests {
 
     fn dialect(version: SqlServerVersion) -> Dialect {
         Dialect::sql_server(version)
+    }
+
+    struct FailingSerialization;
+
+    impl serde::Serialize for FailingSerialization {
+        fn serialize<S>(&self, _serializer: S) -> Result<S::Ok, S::Error>
+        where
+            S: serde::Serializer,
+        {
+            Err(S::Error::custom("intentional serialization failure"))
+        }
     }
 
     fn case() -> ComparisonCase {
@@ -868,6 +887,103 @@ mod tests {
     }
 
     #[test]
+    fn fingerprints_every_public_batch_statement_and_expression_shape() {
+        let span = Span::new(3, 8).expect("range");
+        let literal = || {
+            Expression::Literal(Literal {
+                kind: LiteralKind::Number,
+                text: "1".to_owned(),
+                span,
+            })
+        };
+        let name = || Name {
+            parts: vec![Identifier {
+                text: "dbo.value".to_owned(),
+                span,
+            }],
+            span,
+        };
+        let expression = Expression::Parenthesized {
+            expression: Box::new(Expression::Binary {
+                left: Box::new(Expression::Unary {
+                    operator: UnaryOperator::Minus,
+                    operand: Box::new(literal()),
+                    span,
+                }),
+                operator: BinaryOperator::Add,
+                right: Box::new(Expression::Name(name())),
+                span,
+            }),
+            span,
+        };
+        let output = ParseOutput {
+            script: Script {
+                batches: vec![Batch {
+                    statements: vec![
+                        Statement::Error {
+                            code: "PARSER_RECOVERED".to_owned(),
+                            message: "recovered".to_owned(),
+                            span,
+                        },
+                        Statement::Select(SelectStatement {
+                            items: vec![SelectItem {
+                                expression: expression.clone(),
+                                span,
+                            }],
+                            from: Some(name()),
+                            where_clause: Some(expression),
+                            order_by: vec![OrderByItem {
+                                expression: literal(),
+                                span,
+                            }],
+                            span,
+                        }),
+                    ],
+                    separator: Some(GoSeparator {
+                        repeat_count: Some(2),
+                        span,
+                    }),
+                    span,
+                }],
+                span,
+            },
+            diagnostics: Vec::new(),
+        };
+
+        let normalized = NormalizedObservation::from_parse(&output, Vec::new());
+        let has_one_order_item = |statements: &[StatementFingerprint]| {
+            matches!(
+                statements,
+                [
+                    StatementFingerprint::Error { .. },
+                    StatementFingerprint::Select {
+                        from: Some(_),
+                        where_clause: Some(_),
+                        order_by,
+                        ..
+                    }
+                ] if order_by.len() == 1
+            )
+        };
+        assert!(has_one_order_item(&normalized.ast.batches[0].statements));
+        assert_eq!(
+            normalized.ast.batches[0]
+                .separator
+                .as_ref()
+                .and_then(|separator| separator.repeat_count),
+            Some(2)
+        );
+        let mut no_order = normalized.clone();
+        let StatementFingerprint::Select { order_by, .. } =
+            &mut no_order.ast.batches[0].statements[1]
+        else {
+            panic!("expected select fingerprint");
+        };
+        order_by.clear();
+        assert!(!has_one_order_item(&no_order.ast.batches[0].statements));
+    }
+
+    #[test]
     fn lexical_failure_normalization_preserves_every_byte_and_span() {
         let token = Token {
             kind: TokenKind::Unknown,
@@ -897,6 +1013,12 @@ mod tests {
         assert_eq!(normalized.tokens[0].kind, "Unknown");
         assert_eq!(normalized.tokens[0].leading_trivia[0].kind, "Whitespace");
         assert_eq!(normalized.diagnostics[0].code, "LEX_BAD");
+
+        let empty = NormalizedObservation::from_lexical_failure(&LexOutput {
+            tokens: Vec::new(),
+            diagnostics: Vec::new(),
+        });
+        assert_eq!(empty.ast.batches[0].span, Span::empty(0).into());
     }
 
     #[test]
@@ -994,6 +1116,7 @@ mod tests {
             .compare(&case)
             .expect_err("missing snapshot must fail");
         assert!(error.to_string().contains("missing snapshot"));
+        assert!(FailingSubject.name().contains("failing"));
     }
 
     #[test]
@@ -1008,5 +1131,11 @@ mod tests {
             "PARSER_EXPECTED"
         );
         assert_eq!(normalize_diagnostic_code("CUSTOM"), "CUSTOM");
+        assert_eq!(
+            dialect_id(&dialect(SqlServerVersion::SqlServer2022)),
+            "sqlserver-2022"
+        );
+        assert!(super::serialize_canonical(&FailingSerialization).is_err());
+        assert!(super::serialize_pretty(&FailingSerialization, "test report").is_err());
     }
 }

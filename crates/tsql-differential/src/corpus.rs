@@ -504,8 +504,9 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use super::{
-        collect_inventory, ensure_exact_inventory, resolve_relative, validate_nonempty,
-        validate_relative_path, validate_relative_sql_path,
+        collect_inventory, ensure_exact_inventory, resolve_relative, validate_fixture,
+        validate_nonempty, validate_relative_path, validate_relative_sql_path, validate_snapshot,
+        ApprovedFixtureImporter, Corpus, FixtureImportManifest, FixtureImporter, ImportPackage,
     };
 
     static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -563,6 +564,8 @@ mod tests {
         let inventory =
             collect_inventory(&root, &root.join("sql"), "sql").expect("collect nested inventory");
         assert!(inventory.contains("sql/nested/case.SQL"));
+        ensure_exact_inventory(&root, "sql", "sql", ["sql/nested/case.SQL"])
+            .expect("exact inventory succeeds");
 
         fs::write(root.join("sql/notes.txt"), "notes").expect("write unexpected entry");
         assert!(collect_inventory(&root, &root.join("sql"), "sql").is_err());
@@ -573,6 +576,117 @@ mod tests {
     fn filesystem_root_has_no_manifest_parent() {
         let root = Path::new(std::path::MAIN_SEPARATOR_STR);
         assert!(super::Corpus::load(root).is_err());
+    }
+
+    #[test]
+    fn loaded_and_imported_fixtures_convert_to_comparison_cases() {
+        let manifest =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/manifest.json");
+        let corpus = Corpus::load(manifest).expect("committed corpus loads");
+        let loaded = &corpus.fixtures()[0];
+        let case = loaded
+            .to_comparison_case()
+            .expect("validated fixture converts");
+        assert_eq!(case.id, loaded.manifest.case_id);
+
+        let mut invalid = loaded.clone();
+        invalid.manifest.dialect = "unsupported".to_owned();
+        assert!(invalid.to_comparison_case().is_err());
+
+        let import_manifest = FixtureImportManifest {
+            schema_version: super::IMPORT_SCHEMA_VERSION,
+            case_id: loaded.manifest.case_id.clone(),
+            sql_file: loaded.manifest.sql_file.clone(),
+            provenance_classification: loaded.manifest.provenance_classification,
+            dialect: loaded.manifest.dialect.clone(),
+            profile_id: loaded.manifest.profile_id.clone(),
+            profile_version: loaded.manifest.profile_version,
+            corpus_revision: loaded.manifest.corpus_revision.clone(),
+            source_sha256: loaded.manifest.source_sha256.clone(),
+            expected_acceptance: loaded.manifest.expected_acceptance,
+            review: loaded.manifest.review.clone(),
+        };
+        let imported = ApprovedFixtureImporter
+            .import(ImportPackage {
+                manifest: import_manifest.clone(),
+                sql: loaded.sql.clone(),
+            })
+            .expect("reviewed package imports");
+        for drift in 0..2 {
+            let mut invalid = import_manifest.clone();
+            match drift {
+                0 => invalid.schema_version += 1,
+                1 => invalid.source_sha256 = "other".to_owned(),
+                _ => unreachable!(),
+            }
+            assert!(ApprovedFixtureImporter
+                .import(ImportPackage {
+                    manifest: invalid,
+                    sql: loaded.sql.clone(),
+                })
+                .is_err());
+        }
+        let mut invalid_imported = imported.clone();
+        invalid_imported.manifest.dialect = "other".to_owned();
+        assert!(invalid_imported.into_comparison_case().is_err());
+        let converted = imported
+            .into_comparison_case()
+            .expect("imported fixture converts");
+        assert_eq!(&*converted.source.text, loaded.sql.as_str());
+    }
+
+    #[test]
+    fn fixture_and_snapshot_validation_cover_each_identity_gate() {
+        let manifest =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/manifest.json");
+        let corpus = Corpus::load(manifest).expect("committed corpus loads");
+        let loaded = &corpus.fixtures()[0];
+        let revision = loaded.manifest.corpus_revision.as_str();
+
+        for drift in 0..8 {
+            let mut fixture = loaded.manifest.clone();
+            match drift {
+                0 => fixture.schema_version += 1,
+                1 => fixture.case_id.clear(),
+                2 => fixture.sql_file.clear(),
+                3 => fixture.snapshot_file.clear(),
+                4 => fixture.profile_id.clear(),
+                5 => fixture.profile_version = 0,
+                6 => fixture.corpus_revision = "other".to_owned(),
+                7 => fixture.dialect = "other".to_owned(),
+                _ => unreachable!(),
+            }
+            assert!(
+                validate_fixture(&fixture, revision).is_err(),
+                "drift {drift}"
+            );
+        }
+
+        for drift in 0..6 {
+            let mut snapshot = loaded.snapshot.clone();
+            let mut fixture = loaded.manifest.clone();
+            match drift {
+                0 => snapshot.manifest.profile_id = "other".to_owned(),
+                1 => snapshot.manifest.corpus_revision = "other".to_owned(),
+                2 => {
+                    snapshot.manifest.expected_acceptance = match snapshot
+                        .manifest
+                        .expected_acceptance
+                    {
+                        super::ExpectedAcceptance::Accepted => super::ExpectedAcceptance::Rejected,
+                        _ => super::ExpectedAcceptance::Accepted,
+                    };
+                }
+                3 => snapshot.manifest.source_sha256 = "other".to_owned(),
+                4 => snapshot.manifest.profile_version += 1,
+                5 => fixture.dialect = "other".to_owned(),
+                _ => unreachable!(),
+            }
+            assert!(
+                validate_snapshot(&fixture, &snapshot, &loaded.sql).is_err(),
+                "snapshot drift {drift}"
+            );
+        }
     }
 
     #[cfg(unix)]
