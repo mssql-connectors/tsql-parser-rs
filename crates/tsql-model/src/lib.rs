@@ -216,11 +216,13 @@ pub enum Statement {
     Label(LabelStatement),
     Execute(ExecuteStatement),
     Cursor(CursorStatement),
+    Ddl(DdlStatement),
+    Permission(PermissionStatement),
 }
 
 impl Statement {
     #[must_use]
-    pub const fn span(&self) -> Span {
+    pub fn span(&self) -> Span {
         match self {
             Self::Empty { span }
             | Self::Error { span, .. }
@@ -248,6 +250,8 @@ impl Statement {
             Self::Label(statement) => statement.span,
             Self::Execute(statement) => statement.span,
             Self::Cursor(statement) => statement.span(),
+            Self::Ddl(statement) => statement.span,
+            Self::Permission(statement) => statement.span,
         }
     }
 }
@@ -673,6 +677,393 @@ pub struct LabelStatement {
 pub struct ExecuteStatement {
     pub source: ExecuteSource,
     pub return_status: Option<Identifier>,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DdlAction {
+    Create,
+    Alter,
+    Drop,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DdlStatement {
+    pub action: DdlAction,
+    pub object: DdlObject,
+    pub additional_names: Vec<Name>,
+    pub if_exists: bool,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(clippy::large_enum_variant)]
+pub enum DdlObject {
+    Schema(SchemaDefinition),
+    Table(TableDefinition),
+    Index(IndexDefinition),
+    View(ViewDefinition),
+    Synonym(SynonymDefinition),
+    Sequence(SequenceDefinition),
+    Program(ProgramDefinition),
+    Trigger(TriggerDefinition),
+    Type(TypeDefinition),
+    Principal(PrincipalDefinition),
+}
+
+impl DdlObject {
+    #[must_use]
+    pub const fn span(&self) -> Span {
+        match self {
+            Self::Schema(value) => value.span,
+            Self::Table(value) => value.span,
+            Self::Index(value) => value.span,
+            Self::View(value) => value.span,
+            Self::Synonym(value) => value.span,
+            Self::Sequence(value) => value.span,
+            Self::Program(value) => value.span,
+            Self::Trigger(value) => value.span,
+            Self::Type(value) => value.span,
+            Self::Principal(value) => value.span,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SchemaDefinition {
+    pub name: Name,
+    pub authorization: Option<Name>,
+    pub transfer: Option<SchemaTransfer>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SchemaTransfer {
+    pub class: Option<Identifier>,
+    pub target: Name,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TableDefinition {
+    pub name: Name,
+    pub elements: Vec<TableElement>,
+    pub operations: Vec<TableOperation>,
+    pub options: Vec<DdlOption>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(clippy::large_enum_variant)]
+pub enum TableElement {
+    Column(ColumnDefinition),
+    Constraint(TableConstraint),
+    Period(PeriodDefinition),
+}
+
+impl TableElement {
+    #[must_use]
+    pub const fn span(&self) -> Span {
+        match self {
+            Self::Column(value) => value.span,
+            Self::Constraint(value) => value.span,
+            Self::Period(value) => value.span,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ColumnDefinition {
+    pub name: Identifier,
+    pub data_type: Option<DataType>,
+    pub computed: Option<Box<Expression>>,
+    pub nullability: Option<Nullability>,
+    pub identity: Option<IdentityDefinition>,
+    pub collation: Option<Name>,
+    pub constraints: Vec<TableConstraint>,
+    pub options: Vec<DdlOption>,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Nullability {
+    Null,
+    NotNull,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct IdentityDefinition {
+    pub seed: Option<Expression>,
+    pub increment: Option<Expression>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PeriodDefinition {
+    pub name: Identifier,
+    pub start: Identifier,
+    pub end: Identifier,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(clippy::large_enum_variant)]
+pub enum TableOperation {
+    Add(Vec<TableElement>),
+    AlterColumn(ColumnDefinition),
+    DropColumn {
+        columns: Vec<Name>,
+        span: Span,
+    },
+    DropConstraint {
+        constraints: Vec<Name>,
+        span: Span,
+    },
+    AddConstraint(TableConstraint),
+    WithCheck {
+        constraint: Option<Name>,
+        check: bool,
+        span: Span,
+    },
+}
+
+impl TableOperation {
+    #[must_use]
+    pub fn span(&self) -> Span {
+        match self {
+            Self::Add(elements) => elements
+                .first()
+                .map_or_else(|| Span::empty(0), TableElement::span),
+            Self::AlterColumn(value) => value.span,
+            Self::DropColumn { span, .. }
+            | Self::DropConstraint { span, .. }
+            | Self::WithCheck { span, .. } => *span,
+            Self::AddConstraint(value) => value.span,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TableConstraint {
+    pub name: Option<Identifier>,
+    pub kind: TableConstraintKind,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TableConstraintKind {
+    PrimaryKey {
+        clustered: Option<bool>,
+        columns: Vec<IndexColumn>,
+        options: Vec<DdlOption>,
+    },
+    Unique {
+        clustered: Option<bool>,
+        columns: Vec<IndexColumn>,
+        options: Vec<DdlOption>,
+    },
+    ForeignKey {
+        columns: Vec<Identifier>,
+        referenced_table: Name,
+        referenced_columns: Vec<Identifier>,
+        options: Vec<DdlOption>,
+    },
+    Check {
+        expression: Expression,
+        not_for_replication: bool,
+    },
+    Default {
+        expression: Expression,
+        column: Option<Identifier>,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct IndexDefinition {
+    pub name: Identifier,
+    pub table: Option<Name>,
+    pub unique: bool,
+    pub clustered: Option<bool>,
+    pub columns: Vec<IndexColumn>,
+    pub include: Vec<Identifier>,
+    pub predicate: Option<Expression>,
+    pub options: Vec<DdlOption>,
+    pub drop_columns: Vec<Identifier>,
+    pub operation: Option<IndexOperation>,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IndexOperation {
+    Rebuild,
+    Reorganize,
+    Disable,
+    Resume,
+    Pause,
+    Abort,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct IndexColumn {
+    pub expression: Expression,
+    pub direction: Option<SortDirection>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ViewDefinition {
+    pub name: Name,
+    pub columns: Vec<Identifier>,
+    pub options: Vec<DdlOption>,
+    pub query: Option<Box<SelectStatement>>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SynonymDefinition {
+    pub name: Name,
+    pub target: Option<Name>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SequenceDefinition {
+    pub name: Name,
+    pub data_type: Option<DataType>,
+    pub options: Vec<DdlOption>,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProgramKind {
+    Procedure,
+    Function,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProgramDefinition {
+    pub kind: ProgramKind,
+    pub name: Name,
+    pub parameters: Vec<ProcedureParameter>,
+    pub returns: Option<ProgramReturn>,
+    pub options: Vec<DdlOption>,
+    pub body: Vec<Statement>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProcedureParameter {
+    pub name: Identifier,
+    pub data_type: DataType,
+    pub default: Option<Expression>,
+    pub output: bool,
+    pub readonly: bool,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ProgramReturn {
+    Scalar(DataType),
+    Table(Vec<TableElement>),
+}
+
+impl ProgramReturn {
+    #[must_use]
+    pub fn span(&self) -> Option<Span> {
+        match self {
+            Self::Scalar(value) => Some(value.span),
+            Self::Table(elements) => match elements.first() {
+                Some(TableElement::Column(value)) => Some(value.span),
+                Some(TableElement::Constraint(value)) => Some(value.span),
+                Some(TableElement::Period(value)) => Some(value.span),
+                None => None,
+            },
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TriggerDefinition {
+    pub name: Name,
+    pub target: Option<Name>,
+    pub events: Vec<Identifier>,
+    pub database_scope: bool,
+    pub server_scope: bool,
+    pub options: Vec<DdlOption>,
+    pub body: Vec<Statement>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TypeDefinition {
+    pub name: Name,
+    pub data_type: Option<DataType>,
+    pub from_alias: bool,
+    pub table: Vec<TableElement>,
+    pub options: Vec<DdlOption>,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PrincipalKind {
+    Role,
+    ApplicationRole,
+    User,
+    Login,
+    Certificate,
+    SymmetricKey,
+    AsymmetricKey,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PrincipalDefinition {
+    pub kind: PrincipalKind,
+    pub name: Name,
+    pub options: Vec<DdlOption>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DdlOption {
+    pub words: Vec<Identifier>,
+    pub value: Option<Expression>,
+    pub enabled: Option<bool>,
+    pub preceded_by_comma: bool,
+    pub parenthesized: bool,
+    pub nested: Vec<DdlOption>,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PermissionAction {
+    Grant,
+    Deny,
+    Revoke,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PermissionStatement {
+    pub action: PermissionAction,
+    pub permissions: Vec<Permission>,
+    pub target: Option<PermissionTarget>,
+    pub principals: Vec<Name>,
+    pub grant_option: bool,
+    pub cascade: bool,
+    pub as_principal: Option<Name>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Permission {
+    pub name: Identifier,
+    pub columns: Vec<Identifier>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PermissionTarget {
+    pub class: Option<Identifier>,
+    pub name: Name,
     pub span: Span,
 }
 

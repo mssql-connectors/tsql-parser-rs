@@ -1,6 +1,7 @@
 use tsql_api::{EngineError, LexOutput, ParseOutput, Parser};
-use tsql_model::{Diagnostic, Dialect, Source, Span, Token, TokenKind};
+use tsql_model::{Diagnostic, Dialect, Source, Span, SqlServerVersion, Token, TokenKind};
 
+mod ddl;
 mod dml;
 mod expression;
 mod framing;
@@ -32,7 +33,12 @@ impl Parser for HandwrittenParser {
     ) -> Result<ParseOutput, EngineError> {
         validate_dialect(dialect)?;
         validation::validate_tokens(source, &lexed.tokens)?;
-        let mut state = ParserState::new(source, lexed.tokens, lexed.diagnostics);
+        let mut state = ParserState::new(
+            source,
+            dialect.sql_server_version,
+            lexed.tokens,
+            lexed.diagnostics,
+        );
         let script = state.parse_script()?;
         state.sort_diagnostics();
 
@@ -56,6 +62,7 @@ pub(crate) fn validate_dialect(dialect: &Dialect) -> Result<(), EngineError> {
 
 pub(super) struct ParserState<'a> {
     pub(super) source: &'a Source,
+    pub(super) sql_server_version: SqlServerVersion,
     pub(super) tokens: Vec<Token>,
     pub(super) position: usize,
     pub(super) diagnostics: Vec<Diagnostic>,
@@ -64,6 +71,7 @@ pub(super) struct ParserState<'a> {
 impl<'a> ParserState<'a> {
     pub(super) fn new(
         source: &'a Source,
+        sql_server_version: SqlServerVersion,
         tokens: Vec<Token>,
         diagnostics: Vec<Diagnostic>,
     ) -> Self {
@@ -79,6 +87,7 @@ impl<'a> ParserState<'a> {
         };
         Self {
             source,
+            sql_server_version,
             tokens,
             position: 0,
             diagnostics,

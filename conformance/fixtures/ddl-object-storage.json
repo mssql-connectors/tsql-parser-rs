@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "case_id": "ddl-object-storage",
+  "sql_file": "sql/ddl-object-storage.sql",
+  "snapshot_file": "snapshots/ddl-object-storage.json",
+  "provenance_classification": "hand_authored",
+  "dialect": "sqlserver-2022",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 6,
+  "corpus_revision": "2026.12.6",
+  "source_sha256": "4e07d747961d76d34ca9e2915bd35e184de849aafd93847dadbdf0d1541c98d5",
+  "expected_acceptance": "accepted",
+  "review": {
+    "status": "approved",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "ip_review_id": "public-ip-review-v1",
+    "reviewers": [
+      "repository-review"
+    ]
+  }
+}

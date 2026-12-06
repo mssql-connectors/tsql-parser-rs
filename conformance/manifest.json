@@ -54,6 +54,15 @@
     "fixtures/unterminated-string.json",
     "fixtures/update-assignments.json",
     "fixtures/update-comments-trivia.json",
-    "fixtures/update-malformed-recovery.json"
+    "fixtures/update-malformed-recovery.json",
+    "fixtures/ddl-table-core.json",
+    "fixtures/ddl-object-storage.json",
+    "fixtures/ddl-view-synonym-type.json",
+    "fixtures/ddl-programs.json",
+    "fixtures/ddl-triggers.json",
+    "fixtures/ddl-temporal-2025.json",
+    "fixtures/ddl-security-principals.json",
+    "fixtures/security-permissions.json",
+    "fixtures/ddl-malformed-recovery.json"
   ]
 }

@@ -72,15 +72,18 @@ Status terms:
   denominator.
 - `unsupported`: explicit error/diagnostic; no fabricated AST.
 
-The committed corpus has 52 reviewed fixtures across SQL Server 2022 and 2025.
+The committed corpus has 61 reviewed fixtures across SQL Server 2022 and 2025.
 It covers the frozen framing cases, INSERT/VALUES/OUTPUT, UPDATE/DELETE/MERGE
 including invalid forms and recovery, 18 original procedural/EXEC/cursor fixtures,
 plus original query fixtures for operators, functions and
 casts, predicates and subqueries, windows, CTE/set operations, joins/APPLY,
-PIVOT/UNPIVOT, projections/grouping, query tails, and malformed recovery.
+PIVOT/UNPIVOT, projections/grouping, query tails, malformed recovery, and
+original DDL/security tables, objects, programs, temporal/versioned storage,
+principals, permissions, and recovery cases.
 
-The current parser-support profile is `parser-procedural-v1`, layered on
-`parser-query-dml-v1` and `parser-core-batching-v1`. It freezes:
+The current parser-support profile is `parser-ddl-security-v1`, layered on
+`parser-procedural-v1`, `parser-query-dml-v1`, and
+`parser-core-batching-v1`. It freezes:
 
 - `Script -> Batch -> Statement` as the public ownership model;
 - a batch's optional case-insensitive, line-leading `GO` separator with an
@@ -91,10 +94,13 @@ The current parser-support profile is `parser-procedural-v1`, layered on
 - exact lexer token/trivia preservation and deterministic parser recovery; and
 - the complete query/expression AST and the declared INSERT/VALUES/OUTPUT slice,
   with table/query/JSON/XML options, the procedural/control-flow AST, shared
-  standalone/INSERT EXEC grammar, and common cursor lifecycle grammar, with all
-  undeclared variants returning an explicit error; and
+  standalone/INSERT EXEC grammar, common cursor lifecycle grammar, the typed
+  DDL object/table/constraint/index/program/principal AST, shared query and
+  procedural bodies, and permission targets, with all undeclared variants
+  returning an explicit error; and
 - schema 5 semantic conformance observations for all public query, DML, EXEC,
-  procedural, transaction, and cursor nodes.
+  procedural, transaction, cursor, DDL, and security nodes. DDL additions use
+  `public-neutral-normalizer-v6`/profile version 6.
 
 | Family | SQL Server 2022 | SQL Server 2025 | Completion criterion |
 | --- | --- | --- | --- |
@@ -118,15 +124,15 @@ The current parser-support profile is `parser-procedural-v1`, layered on
 | DML: INSERT/VALUES/OUTPUT | implemented | implemented | targets/column lists, `TOP`, CTEs, single/multi-row/default values, SELECT and comma-delimited EXEC sources, OUTPUT/OUTPUT INTO, query options, spans/recovery/generation/round trip |
 | DML: UPDATE/DELETE | implemented | implemented | join targets, assignments, DELETE/UPDATE forms, hints, OUTPUT, options, recovery, generation, visitor and round trip |
 | DML: MERGE | implemented | implemented | target/source, ON predicate, conditional WHEN clauses, valid action/category pairs, VALUES sources, OUTPUT, options, terminator diagnostics, generation and round trip |
-| DDL/schema/program objects | unsupported | unsupported | database/schema/table/view/index/sequence/synonym/type constraints and object options |
-| Security/permissions | unsupported | unsupported | principals, roles, `GRANT`/`DENY`/`REVOKE`, application/role/database principals |
+| DDL/schema/program objects | implemented | implemented | schema transfer; table columns/default/identity/computed/temporal/inline and table constraints; index/view/synonym/sequence/type options; explicit unsupported CLR and specialized storage forms |
+| Security/permissions | implemented | implemented | users/logins/roles/application roles/certificates/keys, role membership, and `GRANT`/`DENY`/`REVOKE` with classes, columns, grant options, cascades, and grantors |
 | Transactions/concurrency | implemented | implemented | BEGIN/COMMIT/ROLLBACK/SAVE transaction families; distributed, mark and table locking variants remain explicit unsupported |
 | Control flow/procedural batches | implemented | implemented | nested `BEGIN/END`, `IF`, `WHILE`, `BREAK`, `CONTINUE`, `RETURN`, `GOTO`, labels, and WAITFOR DELAY/TIME with recovery and generation |
 | Error handling/dynamic execution | implemented | implemented | `TRY/CATCH`, `THROW`, `RAISERROR`, stored/dynamic EXEC, return status, named/positional/OUTPUT parameters, and shared INSERT/EXEC |
-| Stored programs and triggers | unsupported | unsupported | create/alter/drop procedures/functions/triggers, parameters, defaults and CLR shapes |
+| Stored programs and triggers | implemented | implemented | create/alter/drop procedures/functions/triggers, parameters/defaults, query/procedural bodies and options; CLR shapes remain explicit unsupported |
 | Cursors | implemented | implemented | variable/named declaration, local/global and common options, OPEN/FETCH/CLOSE/DEALLOCATE; CURRENT OF remains explicit unsupported |
 | Bulk/import/export/utility | unsupported | unsupported | `BULK INSERT`, `OPENROWSET/BULK`, backup/restore/DBCC and parser-declared utility scope |
-| Type-version features | unsupported | unsupported | temporal, JSON, XML, graph, spatial/hierarchy/geography families and 2022/2025 gates |
+| Type-version features | experimental | experimental | temporal columns/history options implemented; native JSON and vector types gated to SQL Server 2025; graph/XML/spatial/hierarchy/geography specialization remains explicitly unsupported |
 | Query generation/round trip | implemented | implemented | every query AST variant, precedence, semantics, idempotence and visitor equality |
 | Fuzz/performance | unsupported | unsupported | lexer/parser/generator/normalizer/pipeline crash-free, bounded recovery, fixed throughput/RSS budgets |
 | Cross-platform release gates | implemented | implemented | Linux+Windows stable CI, strict docs/lint/tests, corpus, measured coverage, audit and contract checks |
@@ -189,11 +195,11 @@ P2/P3/P4/P5/P9 ---------------------> P10 full fidelity/support declaration
 | P4A | Variables, assignments and control flow | P1/P2B | complete: declaration/set/select assignment, blocks, branches, loops, labels, visitor/generator and both profile corpora pass |
 | P4B | TRY/CATCH, errors, transactions and dynamic execution | P4A | complete: transaction/savepoint, errors, shared standalone/INSERT EXEC, and deterministic recovery pass |
 | P4C | Cursors and utility control constructs | P4A | complete: common cursor lifecycle/options and `WAITFOR`/return/print families pass; deferred forms are explicit and tested |
-| P5A | Tables, schemas and database objects | P1/P2B | create/alter/drop families for schema/table/index/type/constraint options pass |
-| P5B | Views, sequences, synonyms and storage/query objects | P5A | object definitions, options, query bodies and version variants pass |
-| P5C | Procedures, functions and triggers | P4A/P5A | parameter/return/body/options and programmable object families pass |
-| P5D | Security, principals and permissions | P5A | principal/role/grant/deny/revoke forms and graph-like options pass |
-| P5E | Bulk, XML/JSON/graph/temporal/spatial and utility statements | P1/P2B | explicitly inventoried remaining language families parse or have scoped unsupported declaration |
+| P5A | Tables, schemas and database objects | P1/P2B | complete for declared schema/table/index/type/constraint slice; database DDL remains explicit unsupported |
+| P5B | Views, sequences, synonyms and storage/query objects | P5A | complete for view/synonym/sequence definitions, option ordering, query bodies and version variants |
+| P5C | Procedures, functions and triggers | P4A/P5A | complete for T-SQL parameter/return/body/options; CLR program bodies remain explicit unsupported |
+| P5D | Security, principals and permissions | P5A | complete for declared principal/role/certificate/key and permission families |
+| P5E | Bulk, XML/JSON/graph/temporal/spatial and utility statements | P1/P2B | next specialized-syntax lane: inventory parseable utility/bulk/graph/XML/spatial forms and preserve explicit unsupported boundaries |
 | P6 | Recovery protocol and diagnostic catalog | P1, then integrated with every P2-P5 | stable diagnostic registry, synchronization guarantees, no-progress tests and no overlapping primary spans |
 | P7A | Corpus provenance/schema tooling | P0 | versioned SQL-only import validates hashes/review/paths and emits reviewed candidate metadata only |
 | P7B | Feature/support matrix and conformance reports | P7A | every matrix row has denominator/tags/known exceptions/99% rule and denominator-regression gate |

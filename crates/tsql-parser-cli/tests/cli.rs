@@ -54,13 +54,13 @@ fn default_pipeline_parses_supported_select_expression() {
 #[test]
 fn unsupported_syntax_fails_explicitly() {
     let output = cli()
-        .arg("CREATE TABLE t(a int);")
+        .arg("CREATE ASSEMBLY app FROM 'app.dll';")
         .output()
         .expect("run CLI");
 
     assert!(!output.status.success());
     assert!(
-        text(&output.stderr).contains("unsupported: statement syntax"),
+        text(&output.stderr).contains("unsupported: DDL object syntax"),
         "stderr was {}",
         text(&output.stderr)
     );
@@ -130,7 +130,7 @@ fn corpus_verification_executes_the_concrete_pipeline() {
     let stdout = text(&output.stdout);
     assert!(stdout.contains("VALID select-literal"));
     assert!(stdout.contains("VALID procedural-execute-dynamic"));
-    assert!(stdout.contains("verified 52 fixture(s)"));
+    assert!(stdout.contains("verified 61 fixture(s)"));
 }
 
 #[test]
@@ -206,7 +206,7 @@ fn corpus_mismatch_is_reported_with_both_sides() {
 #[test]
 fn concrete_subject_errors_are_reported_per_fixture() {
     let root = copied_corpus();
-    let sql = "CREATE TABLE t(a int);\n";
+    let sql = "CREATE ASSEMBLY app FROM 'app.dll';\n";
     fs::write(root.join("sql/select-literal.sql"), sql).expect("replace SQL");
     let hash = sha256_hex(sql.as_bytes());
 
@@ -242,7 +242,7 @@ fn concrete_subject_errors_are_reported_per_fixture() {
 
     assert!(!output.status.success());
     assert!(
-        text(&output.stderr).contains("unsupported: statement syntax"),
+        text(&output.stderr).contains("unsupported: DDL object syntax"),
         "stderr was {}",
         text(&output.stderr)
     );

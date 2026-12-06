@@ -675,7 +675,7 @@ impl ParserState<'_> {
         })
     }
 
-    fn take_operator(&mut self, operator: &str) -> Option<tsql_model::Token> {
+    pub(super) fn take_operator(&mut self, operator: &str) -> Option<tsql_model::Token> {
         (self.current().kind == TokenKind::Operator && self.current().text == operator)
             .then(|| self.advance())
     }

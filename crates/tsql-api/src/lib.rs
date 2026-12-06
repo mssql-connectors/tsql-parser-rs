@@ -2,16 +2,20 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use tsql_model::{
-    Alias, Assignment, Batch, BlockStatement, CommonTableExpression, CursorStatement, DataType,
-    Declaration, DeclareStatement, DeleteStatement, Diagnostic, Dialect, DmlTarget,
-    ExecuteArgument, ExecuteSource, ExecuteStatement, Expression, FromSource, FunctionCall,
-    GoSeparator, GotoStatement, Identifier, IfStatement, InValues, InsertSource, InsertStatement,
-    InsertValueRow, JoinCondition, LabelStatement, Literal, MergeAction, MergeStatement,
-    MergeWhenClause, Name, OffsetFetch, OrderByItem, OutputClause, OutputTarget, PrintStatement,
-    QueryOption, RaiserrorStatement, ReturnStatement, Script, SelectItem, SelectStatement,
-    SetOperand, SetStatement, Source, Statement, ThrowStatement, Token, TopClause,
-    TransactionStatement, TryCatchStatement, UpdateStatement, WaitForStatement, WhileStatement,
-    WindowFrame, WindowFrameBound, WindowSpecification, WithClause,
+    Alias, Assignment, Batch, BlockStatement, ColumnDefinition, CommonTableExpression,
+    CursorStatement, DataType, DdlObject, DdlOption, DdlStatement, Declaration, DeclareStatement,
+    DeleteStatement, Diagnostic, Dialect, DmlTarget, ExecuteArgument, ExecuteSource,
+    ExecuteStatement, Expression, FromSource, FunctionCall, GoSeparator, GotoStatement, Identifier,
+    IfStatement, InValues, IndexDefinition, InsertSource, InsertStatement, InsertValueRow,
+    JoinCondition, LabelStatement, Literal, MergeAction, MergeStatement, MergeWhenClause, Name,
+    OffsetFetch, OrderByItem, OutputClause, OutputTarget, PeriodDefinition, Permission,
+    PermissionStatement, PermissionTarget, PrincipalDefinition, PrintStatement, ProcedureParameter,
+    ProgramDefinition, QueryOption, RaiserrorStatement, ReturnStatement, SchemaDefinition, Script,
+    SelectItem, SelectStatement, SequenceDefinition, SetOperand, SetStatement, Source, Statement,
+    SynonymDefinition, TableConstraint, TableDefinition, TableElement, TableOperation,
+    ThrowStatement, Token, TopClause, TransactionStatement, TriggerDefinition, TryCatchStatement,
+    TypeDefinition, UpdateStatement, ViewDefinition, WaitForStatement, WhileStatement, WindowFrame,
+    WindowFrameBound, WindowSpecification, WithClause,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -130,6 +134,28 @@ pub trait AstVisitor {
     fn visit_label_statement(&mut self, _statement: &LabelStatement) {}
     fn visit_execute_statement(&mut self, _statement: &ExecuteStatement) {}
     fn visit_cursor_statement(&mut self, _statement: &CursorStatement) {}
+    fn visit_ddl_statement(&mut self, _statement: &DdlStatement) {}
+    fn visit_ddl_object(&mut self, _object: &DdlObject) {}
+    fn visit_schema_definition(&mut self, _definition: &SchemaDefinition) {}
+    fn visit_table_definition(&mut self, _definition: &TableDefinition) {}
+    fn visit_table_element(&mut self, _element: &TableElement) {}
+    fn visit_table_operation(&mut self, _operation: &TableOperation) {}
+    fn visit_column_definition(&mut self, _definition: &ColumnDefinition) {}
+    fn visit_table_constraint(&mut self, _constraint: &TableConstraint) {}
+    fn visit_period_definition(&mut self, _definition: &PeriodDefinition) {}
+    fn visit_index_definition(&mut self, _definition: &IndexDefinition) {}
+    fn visit_view_definition(&mut self, _definition: &ViewDefinition) {}
+    fn visit_synonym_definition(&mut self, _definition: &SynonymDefinition) {}
+    fn visit_sequence_definition(&mut self, _definition: &SequenceDefinition) {}
+    fn visit_program_definition(&mut self, _definition: &ProgramDefinition) {}
+    fn visit_procedure_parameter(&mut self, _parameter: &ProcedureParameter) {}
+    fn visit_trigger_definition(&mut self, _definition: &TriggerDefinition) {}
+    fn visit_type_definition(&mut self, _definition: &TypeDefinition) {}
+    fn visit_principal_definition(&mut self, _definition: &PrincipalDefinition) {}
+    fn visit_ddl_option(&mut self, _option: &DdlOption) {}
+    fn visit_permission_statement(&mut self, _statement: &PermissionStatement) {}
+    fn visit_permission(&mut self, _permission: &Permission) {}
+    fn visit_permission_target(&mut self, _target: &PermissionTarget) {}
 
     fn visit_dml_target(&mut self, _target: &DmlTarget) {}
 
@@ -315,6 +341,323 @@ fn walk_statement(visitor: &mut dyn AstVisitor, statement: &Statement) {
                 }
             }
         }
+        Statement::Ddl(statement) => walk_ddl_statement(visitor, statement),
+        Statement::Permission(statement) => walk_permission_statement(visitor, statement),
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+fn walk_ddl_statement(visitor: &mut dyn AstVisitor, statement: &DdlStatement) {
+    visitor.visit_ddl_statement(statement);
+    visitor.visit_ddl_object(&statement.object);
+    for name in &statement.additional_names {
+        walk_name(visitor, name);
+    }
+    match &statement.object {
+        DdlObject::Schema(definition) => {
+            visitor.visit_schema_definition(definition);
+            walk_name(visitor, &definition.name);
+            if let Some(owner) = &definition.authorization {
+                walk_name(visitor, owner);
+            }
+            if let Some(transfer) = &definition.transfer {
+                if let Some(class) = &transfer.class {
+                    visitor.visit_identifier(class);
+                }
+                walk_name(visitor, &transfer.target);
+            }
+        }
+        DdlObject::Table(definition) => {
+            visitor.visit_table_definition(definition);
+            walk_name(visitor, &definition.name);
+            for element in &definition.elements {
+                walk_table_element(visitor, element);
+            }
+            for operation in &definition.operations {
+                walk_table_operation(visitor, operation);
+            }
+            for option in &definition.options {
+                walk_ddl_option(visitor, option);
+            }
+        }
+        DdlObject::Index(definition) => {
+            visitor.visit_index_definition(definition);
+            visitor.visit_identifier(&definition.name);
+            if let Some(table) = &definition.table {
+                walk_name(visitor, table);
+            }
+            for column in &definition.columns {
+                walk_expression(visitor, &column.expression);
+            }
+            for column in &definition.include {
+                visitor.visit_identifier(column);
+            }
+            for column in &definition.drop_columns {
+                visitor.visit_identifier(column);
+            }
+            if let Some(predicate) = &definition.predicate {
+                walk_expression(visitor, predicate);
+            }
+            for option in &definition.options {
+                walk_ddl_option(visitor, option);
+            }
+        }
+        DdlObject::View(definition) => {
+            visitor.visit_view_definition(definition);
+            walk_name(visitor, &definition.name);
+            for column in &definition.columns {
+                visitor.visit_identifier(column);
+            }
+            for option in &definition.options {
+                walk_ddl_option(visitor, option);
+            }
+            if let Some(query) = &definition.query {
+                walk_select_statement(visitor, query);
+            }
+        }
+        DdlObject::Synonym(definition) => {
+            visitor.visit_synonym_definition(definition);
+            walk_name(visitor, &definition.name);
+            if let Some(target) = &definition.target {
+                walk_name(visitor, target);
+            }
+        }
+        DdlObject::Sequence(definition) => {
+            visitor.visit_sequence_definition(definition);
+            walk_name(visitor, &definition.name);
+            if let Some(data_type) = &definition.data_type {
+                walk_data_type(visitor, data_type);
+            }
+            for option in &definition.options {
+                walk_ddl_option(visitor, option);
+            }
+        }
+        DdlObject::Program(definition) => {
+            visitor.visit_program_definition(definition);
+            walk_name(visitor, &definition.name);
+            for parameter in &definition.parameters {
+                visitor.visit_procedure_parameter(parameter);
+                visitor.visit_identifier(&parameter.name);
+                walk_data_type(visitor, &parameter.data_type);
+                if let Some(default) = &parameter.default {
+                    walk_expression(visitor, default);
+                }
+            }
+            if let Some(returns) = &definition.returns {
+                match returns {
+                    tsql_model::ProgramReturn::Scalar(data_type) => {
+                        walk_data_type(visitor, data_type);
+                    }
+                    tsql_model::ProgramReturn::Table(elements) => {
+                        for element in elements {
+                            walk_table_element(visitor, element);
+                        }
+                    }
+                }
+            }
+            for option in &definition.options {
+                walk_ddl_option(visitor, option);
+            }
+            for body in &definition.body {
+                walk_statement(visitor, body);
+            }
+        }
+        DdlObject::Trigger(definition) => {
+            visitor.visit_trigger_definition(definition);
+            walk_name(visitor, &definition.name);
+            if let Some(target) = &definition.target {
+                walk_name(visitor, target);
+            }
+            for event in &definition.events {
+                visitor.visit_identifier(event);
+            }
+            for option in &definition.options {
+                walk_ddl_option(visitor, option);
+            }
+            for body in &definition.body {
+                walk_statement(visitor, body);
+            }
+        }
+        DdlObject::Type(definition) => {
+            visitor.visit_type_definition(definition);
+            walk_name(visitor, &definition.name);
+            if let Some(data_type) = &definition.data_type {
+                walk_data_type(visitor, data_type);
+            }
+            for element in &definition.table {
+                walk_table_element(visitor, element);
+            }
+            for option in &definition.options {
+                walk_ddl_option(visitor, option);
+            }
+        }
+        DdlObject::Principal(definition) => {
+            visitor.visit_principal_definition(definition);
+            walk_name(visitor, &definition.name);
+            for option in &definition.options {
+                walk_ddl_option(visitor, option);
+            }
+        }
+    }
+}
+
+fn walk_table_element(visitor: &mut dyn AstVisitor, element: &TableElement) {
+    visitor.visit_table_element(element);
+    match element {
+        TableElement::Column(column) => {
+            visitor.visit_column_definition(column);
+            visitor.visit_identifier(&column.name);
+            if let Some(data_type) = &column.data_type {
+                walk_data_type(visitor, data_type);
+            }
+            if let Some(computed) = &column.computed {
+                walk_expression(visitor, computed);
+            }
+            if let Some(identity) = &column.identity {
+                if let Some(seed) = &identity.seed {
+                    walk_expression(visitor, seed);
+                }
+                if let Some(increment) = &identity.increment {
+                    walk_expression(visitor, increment);
+                }
+            }
+            if let Some(collation) = &column.collation {
+                walk_name(visitor, collation);
+            }
+            for constraint in &column.constraints {
+                walk_table_constraint(visitor, constraint);
+            }
+            for option in &column.options {
+                walk_ddl_option(visitor, option);
+            }
+        }
+        TableElement::Constraint(constraint) => walk_table_constraint(visitor, constraint),
+        TableElement::Period(period) => {
+            visitor.visit_period_definition(period);
+            visitor.visit_identifier(&period.name);
+            visitor.visit_identifier(&period.start);
+            visitor.visit_identifier(&period.end);
+        }
+    }
+}
+
+fn walk_table_constraint(visitor: &mut dyn AstVisitor, constraint: &TableConstraint) {
+    visitor.visit_table_constraint(constraint);
+    if let Some(name) = &constraint.name {
+        visitor.visit_identifier(name);
+    }
+    match &constraint.kind {
+        tsql_model::TableConstraintKind::PrimaryKey {
+            columns, options, ..
+        }
+        | tsql_model::TableConstraintKind::Unique {
+            columns, options, ..
+        } => {
+            for column in columns {
+                walk_expression(visitor, &column.expression);
+            }
+            for option in options {
+                walk_ddl_option(visitor, option);
+            }
+        }
+        tsql_model::TableConstraintKind::ForeignKey {
+            columns,
+            referenced_table,
+            referenced_columns,
+            options,
+        } => {
+            for column in columns {
+                visitor.visit_identifier(column);
+            }
+            walk_name(visitor, referenced_table);
+            for column in referenced_columns {
+                visitor.visit_identifier(column);
+            }
+            for option in options {
+                walk_ddl_option(visitor, option);
+            }
+        }
+        tsql_model::TableConstraintKind::Check { expression, .. }
+        | tsql_model::TableConstraintKind::Default { expression, .. } => {
+            walk_expression(visitor, expression);
+        }
+    }
+}
+
+fn walk_table_operation(visitor: &mut dyn AstVisitor, operation: &TableOperation) {
+    visitor.visit_table_operation(operation);
+    match operation {
+        TableOperation::Add(elements) => {
+            for element in elements {
+                walk_table_element(visitor, element);
+            }
+        }
+        TableOperation::AlterColumn(column) => {
+            walk_table_element(visitor, &TableElement::Column(column.clone()));
+        }
+        TableOperation::DropColumn { columns, .. } => {
+            for column in columns {
+                walk_name(visitor, column);
+            }
+        }
+        TableOperation::DropConstraint { constraints, .. } => {
+            for constraint in constraints {
+                walk_name(visitor, constraint);
+            }
+        }
+        TableOperation::AddConstraint(constraint) => {
+            walk_table_constraint(visitor, constraint);
+        }
+        TableOperation::WithCheck { constraint, .. } => {
+            if let Some(constraint) = constraint {
+                walk_name(visitor, constraint);
+            }
+        }
+    }
+}
+
+fn walk_ddl_option(visitor: &mut dyn AstVisitor, option: &DdlOption) {
+    visitor.visit_ddl_option(option);
+    for word in &option.words {
+        visitor.visit_identifier(word);
+    }
+    if let Some(value) = &option.value {
+        walk_expression(visitor, value);
+    }
+    for nested in &option.nested {
+        walk_ddl_option(visitor, nested);
+    }
+}
+
+fn walk_permission_statement(visitor: &mut dyn AstVisitor, statement: &PermissionStatement) {
+    visitor.visit_permission_statement(statement);
+    for permission in &statement.permissions {
+        visitor.visit_permission(permission);
+        visitor.visit_identifier(&permission.name);
+        for column in &permission.columns {
+            visitor.visit_identifier(column);
+        }
+    }
+    if let Some(target) = &statement.target {
+        visitor.visit_permission_target(target);
+        if let Some(class) = &target.class {
+            visitor.visit_identifier(class);
+        }
+        walk_name(visitor, &target.name);
+    }
+    for principal in &statement.principals {
+        walk_name(visitor, principal);
+    }
+    if let Some(principal) = &statement.as_principal {
+        walk_name(visitor, principal);
+    }
+}
+
+fn walk_data_type(visitor: &mut dyn AstVisitor, data_type: &DataType) {
+    visitor.visit_data_type(data_type);
+    walk_name(visitor, &data_type.name);
+    for argument in &data_type.arguments {
+        walk_expression(visitor, argument);
     }
 }
 

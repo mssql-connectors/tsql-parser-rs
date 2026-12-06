@@ -1,0 +1,1215 @@
+{
+  "manifest": {
+    "schema_version": 5,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 6,
+    "case_id": "security-permissions",
+    "dialect": "sqlserver-2025",
+    "expected_acceptance": "accepted",
+    "source_sha256": "78362c9f2b1194e8ab61987f195f64922e33ae727d9fbb8a18114000f791ab60",
+    "observation_sha256": "6208b80e6630b6b8e883babece780bae2882a44f73c6d5ea7e7eb47f41938d74",
+    "corpus_revision": "2026.12.6",
+    "normalizer_revision": "public-neutral-normalizer-v6",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "permission",
+              "action": "Grant",
+              "permissions": [
+                {
+                  "name": {
+                    "text": "SELECT",
+                    "span": {
+                      "start": 6,
+                      "end": 12
+                    }
+                  },
+                  "columns": [],
+                  "span": {
+                    "start": 6,
+                    "end": 12
+                  }
+                },
+                {
+                  "name": {
+                    "text": "REFERENCES",
+                    "span": {
+                      "start": 14,
+                      "end": 29
+                    }
+                  },
+                  "columns": [
+                    {
+                      "text": "id",
+                      "span": {
+                        "start": 26,
+                        "end": 28
+                      }
+                    }
+                  ],
+                  "span": {
+                    "start": 14,
+                    "end": 29
+                  }
+                }
+              ],
+              "target": {
+                "class": null,
+                "name": {
+                  "parts": [
+                    {
+                      "text": "sales",
+                      "span": {
+                        "start": 33,
+                        "end": 38
+                      }
+                    },
+                    {
+                      "text": "[Order]",
+                      "span": {
+                        "start": 39,
+                        "end": 46
+                      }
+                    }
+                  ],
+                  "span": {
+                    "start": 33,
+                    "end": 46
+                  }
+                },
+                "span": {
+                  "start": 33,
+                  "end": 46
+                }
+              },
+              "principals": [
+                {
+                  "parts": [
+                    {
+                      "text": "report_user",
+                      "span": {
+                        "start": 50,
+                        "end": 61
+                      }
+                    }
+                  ],
+                  "span": {
+                    "start": 50,
+                    "end": 61
+                  }
+                }
+              ],
+              "grant_option": true,
+              "cascade": false,
+              "as_principal": null,
+              "span": {
+                "start": 0,
+                "end": 79
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 79,
+                "end": 80
+              }
+            },
+            {
+              "kind": "permission",
+              "action": "Deny",
+              "permissions": [
+                {
+                  "name": {
+                    "text": "VIEW DEFINITION",
+                    "span": {
+                      "start": 86,
+                      "end": 101
+                    }
+                  },
+                  "columns": [],
+                  "span": {
+                    "start": 86,
+                    "end": 101
+                  }
+                }
+              ],
+              "target": {
+                "class": {
+                  "text": "SCHEMA",
+                  "span": {
+                    "start": 105,
+                    "end": 111
+                  }
+                },
+                "name": {
+                  "parts": [
+                    {
+                      "text": "sales",
+                      "span": {
+                        "start": 113,
+                        "end": 118
+                      }
+                    }
+                  ],
+                  "span": {
+                    "start": 113,
+                    "end": 118
+                  }
+                },
+                "span": {
+                  "start": 105,
+                  "end": 118
+                }
+              },
+              "principals": [
+                {
+                  "parts": [
+                    {
+                      "text": "report_user",
+                      "span": {
+                        "start": 122,
+                        "end": 133
+                      }
+                    }
+                  ],
+                  "span": {
+                    "start": 122,
+                    "end": 133
+                  }
+                }
+              ],
+              "grant_option": false,
+              "cascade": true,
+              "as_principal": null,
+              "span": {
+                "start": 81,
+                "end": 141
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 141,
+                "end": 142
+              }
+            },
+            {
+              "kind": "permission",
+              "action": "Revoke",
+              "permissions": [
+                {
+                  "name": {
+                    "text": "UPDATE",
+                    "span": {
+                      "start": 167,
+                      "end": 173
+                    }
+                  },
+                  "columns": [],
+                  "span": {
+                    "start": 167,
+                    "end": 173
+                  }
+                }
+              ],
+              "target": {
+                "class": null,
+                "name": {
+                  "parts": [
+                    {
+                      "text": "sales",
+                      "span": {
+                        "start": 177,
+                        "end": 182
+                      }
+                    },
+                    {
+                      "text": "[Order]",
+                      "span": {
+                        "start": 183,
+                        "end": 190
+                      }
+                    }
+                  ],
+                  "span": {
+                    "start": 177,
+                    "end": 190
+                  }
+                },
+                "span": {
+                  "start": 177,
+                  "end": 190
+                }
+              },
+              "principals": [
+                {
+                  "parts": [
+                    {
+                      "text": "report_user",
+                      "span": {
+                        "start": 196,
+                        "end": 207
+                      }
+                    }
+                  ],
+                  "span": {
+                    "start": 196,
+                    "end": 207
+                  }
+                }
+              ],
+              "grant_option": true,
+              "cascade": true,
+              "as_principal": {
+                "parts": [
+                  {
+                    "text": "dbo",
+                    "span": {
+                      "start": 219,
+                      "end": 222
+                    }
+                  }
+                ],
+                "span": {
+                  "start": 219,
+                  "end": 222
+                }
+              },
+              "span": {
+                "start": 143,
+                "end": 222
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 222,
+                "end": 223
+              }
+            },
+            {
+              "kind": "permission",
+              "action": "Grant",
+              "permissions": [
+                {
+                  "name": {
+                    "text": "CONNECT",
+                    "span": {
+                      "start": 230,
+                      "end": 237
+                    }
+                  },
+                  "columns": [],
+                  "span": {
+                    "start": 230,
+                    "end": 237
+                  }
+                }
+              ],
+              "target": {
+                "class": {
+                  "text": "DATABASE",
+                  "span": {
+                    "start": 241,
+                    "end": 249
+                  }
+                },
+                "name": {
+                  "parts": [
+                    {
+                      "text": "[sales]",
+                      "span": {
+                        "start": 251,
+                        "end": 258
+                      }
+                    }
+                  ],
+                  "span": {
+                    "start": 251,
+                    "end": 258
+                  }
+                },
+                "span": {
+                  "start": 241,
+                  "end": 258
+                }
+              },
+              "principals": [
+                {
+                  "parts": [
+                    {
+                      "text": "report_user",
+                      "span": {
+                        "start": 262,
+                        "end": 273
+                      }
+                    }
+                  ],
+                  "span": {
+                    "start": 262,
+                    "end": 273
+                  }
+                }
+              ],
+              "grant_option": false,
+              "cascade": false,
+              "as_principal": null,
+              "span": {
+                "start": 224,
+                "end": 273
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 273,
+                "end": 274
+              }
+            },
+            {
+              "kind": "permission",
+              "action": "Deny",
+              "permissions": [
+                {
+                  "name": {
+                    "text": "EXECUTE",
+                    "span": {
+                      "start": 280,
+                      "end": 287
+                    }
+                  },
+                  "columns": [],
+                  "span": {
+                    "start": 280,
+                    "end": 287
+                  }
+                }
+              ],
+              "target": {
+                "class": null,
+                "name": {
+                  "parts": [
+                    {
+                      "text": "sales",
+                      "span": {
+                        "start": 291,
+                        "end": 296
+                      }
+                    },
+                    {
+                      "text": "record_order",
+                      "span": {
+                        "start": 297,
+                        "end": 309
+                      }
+                    }
+                  ],
+                  "span": {
+                    "start": 291,
+                    "end": 309
+                  }
+                },
+                "span": {
+                  "start": 291,
+                  "end": 309
+                }
+              },
+              "principals": [
+                {
+                  "parts": [
+                    {
+                      "text": "report_user",
+                      "span": {
+                        "start": 313,
+                        "end": 324
+                      }
+                    }
+                  ],
+                  "span": {
+                    "start": 313,
+                    "end": 324
+                  }
+                }
+              ],
+              "grant_option": false,
+              "cascade": false,
+              "as_principal": null,
+              "span": {
+                "start": 275,
+                "end": 324
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 324,
+                "end": 325
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 326
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 326
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "GRANT",
+        "start": 0,
+        "end": 5,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "SELECT",
+        "start": 6,
+        "end": 12,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 5,
+            "end": 6
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 12,
+        "end": 13,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "REFERENCES",
+        "start": 14,
+        "end": 24,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 13,
+            "end": 14
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 25,
+        "end": 26,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 24,
+            "end": 25
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "id",
+        "start": 26,
+        "end": 28,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 28,
+        "end": 29,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "ON",
+        "start": 30,
+        "end": 32,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 29,
+            "end": 30
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "sales",
+        "start": 33,
+        "end": 38,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 32,
+            "end": 33
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 38,
+        "end": 39,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "[Order]",
+        "start": 39,
+        "end": 46,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "TO",
+        "start": 47,
+        "end": 49,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 46,
+            "end": 47
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "report_user",
+        "start": 50,
+        "end": 61,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 49,
+            "end": 50
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 62,
+        "end": 66,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 61,
+            "end": 62
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "GRANT",
+        "start": 67,
+        "end": 72,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 66,
+            "end": 67
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "OPTION",
+        "start": 73,
+        "end": 79,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 72,
+            "end": 73
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 79,
+        "end": 80,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "DENY",
+        "start": 81,
+        "end": 85,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 80,
+            "end": 81
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "VIEW",
+        "start": 86,
+        "end": 90,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 85,
+            "end": 86
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "DEFINITION",
+        "start": 91,
+        "end": 101,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 90,
+            "end": 91
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "ON",
+        "start": 102,
+        "end": 104,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 101,
+            "end": 102
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "SCHEMA",
+        "start": 105,
+        "end": 111,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 104,
+            "end": 105
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "::",
+        "start": 111,
+        "end": 113,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "sales",
+        "start": 113,
+        "end": 118,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "TO",
+        "start": 119,
+        "end": 121,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 118,
+            "end": 119
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "report_user",
+        "start": 122,
+        "end": 133,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 121,
+            "end": 122
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "CASCADE",
+        "start": 134,
+        "end": 141,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 133,
+            "end": 134
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 141,
+        "end": 142,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "REVOKE",
+        "start": 143,
+        "end": 149,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 142,
+            "end": 143
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "GRANT",
+        "start": 150,
+        "end": 155,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 149,
+            "end": 150
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "OPTION",
+        "start": 156,
+        "end": 162,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 155,
+            "end": 156
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "FOR",
+        "start": 163,
+        "end": 166,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 162,
+            "end": 163
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "UPDATE",
+        "start": 167,
+        "end": 173,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 166,
+            "end": 167
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "ON",
+        "start": 174,
+        "end": 176,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 173,
+            "end": 174
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "sales",
+        "start": 177,
+        "end": 182,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 176,
+            "end": 177
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 182,
+        "end": 183,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "[Order]",
+        "start": 183,
+        "end": 190,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "FROM",
+        "start": 191,
+        "end": 195,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 190,
+            "end": 191
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "report_user",
+        "start": 196,
+        "end": 207,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 195,
+            "end": 196
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "CASCADE",
+        "start": 208,
+        "end": 215,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 207,
+            "end": 208
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "AS",
+        "start": 216,
+        "end": 218,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 215,
+            "end": 216
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "dbo",
+        "start": 219,
+        "end": 222,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 218,
+            "end": 219
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 222,
+        "end": 223,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "GRANT",
+        "start": 224,
+        "end": 229,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 223,
+            "end": 224
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "CONNECT",
+        "start": 230,
+        "end": 237,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 229,
+            "end": 230
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "ON",
+        "start": 238,
+        "end": 240,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 237,
+            "end": 238
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "DATABASE",
+        "start": 241,
+        "end": 249,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 240,
+            "end": 241
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "::",
+        "start": 249,
+        "end": 251,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "[sales]",
+        "start": 251,
+        "end": 258,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "TO",
+        "start": 259,
+        "end": 261,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 258,
+            "end": 259
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "report_user",
+        "start": 262,
+        "end": 273,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 261,
+            "end": 262
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 273,
+        "end": 274,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "DENY",
+        "start": 275,
+        "end": 279,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 274,
+            "end": 275
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "EXECUTE",
+        "start": 280,
+        "end": 287,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 279,
+            "end": 280
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "ON",
+        "start": 288,
+        "end": 290,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 287,
+            "end": 288
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "sales",
+        "start": 291,
+        "end": 296,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 290,
+            "end": 291
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 296,
+        "end": 297,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "record_order",
+        "start": 297,
+        "end": 309,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "TO",
+        "start": 310,
+        "end": 312,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 309,
+            "end": 310
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "report_user",
+        "start": 313,
+        "end": 324,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 312,
+            "end": 313
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 324,
+        "end": 325,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 326,
+        "end": 326,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 325,
+            "end": 326
+          }
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

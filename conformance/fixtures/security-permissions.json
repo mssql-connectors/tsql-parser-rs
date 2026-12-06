@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "case_id": "security-permissions",
+  "sql_file": "sql/security-permissions.sql",
+  "snapshot_file": "snapshots/security-permissions.json",
+  "provenance_classification": "hand_authored",
+  "dialect": "sqlserver-2025",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 6,
+  "corpus_revision": "2026.12.6",
+  "source_sha256": "78362c9f2b1194e8ab61987f195f64922e33ae727d9fbb8a18114000f791ab60",
+  "expected_acceptance": "accepted",
+  "review": {
+    "status": "approved",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "ip_review_id": "public-ip-review-v1",
+    "reviewers": [
+      "repository-review"
+    ]
+  }
+}

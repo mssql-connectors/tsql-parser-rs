@@ -1,13 +1,16 @@
 use tsql_api::{EngineError, Generator};
 use tsql_model::{
-    Alias, Assignment, AssignmentOperator, Batch, BinaryOperator, CursorAction, CursorOption,
-    CursorStatement, CursorType, Declaration, DeleteStatement, Dialect, DmlTarget, ExecuteSource,
-    ExecuteTarget, Expression, FetchDirection, ForMode, FromSource, FunctionCall, InValues,
+    Alias, Assignment, AssignmentOperator, Batch, BinaryOperator, ColumnDefinition, CursorAction,
+    CursorOption, CursorStatement, CursorType, DdlAction, DdlObject, DdlOption, DdlStatement,
+    Declaration, DeleteStatement, Dialect, DmlTarget, ExecuteSource, ExecuteTarget, Expression,
+    FetchDirection, ForMode, FromSource, FunctionCall, InValues, IndexColumn, IndexDefinition,
     InsertSource, InsertStatement, JoinCondition, JoinType, Literal, MergeAction, MergeMatchType,
-    MergeStatement, Name, OutputClause, PivotOperator, QueryOption, Script, SelectModifier,
-    SelectStatement, SetOperator, Statement, TransactionAction, UnaryOperator, UpdateStatement,
-    WaitForKind, WindowFrameBound, WindowFrameDirection, WindowFrameUnit, WindowSpecification,
-    WithClause,
+    MergeStatement, Name, OutputClause, PermissionStatement, PivotOperator, PrincipalKind,
+    ProcedureParameter, ProgramDefinition, ProgramKind, ProgramReturn, QueryOption, Script,
+    SelectModifier, SelectStatement, SequenceDefinition, SetOperator, Statement, TableConstraint,
+    TableConstraintKind, TableDefinition, TableElement, TableOperation, TransactionAction,
+    TriggerDefinition, TypeDefinition, UnaryOperator, UpdateStatement, ViewDefinition, WaitForKind,
+    WindowFrameBound, WindowFrameDirection, WindowFrameUnit, WindowSpecification, WithClause,
 };
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -166,10 +169,757 @@ fn render_statement(statement: &Statement) -> Result<String, EngineError> {
             Ok(output)
         }
         Statement::Cursor(statement) => render_cursor(statement),
+        Statement::Ddl(statement) => render_ddl(statement),
+        Statement::Permission(statement) => render_permission(statement),
         Statement::Empty { .. } => Ok(";".to_owned()),
         Statement::Error { .. } => Err(EngineError::Unsupported("error statement")),
         Statement::Unknown { .. } => Err(EngineError::Unsupported("unknown statement")),
     }
+}
+
+#[allow(clippy::too_many_lines)]
+fn render_ddl(statement: &DdlStatement) -> Result<String, EngineError> {
+    let action = match statement.action {
+        DdlAction::Create => "CREATE",
+        DdlAction::Alter => "ALTER",
+        DdlAction::Drop => "DROP",
+    };
+    if statement.action == DdlAction::Drop {
+        let (kind, name) = match &statement.object {
+            DdlObject::Schema(value) => ("SCHEMA", render_name(&value.name)?),
+            DdlObject::Table(value) => ("TABLE", render_name(&value.name)?),
+            DdlObject::Index(value) => (
+                "INDEX",
+                value.table.as_ref().map_or_else(
+                    || Ok(value.name.text.clone()),
+                    |table| Ok(format!("{} ON {}", value.name.text, render_name(table)?)),
+                )?,
+            ),
+            DdlObject::View(value) => ("VIEW", render_name(&value.name)?),
+            DdlObject::Synonym(value) => ("SYNONYM", render_name(&value.name)?),
+            DdlObject::Sequence(value) => ("SEQUENCE", render_name(&value.name)?),
+            DdlObject::Program(value) => (
+                match value.kind {
+                    ProgramKind::Procedure => "PROCEDURE",
+                    ProgramKind::Function => "FUNCTION",
+                },
+                render_name(&value.name)?,
+            ),
+            DdlObject::Trigger(value) => (
+                "TRIGGER",
+                if value.server_scope {
+                    format!("{} ON ALL SERVER", render_name(&value.name)?)
+                } else if value.database_scope {
+                    format!("{} ON DATABASE", render_name(&value.name)?)
+                } else if let Some(target) = &value.target {
+                    format!("{} ON {}", render_name(&value.name)?, render_name(target)?)
+                } else {
+                    render_name(&value.name)?
+                },
+            ),
+            DdlObject::Type(value) => ("TYPE", render_name(&value.name)?),
+            DdlObject::Principal(value) => (
+                match value.kind {
+                    PrincipalKind::Role => "ROLE",
+                    PrincipalKind::ApplicationRole => "APPLICATION ROLE",
+                    PrincipalKind::User => "USER",
+                    PrincipalKind::Login => "LOGIN",
+                    PrincipalKind::Certificate => "CERTIFICATE",
+                    PrincipalKind::SymmetricKey => "SYMMETRIC KEY",
+                    PrincipalKind::AsymmetricKey => "ASYMMETRIC KEY",
+                },
+                render_name(&value.name)?,
+            ),
+        };
+        let mut output = format!("{action} {kind}");
+        if statement.if_exists {
+            output.push_str(" IF EXISTS");
+        }
+        output.push(' ');
+        output.push_str(&name);
+        for additional in &statement.additional_names {
+            output.push_str(", ");
+            output.push_str(&render_name(additional)?);
+        }
+        return Ok(output);
+    }
+    match &statement.object {
+        DdlObject::Schema(value) => {
+            let mut output = format!("{action} SCHEMA {}", render_name(&value.name)?);
+            if let Some(owner) = &value.authorization {
+                output.push_str(" AUTHORIZATION ");
+                output.push_str(&render_name(owner)?);
+            }
+            if let Some(transfer) = &value.transfer {
+                output.push_str(" TRANSFER ");
+                if let Some(class) = &transfer.class {
+                    output.push_str(&class.text);
+                    output.push(' ');
+                }
+                output.push_str(&render_name(&transfer.target)?);
+            }
+            Ok(output)
+        }
+        DdlObject::Table(value) => render_table(action, value),
+        DdlObject::Index(value) => render_index(action, value),
+        DdlObject::View(value) => render_view(action, value),
+        DdlObject::Synonym(value) => {
+            let target = value.target.as_ref().ok_or(EngineError::InvalidInput(
+                "CREATE/ALTER SYNONYM requires a target".to_owned(),
+            ))?;
+            Ok(format!(
+                "{action} SYNONYM {} FOR {}",
+                render_name(&value.name)?,
+                render_name(target)?
+            ))
+        }
+        DdlObject::Sequence(value) => render_sequence(action, value),
+        DdlObject::Program(value) => render_program(action, value),
+        DdlObject::Trigger(value) => render_trigger(action, value),
+        DdlObject::Type(value) => render_type(action, value),
+        DdlObject::Principal(value) => {
+            let kind = match value.kind {
+                PrincipalKind::Role => "ROLE",
+                PrincipalKind::ApplicationRole => "APPLICATION ROLE",
+                PrincipalKind::User => "USER",
+                PrincipalKind::Login => "LOGIN",
+                PrincipalKind::Certificate => "CERTIFICATE",
+                PrincipalKind::SymmetricKey => "SYMMETRIC KEY",
+                PrincipalKind::AsymmetricKey => "ASYMMETRIC KEY",
+            };
+            let mut output = format!("{action} {kind} {}", render_name(&value.name)?);
+            render_space_options(&mut output, &value.options)?;
+            Ok(output)
+        }
+    }
+}
+
+fn render_table(action: &str, table: &TableDefinition) -> Result<String, EngineError> {
+    let mut output = format!("{action} TABLE {}", render_name(&table.name)?);
+    if action == "CREATE" {
+        output.push_str(" (");
+        for (index, element) in table.elements.iter().enumerate() {
+            if index != 0 {
+                output.push_str(", ");
+            }
+            output.push_str(&render_table_element(element)?);
+        }
+        output.push(')');
+        for option in table.options.iter().filter(|option| !option.parenthesized) {
+            output.push(' ');
+            output.push_str(&render_ddl_option(option)?);
+        }
+        if table.options.iter().any(|option| option.parenthesized) {
+            output.push_str(" WITH (");
+            let mut rendered = Vec::new();
+            for option in table.options.iter().filter(|option| option.parenthesized) {
+                rendered.push(render_ddl_option(option)?);
+            }
+            output.push_str(&rendered.join(", "));
+            output.push(')');
+        }
+    } else {
+        for (index, operation) in table.operations.iter().enumerate() {
+            if index != 0 {
+                output.push_str(", ");
+            } else {
+                output.push(' ');
+            }
+            output.push_str(&render_table_operation(operation)?);
+        }
+    }
+    Ok(output)
+}
+
+fn render_table_operation(operation: &TableOperation) -> Result<String, EngineError> {
+    match operation {
+        TableOperation::Add(elements) => Ok(format!(
+            "ADD {}",
+            elements
+                .iter()
+                .map(render_table_element)
+                .collect::<Result<Vec<_>, _>>()?
+                .join(", ")
+        )),
+        TableOperation::AlterColumn(column) => {
+            Ok(format!("ALTER COLUMN {}", render_column(column)?))
+        }
+        TableOperation::DropColumn { columns, .. } => Ok(format!(
+            "DROP COLUMN {}",
+            columns
+                .iter()
+                .map(render_name)
+                .collect::<Result<Vec<_>, _>>()?
+                .join(", ")
+        )),
+        TableOperation::DropConstraint { constraints, .. } => Ok(format!(
+            "DROP CONSTRAINT {}",
+            constraints
+                .iter()
+                .map(render_name)
+                .collect::<Result<Vec<_>, _>>()?
+                .join(", ")
+        )),
+        TableOperation::AddConstraint(constraint) => {
+            Ok(format!("ADD {}", render_constraint(constraint)?))
+        }
+        TableOperation::WithCheck {
+            constraint, check, ..
+        } => {
+            let mut output = format!("WITH {}CHECK", if *check { "" } else { "NO" });
+            if let Some(constraint) = constraint {
+                output.push_str(" CHECK CONSTRAINT ");
+                output.push_str(&render_name(constraint)?);
+            }
+            Ok(output)
+        }
+    }
+}
+
+fn render_table_element(element: &TableElement) -> Result<String, EngineError> {
+    match element {
+        TableElement::Column(column) => render_column(column),
+        TableElement::Constraint(constraint) => render_constraint(constraint),
+        TableElement::Period(period) => Ok(format!(
+            "PERIOD FOR SYSTEM_TIME ({}, {})",
+            period.start.text, period.end.text
+        )),
+    }
+}
+
+fn render_column(column: &ColumnDefinition) -> Result<String, EngineError> {
+    let mut output = column.name.text.clone();
+    if let Some(computed) = &column.computed {
+        output.push_str(" AS ");
+        output.push_str(&render_expression(computed, 0)?);
+    } else if let Some(data_type) = &column.data_type {
+        output.push(' ');
+        output.push_str(&render_data_type(data_type)?);
+    } else {
+        return Err(EngineError::InvalidInput(
+            "column requires a data type or computed expression".to_owned(),
+        ));
+    }
+    if let Some(collation) = &column.collation {
+        output.push_str(" COLLATE ");
+        output.push_str(&render_name(collation)?);
+    }
+    if let Some(identity) = &column.identity {
+        output.push_str(" IDENTITY");
+        if identity.seed.is_some() || identity.increment.is_some() {
+            output.push('(');
+            if let Some(seed) = &identity.seed {
+                output.push_str(&render_expression(seed, 0)?);
+            }
+            if let Some(increment) = &identity.increment {
+                output.push_str(", ");
+                output.push_str(&render_expression(increment, 0)?);
+            }
+            output.push(')');
+        }
+    }
+    if let Some(nullability) = column.nullability {
+        output.push_str(match nullability {
+            tsql_model::Nullability::Null => " NULL",
+            tsql_model::Nullability::NotNull => " NOT NULL",
+        });
+    }
+    for option in &column.options {
+        output.push(' ');
+        output.push_str(&render_ddl_option(option)?);
+    }
+    for constraint in &column.constraints {
+        output.push(' ');
+        output.push_str(&render_constraint(constraint)?);
+    }
+    Ok(output)
+}
+
+#[allow(clippy::too_many_lines)]
+fn render_constraint(constraint: &TableConstraint) -> Result<String, EngineError> {
+    let mut output = String::new();
+    if let Some(name) = &constraint.name {
+        output.push_str("CONSTRAINT ");
+        output.push_str(&name.text);
+        output.push(' ');
+    }
+    match &constraint.kind {
+        TableConstraintKind::PrimaryKey {
+            clustered,
+            columns,
+            options,
+        }
+        | TableConstraintKind::Unique {
+            clustered,
+            columns,
+            options,
+        } => {
+            output.push_str(
+                if matches!(constraint.kind, TableConstraintKind::PrimaryKey { .. }) {
+                    "PRIMARY KEY"
+                } else {
+                    "UNIQUE"
+                },
+            );
+            if let Some(clustered) = clustered {
+                output.push(' ');
+                output.push_str(if *clustered {
+                    "CLUSTERED"
+                } else {
+                    "NONCLUSTERED"
+                });
+            }
+            if !columns.is_empty() {
+                output.push_str(" (");
+                output.push_str(
+                    &columns
+                        .iter()
+                        .map(render_index_column)
+                        .collect::<Result<Vec<_>, _>>()?
+                        .join(", "),
+                );
+                output.push(')');
+            }
+            render_with_options(&mut output, options)?;
+        }
+        TableConstraintKind::ForeignKey {
+            columns,
+            referenced_table,
+            referenced_columns,
+            options,
+        } => {
+            output.push_str("FOREIGN KEY");
+            if !columns.is_empty() {
+                output.push_str(" (");
+                output.push_str(
+                    &columns
+                        .iter()
+                        .map(|column| column.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                );
+                output.push(')');
+            }
+            output.push_str(" REFERENCES ");
+            output.push_str(&render_name(referenced_table)?);
+            if !referenced_columns.is_empty() {
+                output.push_str(" (");
+                output.push_str(
+                    &referenced_columns
+                        .iter()
+                        .map(|column| column.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                );
+                output.push(')');
+            }
+            render_space_options(&mut output, options)?;
+        }
+        TableConstraintKind::Check {
+            expression,
+            not_for_replication,
+        } => {
+            output.push_str("CHECK");
+            if *not_for_replication {
+                output.push_str(" NOT FOR REPLICATION");
+            }
+            output.push_str(" (");
+            output.push_str(&render_expression(expression, 0)?);
+            output.push(')');
+        }
+        TableConstraintKind::Default { expression, column } => {
+            output.push_str("DEFAULT (");
+            output.push_str(&render_expression(expression, 0)?);
+            output.push(')');
+            if let Some(column) = column {
+                output.push_str(" FOR ");
+                output.push_str(&column.text);
+            }
+        }
+    }
+    Ok(output)
+}
+
+fn render_index(action: &str, index: &IndexDefinition) -> Result<String, EngineError> {
+    let mut output = action.to_owned();
+    if index.unique && action == "CREATE" {
+        output.push_str(" UNIQUE");
+    }
+    if let Some(clustered) = index.clustered {
+        output.push(' ');
+        output.push_str(if clustered {
+            "CLUSTERED"
+        } else {
+            "NONCLUSTERED"
+        });
+    }
+    output.push_str(" INDEX ");
+    output.push_str(&index.name.text);
+    if let Some(table) = &index.table {
+        output.push_str(" ON ");
+        output.push_str(&render_name(table)?);
+        if !index.columns.is_empty() {
+            output.push_str(" (");
+            output.push_str(
+                &index
+                    .columns
+                    .iter()
+                    .map(render_index_column)
+                    .collect::<Result<Vec<_>, _>>()?
+                    .join(", "),
+            );
+            output.push(')');
+        }
+    }
+    if !index.include.is_empty() {
+        output.push_str(" INCLUDE (");
+        output.push_str(
+            &index
+                .include
+                .iter()
+                .map(|column| column.text.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+        );
+        output.push(')');
+    }
+    if let Some(predicate) = &index.predicate {
+        output.push_str(" WHERE ");
+        output.push_str(&render_expression(predicate, 0)?);
+    }
+    if let Some(operation) = index.operation {
+        output.push(' ');
+        output.push_str(match operation {
+            tsql_model::IndexOperation::Rebuild => "REBUILD",
+            tsql_model::IndexOperation::Reorganize => "REORGANIZE",
+            tsql_model::IndexOperation::Disable => "DISABLE",
+            tsql_model::IndexOperation::Resume => "RESUME",
+            tsql_model::IndexOperation::Pause => "PAUSE",
+            tsql_model::IndexOperation::Abort => "ABORT",
+        });
+    }
+    render_with_options(&mut output, &index.options)?;
+    Ok(output)
+}
+
+fn render_index_column(column: &IndexColumn) -> Result<String, EngineError> {
+    let mut output = render_expression(&column.expression, 0)?;
+    if let Some(direction) = column.direction {
+        output.push(' ');
+        output.push_str(match direction {
+            tsql_model::SortDirection::Ascending => "ASC",
+            tsql_model::SortDirection::Descending => "DESC",
+        });
+    }
+    Ok(output)
+}
+
+fn render_view(action: &str, view: &ViewDefinition) -> Result<String, EngineError> {
+    let mut output = format!("{action} VIEW {}", render_name(&view.name)?);
+    if !view.columns.is_empty() {
+        output.push_str(" (");
+        output.push_str(
+            &view
+                .columns
+                .iter()
+                .map(|column| column.text.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+        );
+        output.push(')');
+    }
+    if !view.options.is_empty() {
+        output.push_str(" WITH ");
+        output.push_str(&render_ddl_options(&view.options, " ")?);
+    }
+    if let Some(query) = &view.query {
+        output.push_str(" AS ");
+        output.push_str(&render_select(query)?);
+    }
+    Ok(output)
+}
+
+fn render_sequence(action: &str, sequence: &SequenceDefinition) -> Result<String, EngineError> {
+    let mut output = format!("{action} SEQUENCE {}", render_name(&sequence.name)?);
+    if let Some(data_type) = &sequence.data_type {
+        output.push_str(" AS ");
+        output.push_str(&render_data_type(data_type)?);
+    }
+    render_space_options(&mut output, &sequence.options)?;
+    Ok(output)
+}
+
+fn render_program(action: &str, program: &ProgramDefinition) -> Result<String, EngineError> {
+    let kind = match program.kind {
+        ProgramKind::Procedure => "PROCEDURE",
+        ProgramKind::Function => "FUNCTION",
+    };
+    let mut output = format!("{action} {kind} {}", render_name(&program.name)?);
+    if !program.parameters.is_empty() || program.kind == ProgramKind::Function {
+        output.push_str(" (");
+        output.push_str(
+            &program
+                .parameters
+                .iter()
+                .map(render_parameter)
+                .collect::<Result<Vec<_>, _>>()?
+                .join(", "),
+        );
+        output.push(')');
+    }
+    if let Some(returns) = &program.returns {
+        output.push_str(" RETURNS ");
+        match returns {
+            ProgramReturn::Scalar(data_type) => output.push_str(&render_data_type(data_type)?),
+            ProgramReturn::Table(elements) => {
+                output.push_str("TABLE");
+                if !elements.is_empty() {
+                    output.push_str(" (");
+                    output.push_str(
+                        &elements
+                            .iter()
+                            .map(render_table_element)
+                            .collect::<Result<Vec<_>, _>>()?
+                            .join(", "),
+                    );
+                    output.push(')');
+                }
+            }
+        }
+    }
+    if !program.options.is_empty() {
+        output.push_str(" WITH ");
+        output.push_str(&render_ddl_options(&program.options, " ")?);
+    }
+    output.push_str(" AS\n");
+    if program.kind == ProgramKind::Function
+        && matches!(&program.returns, Some(ProgramReturn::Table(elements)) if elements.is_empty())
+    {
+        output.push_str("RETURN ");
+    }
+    render_program_body(&mut output, &program.body)?;
+    Ok(output)
+}
+
+fn render_parameter(parameter: &ProcedureParameter) -> Result<String, EngineError> {
+    let mut output = parameter.name.text.clone();
+    output.push(' ');
+    output.push_str(&render_data_type(&parameter.data_type)?);
+    if let Some(default) = &parameter.default {
+        output.push_str(" = ");
+        output.push_str(&render_expression(default, 0)?);
+    }
+    if parameter.output {
+        output.push_str(" OUTPUT");
+    }
+    if parameter.readonly {
+        output.push_str(" READONLY");
+    }
+    Ok(output)
+}
+
+fn render_trigger(action: &str, trigger: &TriggerDefinition) -> Result<String, EngineError> {
+    let mut output = format!("{action} TRIGGER {}", render_name(&trigger.name)?);
+    output.push_str(" ON ");
+    if trigger.server_scope {
+        output.push_str("ALL SERVER");
+    } else if trigger.database_scope {
+        output.push_str("DATABASE");
+    } else if let Some(target) = &trigger.target {
+        output.push_str(&render_name(target)?);
+    } else {
+        return Err(EngineError::InvalidInput(
+            "CREATE/ALTER TRIGGER requires a target".to_owned(),
+        ));
+    }
+    output.push_str(" FOR ");
+    output.push_str(
+        &trigger
+            .events
+            .iter()
+            .map(|event| event.text.as_str())
+            .collect::<Vec<_>>()
+            .join(", "),
+    );
+    output.push_str(" AS\n");
+    render_program_body(&mut output, &trigger.body)?;
+    Ok(output)
+}
+
+fn render_type(action: &str, definition: &TypeDefinition) -> Result<String, EngineError> {
+    let mut output = format!("{action} TYPE {}", render_name(&definition.name)?);
+    output.push_str(if definition.from_alias {
+        " FROM "
+    } else {
+        " AS "
+    });
+    if let Some(data_type) = &definition.data_type {
+        output.push_str(&render_data_type(data_type)?);
+    } else {
+        output.push_str("TABLE (");
+        output.push_str(
+            &definition
+                .table
+                .iter()
+                .map(render_table_element)
+                .collect::<Result<Vec<_>, _>>()?
+                .join(", "),
+        );
+        output.push(')');
+    }
+    render_space_options(&mut output, &definition.options)?;
+    Ok(output)
+}
+
+fn render_program_body(output: &mut String, body: &[Statement]) -> Result<(), EngineError> {
+    for (index, statement) in body.iter().enumerate() {
+        if index != 0 && !output.ends_with('\n') {
+            output.push('\n');
+        }
+        output.push_str(&render_statement(statement)?);
+    }
+    Ok(())
+}
+
+fn render_permission(statement: &PermissionStatement) -> Result<String, EngineError> {
+    let action = match statement.action {
+        tsql_model::PermissionAction::Grant => "GRANT",
+        tsql_model::PermissionAction::Deny => "DENY",
+        tsql_model::PermissionAction::Revoke => "REVOKE",
+    };
+    let mut output = format!("{action} ");
+    if statement.grant_option && action == "REVOKE" {
+        output.push_str("GRANT OPTION FOR ");
+    }
+    for (index, permission) in statement.permissions.iter().enumerate() {
+        if index != 0 {
+            output.push_str(", ");
+        }
+        output.push_str(&permission.name.text);
+        if !permission.columns.is_empty() {
+            output.push_str(" (");
+            output.push_str(
+                &permission
+                    .columns
+                    .iter()
+                    .map(|column| column.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            );
+            output.push(')');
+        }
+    }
+    if let Some(target) = &statement.target {
+        output.push_str(" ON ");
+        if let Some(class) = &target.class {
+            output.push_str(&class.text);
+            output.push_str("::");
+        }
+        output.push_str(&render_name(&target.name)?);
+    }
+    output.push_str(if action == "REVOKE" { " FROM " } else { " TO " });
+    output.push_str(
+        &statement
+            .principals
+            .iter()
+            .map(render_name)
+            .collect::<Result<Vec<_>, _>>()?
+            .join(", "),
+    );
+    if statement.grant_option && action != "REVOKE" {
+        output.push_str(" WITH GRANT OPTION");
+    }
+    if statement.cascade {
+        output.push_str(" CASCADE");
+    }
+    if let Some(principal) = &statement.as_principal {
+        output.push_str(" AS ");
+        output.push_str(&render_name(principal)?);
+    }
+    Ok(output)
+}
+
+fn render_ddl_options(options: &[DdlOption], separator: &str) -> Result<String, EngineError> {
+    let mut output = String::new();
+    for (index, option) in options.iter().enumerate() {
+        if index != 0 {
+            output.push_str(if option.preceded_by_comma {
+                ", "
+            } else {
+                separator
+            });
+        }
+        output.push_str(&render_ddl_option(option)?);
+    }
+    Ok(output)
+}
+
+fn render_ddl_option(option: &DdlOption) -> Result<String, EngineError> {
+    let mut output = option
+        .words
+        .iter()
+        .map(|word| word.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let option_name = option.words.last().map_or("", |word| word.text.as_str());
+    let rendered_value = option
+        .value
+        .as_ref()
+        .map(|value| render_expression(value, 0))
+        .transpose()?;
+    if let Some(value) = &option.value {
+        let rendered = rendered_value
+            .as_deref()
+            .expect("DDL option value was rendered");
+        match option_name {
+            "START" | "RESTART" => {
+                output.push_str(" WITH ");
+                output.push_str(rendered);
+            }
+            "INCREMENT" => {
+                output.push_str(" BY ");
+                output.push_str(rendered);
+            }
+            "CACHE" | "MINVALUE" | "MAXVALUE" => {
+                output.push(' ');
+                output.push_str(rendered);
+            }
+            _ => {
+                output.push_str(" = ");
+                output.push_str(rendered);
+            }
+        }
+        let _ = value;
+    } else if let Some(enabled) = option.enabled {
+        if enabled && !output.eq_ignore_ascii_case("CYCLE") {
+            output.insert_str(0, "WITH ");
+        } else if !enabled && !output.starts_with("NO ") {
+            output.insert_str(0, "NO ");
+        }
+    }
+    if !option.nested.is_empty() {
+        output.push_str(" (");
+        output.push_str(&render_ddl_options(&option.nested, ", ")?);
+        output.push(')');
+    }
+    Ok(output)
+}
+
+fn render_with_options(output: &mut String, options: &[DdlOption]) -> Result<(), EngineError> {
+    if !options.is_empty() {
+        output.push_str(" WITH (");
+        output.push_str(&render_ddl_options(options, ", ")?);
+        output.push(')');
+    }
+    Ok(())
+}
+
+fn render_space_options(output: &mut String, options: &[DdlOption]) -> Result<(), EngineError> {
+    for option in options {
+        output.push_str(if option.preceded_by_comma { ", " } else { " " });
+        output.push_str(&render_ddl_option(option)?);
+    }
+    Ok(())
 }
 
 fn render_declare(statement: &tsql_model::DeclareStatement) -> Result<String, EngineError> {

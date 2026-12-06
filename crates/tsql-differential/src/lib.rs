@@ -995,6 +995,40 @@ pub enum StatementFingerprint {
         cursor: CursorFingerprint,
         span: SpanFingerprint,
     },
+    Ddl {
+        action: String,
+        object: String,
+        object_span: SpanFingerprint,
+        additional_names: Vec<NameFingerprint>,
+        if_exists: bool,
+        span: SpanFingerprint,
+    },
+    Permission {
+        action: String,
+        permissions: Vec<PermissionFingerprint>,
+        target: Option<PermissionTargetFingerprint>,
+        principals: Vec<NameFingerprint>,
+        grant_option: bool,
+        cascade: bool,
+        as_principal: Option<NameFingerprint>,
+        span: SpanFingerprint,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PermissionFingerprint {
+    pub name: IdentifierFingerprint,
+    pub columns: Vec<IdentifierFingerprint>,
+    pub span: SpanFingerprint,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PermissionTargetFingerprint {
+    pub class: Option<IdentifierFingerprint>,
+    pub name: NameFingerprint,
+    pub span: SpanFingerprint,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -1185,8 +1219,64 @@ impl From<&Statement> for StatementFingerprint {
                 cursor: statement.into(),
                 span: statement.span().into(),
             },
+            Statement::Ddl(statement) => Self::Ddl {
+                action: format!("{:?}", statement.action),
+                object: debug_without_spans(&statement.object),
+                object_span: statement.object.span().into(),
+                additional_names: statement
+                    .additional_names
+                    .iter()
+                    .map(NameFingerprint::from)
+                    .collect(),
+                if_exists: statement.if_exists,
+                span: statement.span.into(),
+            },
+            Statement::Permission(statement) => Self::Permission {
+                action: format!("{:?}", statement.action),
+                permissions: statement
+                    .permissions
+                    .iter()
+                    .map(|permission| PermissionFingerprint {
+                        name: (&permission.name).into(),
+                        columns: permission
+                            .columns
+                            .iter()
+                            .map(IdentifierFingerprint::from)
+                            .collect(),
+                        span: permission.span.into(),
+                    })
+                    .collect(),
+                target: statement
+                    .target
+                    .as_ref()
+                    .map(|target| PermissionTargetFingerprint {
+                        class: target.class.as_ref().map(IdentifierFingerprint::from),
+                        name: (&target.name).into(),
+                        span: target.span.into(),
+                    }),
+                principals: statement
+                    .principals
+                    .iter()
+                    .map(NameFingerprint::from)
+                    .collect(),
+                grant_option: statement.grant_option,
+                cascade: statement.cascade,
+                as_principal: statement.as_principal.as_ref().map(NameFingerprint::from),
+                span: statement.span.into(),
+            },
         }
     }
+}
+
+fn debug_without_spans(value: &impl std::fmt::Debug) -> String {
+    let mut output = format!("{value:?}");
+    while let Some(start) = output.find("span: Span {") {
+        let Some(close) = output[start..].find('}') else {
+            break;
+        };
+        output.replace_range(start..=start + close, "");
+    }
+    output
 }
 
 impl From<&tsql_model::Declaration> for DeclarationFingerprint {

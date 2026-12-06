@@ -398,7 +398,7 @@ fn unsupported_statement_returns_an_explicit_error() {
     )
     .expect_err("statement outside the milestone must not become an AST node");
 
-    assert_eq!(error, EngineError::Unsupported("statement syntax"));
+    assert_eq!(error, EngineError::Unsupported("DDL object syntax"));
 }
 
 #[test]
@@ -864,7 +864,12 @@ fn validates_token_kinds_even_when_source_slices_are_exact() {
 #[test]
 fn parser_state_fallbacks_are_progress_safe() {
     let source = Source::new("state", "query.sql", "");
-    let mut state = ParserState::new(&source, Vec::new(), Vec::new());
+    let mut state = ParserState::new(
+        &source,
+        SqlServerVersion::SqlServer2025,
+        Vec::new(),
+        Vec::new(),
+    );
     assert_eq!(state.current().kind, TokenKind::Eof);
     assert_eq!(state.previous_span(), Span::empty(0));
     assert_eq!(state.advance().kind, TokenKind::Eof);
@@ -878,7 +883,12 @@ fn recovery_synchronization_guarantees_progress_at_a_boundary() {
     let lexed = tsql_lexer::TsqlLexer
         .lex(&source, &dialect)
         .expect("semicolon should lex");
-    let mut state = ParserState::new(&source, lexed.tokens, Vec::new());
+    let mut state = ParserState::new(
+        &source,
+        SqlServerVersion::SqlServer2025,
+        lexed.tokens,
+        Vec::new(),
+    );
 
     state.synchronize_statement();
 
@@ -886,7 +896,12 @@ fn recovery_synchronization_guarantees_progress_at_a_boundary() {
     assert_eq!(state.diagnostics[0].code, "PARSER_UNCONSUMED_INPUT");
 
     let empty = Source::new("state", "query.sql", "");
-    let mut empty_state = ParserState::new(&empty, Vec::new(), Vec::new());
+    let mut empty_state = ParserState::new(
+        &empty,
+        SqlServerVersion::SqlServer2025,
+        Vec::new(),
+        Vec::new(),
+    );
     let recovered = empty_state
         .parse_statement()
         .expect("EOF statement recovery remains explicit");

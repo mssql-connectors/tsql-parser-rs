@@ -156,11 +156,17 @@ impl ParserState<'_> {
             );
             return Ok(self.recover_statement(self.current().span.start));
         }
-        if ["CREATE", "ALTER", "DROP", "GRANT", "DENY", "REVOKE"]
+        if ["CREATE", "ALTER", "DROP"]
             .iter()
             .any(|keyword| self.at_keyword(keyword))
         {
-            return Err(EngineError::Unsupported("statement syntax"));
+            return self.parse_ddl_statement();
+        }
+        if ["GRANT", "DENY", "REVOKE"]
+            .iter()
+            .any(|keyword| self.at_keyword(keyword))
+        {
+            return self.parse_permission_statement();
         }
 
         Ok(self.recover_statement(self.current().span.start))
@@ -215,6 +221,12 @@ impl ParserState<'_> {
             && !self.at_keyword("CLOSE")
             && !self.at_keyword("DEALLOCATE")
             && !self.at_keyword("FETCH")
+            && !self.at_keyword("CREATE")
+            && !self.at_keyword("ALTER")
+            && !self.at_keyword("DROP")
+            && !self.at_keyword("GRANT")
+            && !self.at_keyword("DENY")
+            && !self.at_keyword("REVOKE")
         {
             self.advance();
         }

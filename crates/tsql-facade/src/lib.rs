@@ -7,10 +7,14 @@ pub use tsql_engine::{
 };
 pub use tsql_lexer::TsqlLexer;
 pub use tsql_model::{
-    Batch, BinaryOperator, Diagnostic, DiagnosticSeverity, Dialect, Expression, GoSeparator,
-    Identifier, Literal, LiteralKind, Name, OrderByItem, Script, SelectItem, SelectStatement,
-    Source, SourceId, Span, SqlServerVersion, Statement, Token, TokenKind, Trivia, TriviaKind,
-    UnaryOperator,
+    Batch, BinaryOperator, ColumnDefinition, DdlAction, DdlObject, DdlOption, DdlStatement,
+    Diagnostic, DiagnosticSeverity, Dialect, Expression, GoSeparator, Identifier, IndexDefinition,
+    Literal, LiteralKind, Name, Nullability, OrderByItem, PermissionAction, PermissionStatement,
+    PrincipalDefinition, PrincipalKind, ProgramDefinition, ProgramKind, SchemaDefinition, Script,
+    SelectItem, SelectStatement, SequenceDefinition, Source, SourceId, Span, SqlServerVersion,
+    Statement, TableConstraint, TableConstraintKind, TableDefinition, TableElement, TableOperation,
+    Token, TokenKind, TriggerDefinition, Trivia, TriviaKind, TypeDefinition, UnaryOperator,
+    ViewDefinition,
 };
 
 pub struct TsqlParser {

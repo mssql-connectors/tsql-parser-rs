@@ -1,0 +1,1115 @@
+{
+  "manifest": {
+    "schema_version": 5,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 6,
+    "case_id": "ddl-view-synonym-type",
+    "dialect": "sqlserver-2022",
+    "expected_acceptance": "accepted",
+    "source_sha256": "ea8599a3aaf233a180ed35f9297639e8ba358a4d9ab67390e10c4a35720c1b8c",
+    "observation_sha256": "fc69d0b8aae0e53c918b5fe7e8c77c81a7cf8716a974e369740f7d13a10ab9dd",
+    "corpus_revision": "2026.12.6",
+    "normalizer_revision": "public-neutral-normalizer-v6",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "ddl",
+              "action": "Alter",
+              "object": "View(ViewDefinition { name: Name { parts: [Identifier { text: \"sales\",  }, Identifier { text: \"active_orders\",  }],  }, columns: [Identifier { text: \"id\",  }, Identifier { text: \"amount\",  }], options: [DdlOption { words: [Identifier { text: \"SCHEMABINDING\",  }], value: None, enabled: None, preceded_by_comma: false, parenthesized: false, nested: [],  }], query: Some(SelectStatement { with_clause: None, modifier: None, top: None, items: [SelectItem { assignment: None, expression: Name(Name { parts: [Identifier { text: \"id\",  }],  }), alias: None,  }, SelectItem { assignment: None, expression: Name(Name { parts: [Identifier { text: \"amount\",  }],  }), alias: None,  }], into: None, from: [Named { name: Name { parts: [Identifier { text: \"sales\",  }, Identifier { text: \"[Order]\",  }],  }, alias: None, hints: [],  }], where_clause: Some(Binary { left: Name(Name { parts: [Identifier { text: \"amount\",  }],  }), operator: Greater, right: Literal(Literal { kind: Number, text: \"0\",  }),  }), group_by: [], having: None, order_by: [], offset_fetch: None, for_clause: None, option: [], set_operands: [],  }),  })",
+              "object_span": {
+                "start": 21,
+                "end": 129
+              },
+              "additional_names": [],
+              "if_exists": false,
+              "span": {
+                "start": 0,
+                "end": 130
+              }
+            }
+          ],
+          "separator": {
+            "repeat_count": null,
+            "span": {
+              "start": 131,
+              "end": 133
+            }
+          },
+          "span": {
+            "start": 0,
+            "end": 133
+          }
+        },
+        {
+          "statements": [
+            {
+              "kind": "ddl",
+              "action": "Create",
+              "object": "Synonym(SynonymDefinition { name: Name { parts: [Identifier { text: \"sales\",  }, Identifier { text: \"remote_order\",  }],  }, target: Some(Name { parts: [Identifier { text: \"[server]\",  }, Identifier { text: \"[db]\",  }, Identifier { text: \"[sales]\",  }, Identifier { text: \"[Order]\",  }],  }),  })",
+              "object_span": {
+                "start": 149,
+                "end": 201
+              },
+              "additional_names": [],
+              "if_exists": false,
+              "span": {
+                "start": 134,
+                "end": 202
+              }
+            }
+          ],
+          "separator": {
+            "repeat_count": null,
+            "span": {
+              "start": 203,
+              "end": 205
+            }
+          },
+          "span": {
+            "start": 133,
+            "end": 205
+          }
+        },
+        {
+          "statements": [
+            {
+              "kind": "ddl",
+              "action": "Create",
+              "object": "Type(TypeDefinition { name: Name { parts: [Identifier { text: \"sales\",  }, Identifier { text: \"money_type\",  }],  }, data_type: Some(DataType { name: Name { parts: [Identifier { text: \"decimal\",  }],  }, arguments: [Literal(Literal { kind: Number, text: \"19\",  }), Literal(Literal { kind: Number, text: \"4\",  })],  }), from_alias: true, table: [], options: [],  })",
+              "object_span": {
+                "start": 218,
+                "end": 253
+              },
+              "additional_names": [],
+              "if_exists": false,
+              "span": {
+                "start": 206,
+                "end": 254
+              }
+            }
+          ],
+          "separator": {
+            "repeat_count": null,
+            "span": {
+              "start": 255,
+              "end": 257
+            }
+          },
+          "span": {
+            "start": 205,
+            "end": 257
+          }
+        },
+        {
+          "statements": [
+            {
+              "kind": "ddl",
+              "action": "Create",
+              "object": "Type(TypeDefinition { name: Name { parts: [Identifier { text: \"sales\",  }, Identifier { text: \"order_items\",  }],  }, data_type: None, from_alias: false, table: [Column(ColumnDefinition { name: Identifier { text: \"id\",  }, data_type: Some(DataType { name: Name { parts: [Identifier { text: \"int\",  }],  }, arguments: [],  }), computed: None, nullability: Some(NotNull), identity: None, collation: None, constraints: [TableConstraint { name: None, kind: PrimaryKey { clustered: None, columns: [], options: [] },  }], options: [],  }), Column(ColumnDefinition { name: Identifier { text: \"amount\",  }, data_type: Some(DataType { name: Name { parts: [Identifier { text: \"decimal\",  }],  }, arguments: [Literal(Literal { kind: Number, text: \"10\",  }), Literal(Literal { kind: Number, text: \"2\",  })],  }), computed: None, nullability: None, identity: None, collation: None, constraints: [TableConstraint { name: None, kind: Default { expression: Literal(Literal { kind: Number, text: \"0\",  }), column: None },  }], options: [],  })], options: [],  })",
+              "object_span": {
+                "start": 270,
+                "end": 370
+              },
+              "additional_names": [],
+              "if_exists": false,
+              "span": {
+                "start": 258,
+                "end": 371
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 257,
+            "end": 372
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 372
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "CREATE",
+        "start": 0,
+        "end": 6,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "OR",
+        "start": 7,
+        "end": 9,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 6,
+            "end": 7
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "ALTER",
+        "start": 10,
+        "end": 15,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 9,
+            "end": 10
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "VIEW",
+        "start": 16,
+        "end": 20,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 15,
+            "end": 16
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "sales",
+        "start": 21,
+        "end": 26,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 20,
+            "end": 21
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 26,
+        "end": 27,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "active_orders",
+        "start": 27,
+        "end": 40,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 41,
+        "end": 42,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 40,
+            "end": 41
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "id",
+        "start": 42,
+        "end": 44,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 44,
+        "end": 45,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "amount",
+        "start": 46,
+        "end": 52,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 45,
+            "end": 46
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 52,
+        "end": 53,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 54,
+        "end": 58,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 53,
+            "end": 54
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "SCHEMABINDING",
+        "start": 59,
+        "end": 72,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 58,
+            "end": 59
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "AS",
+        "start": 73,
+        "end": 75,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 72,
+            "end": 73
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "SELECT",
+        "start": 76,
+        "end": 82,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 75,
+            "end": 76
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "id",
+        "start": 83,
+        "end": 85,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 82,
+            "end": 83
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 85,
+        "end": 86,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "amount",
+        "start": 87,
+        "end": 93,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 86,
+            "end": 87
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "FROM",
+        "start": 94,
+        "end": 98,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 93,
+            "end": 94
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "sales",
+        "start": 99,
+        "end": 104,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 98,
+            "end": 99
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 104,
+        "end": 105,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "[Order]",
+        "start": 105,
+        "end": 112,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "WHERE",
+        "start": 113,
+        "end": 118,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 112,
+            "end": 113
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "amount",
+        "start": 119,
+        "end": 125,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 118,
+            "end": 119
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": ">",
+        "start": 126,
+        "end": 127,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 125,
+            "end": 126
+          }
+        ]
+      },
+      {
+        "kind": "Number",
+        "text": "0",
+        "start": 128,
+        "end": 129,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 127,
+            "end": 128
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 129,
+        "end": 130,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "GO",
+        "start": 131,
+        "end": 133,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 130,
+            "end": 131
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "CREATE",
+        "start": 134,
+        "end": 140,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 133,
+            "end": 134
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "SYNONYM",
+        "start": 141,
+        "end": 148,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 140,
+            "end": 141
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "sales",
+        "start": 149,
+        "end": 154,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 148,
+            "end": 149
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 154,
+        "end": 155,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "remote_order",
+        "start": 155,
+        "end": 167,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "FOR",
+        "start": 168,
+        "end": 171,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 167,
+            "end": 168
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "[server]",
+        "start": 172,
+        "end": 180,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 171,
+            "end": 172
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 180,
+        "end": 181,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "[db]",
+        "start": 181,
+        "end": 185,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 185,
+        "end": 186,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "[sales]",
+        "start": 186,
+        "end": 193,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 193,
+        "end": 194,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "[Order]",
+        "start": 194,
+        "end": 201,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 201,
+        "end": 202,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "GO",
+        "start": 203,
+        "end": 205,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 202,
+            "end": 203
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "CREATE",
+        "start": 206,
+        "end": 212,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 205,
+            "end": 206
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TYPE",
+        "start": 213,
+        "end": 217,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 212,
+            "end": 213
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "sales",
+        "start": 218,
+        "end": 223,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 217,
+            "end": 218
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 223,
+        "end": 224,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "money_type",
+        "start": 224,
+        "end": 234,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "FROM",
+        "start": 235,
+        "end": 239,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 234,
+            "end": 235
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "decimal",
+        "start": 240,
+        "end": 247,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 239,
+            "end": 240
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 247,
+        "end": 248,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Number",
+        "text": "19",
+        "start": 248,
+        "end": 250,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 250,
+        "end": 251,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Number",
+        "text": "4",
+        "start": 251,
+        "end": 252,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 252,
+        "end": 253,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 253,
+        "end": 254,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "GO",
+        "start": 255,
+        "end": 257,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 254,
+            "end": 255
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "CREATE",
+        "start": 258,
+        "end": 264,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 257,
+            "end": 258
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TYPE",
+        "start": 265,
+        "end": 269,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 264,
+            "end": 265
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "sales",
+        "start": 270,
+        "end": 275,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 269,
+            "end": 270
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 275,
+        "end": 276,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "order_items",
+        "start": 276,
+        "end": 287,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "AS",
+        "start": 288,
+        "end": 290,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 287,
+            "end": 288
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TABLE",
+        "start": 291,
+        "end": 296,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 290,
+            "end": 291
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 297,
+        "end": 298,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 296,
+            "end": 297
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "id",
+        "start": 303,
+        "end": 305,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 298,
+            "end": 299
+          },
+          {
+            "kind": "Whitespace",
+            "text": "    ",
+            "start": 299,
+            "end": 303
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "int",
+        "start": 306,
+        "end": 309,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 305,
+            "end": 306
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "NOT",
+        "start": 310,
+        "end": 313,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 309,
+            "end": 310
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "NULL",
+        "start": 314,
+        "end": 318,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 313,
+            "end": 314
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "PRIMARY",
+        "start": 319,
+        "end": 326,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 318,
+            "end": 319
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "KEY",
+        "start": 327,
+        "end": 330,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 326,
+            "end": 327
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 330,
+        "end": 331,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "amount",
+        "start": 336,
+        "end": 342,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 331,
+            "end": 332
+          },
+          {
+            "kind": "Whitespace",
+            "text": "    ",
+            "start": 332,
+            "end": 336
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "decimal",
+        "start": 343,
+        "end": 350,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 342,
+            "end": 343
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 350,
+        "end": 351,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Number",
+        "text": "10",
+        "start": 351,
+        "end": 353,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 353,
+        "end": 354,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Number",
+        "text": "2",
+        "start": 354,
+        "end": 355,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 355,
+        "end": 356,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "DEFAULT",
+        "start": 357,
+        "end": 364,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 356,
+            "end": 357
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 365,
+        "end": 366,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 364,
+            "end": 365
+          }
+        ]
+      },
+      {
+        "kind": "Number",
+        "text": "0",
+        "start": 366,
+        "end": 367,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 367,
+        "end": 368,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 369,
+        "end": 370,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 368,
+            "end": 369
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 370,
+        "end": 371,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 372,
+        "end": 372,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 371,
+            "end": 372
+          }
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

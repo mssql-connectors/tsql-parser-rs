@@ -1,0 +1,18 @@
+CREATE ROLE sales_auditor AUTHORIZATION dbo;
+ALTER ROLE sales_auditor ADD MEMBER report_user;
+ALTER ROLE sales_auditor DROP MEMBER report_user;
+GO
+CREATE APPLICATION ROLE sales_app
+WITH PASSWORD = 'secret', DEFAULT_SCHEMA = sales;
+GO
+CREATE USER report_user FROM LOGIN report_login WITH DEFAULT_SCHEMA = dbo;
+CREATE USER orphan_user WITHOUT LOGIN;
+GO
+CREATE LOGIN report_login
+WITH PASSWORD = 'secret', DEFAULT_DATABASE = master, CHECK_POLICY = OFF;
+ALTER LOGIN report_login WITH PASSWORD = 'new-secret';
+GO
+CREATE CERTIFICATE sales_certificate WITH SUBJECT = 'sales';
+CREATE SYMMETRIC KEY sales_key
+WITH ALGORITHM = AES_256 ENCRYPTION BY PASSWORD = 'secret';
+CREATE ASYMMETRIC KEY sales_asymmetric_key WITH ALGORITHM = RSA_2048;

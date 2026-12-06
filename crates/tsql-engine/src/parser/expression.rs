@@ -261,7 +261,7 @@ impl ParserState<'_> {
     }
 
     pub(super) fn parse_data_type(&mut self) -> Result<DataType, EngineError> {
-        let Some(name) = self.parse_name("data type") else {
+        let Some(name) = self.parse_type_name() else {
             return Ok(DataType {
                 name: Name {
                     parts: Vec::new(),
@@ -271,6 +271,26 @@ impl ParserState<'_> {
                 span: self.current().span,
             });
         };
+        if self.sql_server_version == tsql_model::SqlServerVersion::SqlServer2022 {
+            if name
+                .parts
+                .last()
+                .is_some_and(|part| part.text.eq_ignore_ascii_case("JSON"))
+            {
+                return Err(EngineError::Unsupported(
+                    "native JSON data type in SQL Server 2022",
+                ));
+            }
+            if name
+                .parts
+                .last()
+                .is_some_and(|part| part.text.eq_ignore_ascii_case("VECTOR"))
+            {
+                return Err(EngineError::Unsupported(
+                    "VECTOR data type in SQL Server 2022",
+                ));
+            }
+        }
         let start = name.span.start;
         let mut arguments = Vec::new();
         let mut end = name.span.end;
@@ -291,6 +311,40 @@ impl ParserState<'_> {
             name,
             arguments,
             span: Span::new(start, end).expect("data type tokens preserve order"),
+        })
+    }
+
+    fn parse_type_name(&mut self) -> Option<Name> {
+        let first = self.current();
+        if !matches!(first.kind, TokenKind::Identifier | TokenKind::Keyword) {
+            self.expected_token("data type", first.span);
+            return None;
+        }
+        let mut parts = Vec::new();
+        loop {
+            let token = self.advance();
+            parts.push(tsql_model::Identifier {
+                text: token.text,
+                span: token.span,
+            });
+            if self.take_punctuation(".").is_none() {
+                break;
+            }
+            if !matches!(
+                self.current().kind,
+                TokenKind::Identifier | TokenKind::Keyword
+            ) {
+                self.expected_token("data type identifier after `.`", self.current().span);
+                break;
+            }
+        }
+        Some(Name {
+            span: Span::new(
+                parts[0].span.start,
+                parts.last().expect("type name has a first part").span.end,
+            )
+            .expect("type name tokens preserve order"),
+            parts,
         })
     }
 

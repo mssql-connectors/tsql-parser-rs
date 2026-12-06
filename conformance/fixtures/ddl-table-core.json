@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "case_id": "ddl-table-core",
+  "sql_file": "sql/ddl-table-core.sql",
+  "snapshot_file": "snapshots/ddl-table-core.json",
+  "provenance_classification": "hand_authored",
+  "dialect": "sqlserver-2022",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 6,
+  "corpus_revision": "2026.12.6",
+  "source_sha256": "fa773835a2d929ff3d886fbfabc2b3871afdaf1d6cf25ce06bae47a9699eeb7d",
+  "expected_acceptance": "accepted",
+  "review": {
+    "status": "approved",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "ip_review_id": "public-ip-review-v1",
+    "reviewers": [
+      "repository-review"
+    ]
+  }
+}
