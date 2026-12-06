@@ -2,9 +2,10 @@ use std::path::Path;
 
 use tsql_differential::Corpus;
 use tsql_model::{
-    CursorStatement, Declaration, Expression, FromSource, InValues, InsertSource, JoinCondition,
-    Literal, LiteralKind, MergeAction, MergeMatchType, Name, SortDirection, TableConstraintKind,
-    WindowFrameBound, WindowFrameDirection,
+    AssignmentOperator, Batch, CursorOption, CursorStatement, CursorType, DdlOption, Declaration,
+    Expression, FromSource, GoSeparator, Identifier, InValues, InsertSource, JoinCondition,
+    Literal, LiteralKind, MergeAction, MergeMatchType, Name, SortDirection, Span,
+    TableConstraintKind, TransactionAction, WaitForKind, WindowFrameBound, WindowFrameDirection,
 };
 use tsql_parser::{DdlObject, Script, Statement, TableElement, TsqlParser};
 
@@ -376,6 +377,19 @@ fn query_source_and_expression_mutations_fail_closed() {
     };
     statement.when_clauses[0].match_type = MergeMatchType::Matched;
     assert_rejected(&merge_match, "MERGE INSERT with wrong match type");
+
+    let mut cursor_declaration = parse("DECLARE c CURSOR FOR SELECT 1");
+    let Statement::Declare(declare) = &mut cursor_declaration.batches[0].statements[0] else {
+        panic!("expected DECLARE");
+    };
+    let Declaration::Cursor { query, .. } = &mut declare.declarations[0] else {
+        panic!("expected cursor declaration");
+    };
+    *query = None;
+    assert_rejected(
+        &cursor_declaration,
+        "cursor declaration without SELECT query",
+    );
 }
 
 #[test]
@@ -510,6 +524,103 @@ fn corpus_boolean_ast_variants_generate_canonically() {
                             variants_for_statement.push(script);
                         }
                     }
+                    Statement::Declare(_) => {
+                        let mut script = parsed.script.clone();
+                        let Statement::Declare(declare) =
+                            &mut script.batches[batch_index].statements[statement_index]
+                        else {
+                            unreachable!("statement identity is stable");
+                        };
+                        for declaration in &mut declare.declarations {
+                            if let Declaration::Cursor {
+                                cursor_type,
+                                options,
+                                ..
+                            } = declaration
+                            {
+                                *cursor_type = Some(CursorType::Global);
+                                options.extend([
+                                    CursorOption::ForwardOnly,
+                                    CursorOption::Scroll,
+                                    CursorOption::TypeWarning,
+                                ]);
+                            } else if let Declaration::Variable { cursor, .. } = declaration {
+                                *cursor = true;
+                            }
+                        }
+                        variants_for_statement.push(script);
+                    }
+                    Statement::Set(_set) => {
+                        let mut script = parsed.script.clone();
+                        let Statement::Set(set) =
+                            &mut script.batches[batch_index].statements[statement_index]
+                        else {
+                            unreachable!("statement identity is stable");
+                        };
+                        set.operator = AssignmentOperator::BitwiseXor;
+                        variants_for_statement.push(script);
+                    }
+                    Statement::Raiserror(_raise) => {
+                        let mut script = parsed.script.clone();
+                        let Statement::Raiserror(raise) =
+                            &mut script.batches[batch_index].statements[statement_index]
+                        else {
+                            unreachable!("statement identity is stable");
+                        };
+                        raise.options.clear();
+                        variants_for_statement.push(script);
+                    }
+                    Statement::Transaction(_transaction) => {
+                        let mut script = parsed.script.clone();
+                        let Statement::Transaction(transaction) =
+                            &mut script.batches[batch_index].statements[statement_index]
+                        else {
+                            unreachable!("statement identity is stable");
+                        };
+                        transaction.action = match transaction.action {
+                            TransactionAction::Begin => TransactionAction::Commit,
+                            _ => TransactionAction::Begin,
+                        };
+                        transaction.name = transaction.name.take().or_else(|| {
+                            Some(Identifier {
+                                text: "work".to_owned(),
+                                span: transaction.span,
+                            })
+                        });
+                        variants_for_statement.push(script);
+                    }
+                    Statement::WaitFor(_wait) => {
+                        let mut script = parsed.script.clone();
+                        let Statement::WaitFor(wait) =
+                            &mut script.batches[batch_index].statements[statement_index]
+                        else {
+                            unreachable!("statement identity is stable");
+                        };
+                        wait.kind = match wait.kind {
+                            WaitForKind::Delay => WaitForKind::Time,
+                            WaitForKind::Time => WaitForKind::Delay,
+                        };
+                        variants_for_statement.push(script);
+                    }
+                    Statement::Permission(_permission) => {
+                        let mut script = parsed.script.clone();
+                        let Statement::Permission(permission) =
+                            &mut script.batches[batch_index].statements[statement_index]
+                        else {
+                            unreachable!("statement identity is stable");
+                        };
+                        permission.grant_option = !permission.grant_option;
+                        permission.cascade = !permission.cascade;
+                        if let Some(target) = &mut permission.target {
+                            target.class = target.class.take().or_else(|| {
+                                Some(Identifier {
+                                    text: "OBJECT".to_owned(),
+                                    span: target.span,
+                                })
+                            });
+                        }
+                        variants_for_statement.push(script);
+                    }
                     Statement::Ddl(_ddl) => {
                         let mut script = parsed.script.clone();
                         let Statement::Ddl(ddl) =
@@ -524,6 +635,17 @@ fn corpus_boolean_ast_variants_generate_canonically() {
                                 index.clustered = Some(!index.clustered.unwrap_or(false));
                             }
                             DdlObject::Table(table) => {
+                                for element in &mut table.elements {
+                                    let tsql_model::TableElement::Column(column) = element else {
+                                        continue;
+                                    };
+                                    if let Some(identity) = &mut column.identity {
+                                        identity.seed = None;
+                                    }
+                                }
+                                for option in &mut table.options {
+                                    option.preceded_by_comma = !option.preceded_by_comma;
+                                }
                                 for element in &mut table.elements {
                                     if let tsql_model::TableElement::Constraint(constraint) =
                                         element
@@ -550,6 +672,21 @@ fn corpus_boolean_ast_variants_generate_canonically() {
                                 trigger.database_scope = !trigger.database_scope;
                             }
                             _ => {}
+                        }
+                        match &mut ddl.object {
+                            DdlObject::Index(value) => append_enabled_options(&mut value.options),
+                            DdlObject::View(value) => append_enabled_options(&mut value.options),
+                            DdlObject::Sequence(value) => {
+                                append_enabled_options(&mut value.options);
+                            }
+                            DdlObject::Program(value) => append_enabled_options(&mut value.options),
+                            DdlObject::Trigger(value) => append_enabled_options(&mut value.options),
+                            DdlObject::Type(value) => append_enabled_options(&mut value.options),
+                            DdlObject::Principal(value) => {
+                                append_enabled_options(&mut value.options);
+                            }
+                            DdlObject::Table(value) => append_enabled_options(&mut value.options),
+                            DdlObject::Schema(_) | DdlObject::Synonym(_) => {}
                         }
                         variants_for_statement.push(script);
                     }
@@ -586,6 +723,71 @@ fn corpus_boolean_ast_variants_generate_canonically() {
         }
     }
     assert!(variants > 20);
+}
+
+fn append_enabled_options(options: &mut Vec<DdlOption>) {
+    let span = Span::empty(0);
+    options.extend([
+        DdlOption {
+            words: vec![Identifier {
+                text: "OPTION".to_owned(),
+                span,
+            }],
+            value: None,
+            enabled: Some(true),
+            preceded_by_comma: false,
+            parenthesized: false,
+            nested: vec![DdlOption {
+                words: vec![Identifier {
+                    text: "NESTED".to_owned(),
+                    span,
+                }],
+                value: None,
+                enabled: Some(false),
+                preceded_by_comma: false,
+                parenthesized: false,
+                nested: Vec::new(),
+                span,
+            }],
+            span,
+        },
+        DdlOption {
+            words: vec![Identifier {
+                text: "OPTION".to_owned(),
+                span,
+            }],
+            value: None,
+            enabled: Some(false),
+            preceded_by_comma: true,
+            parenthesized: false,
+            nested: Vec::new(),
+            span,
+        },
+        DdlOption {
+            words: vec![Identifier {
+                text: "CYCLE".to_owned(),
+                span,
+            }],
+            value: None,
+            enabled: Some(true),
+            preceded_by_comma: true,
+            parenthesized: false,
+            nested: Vec::new(),
+            span,
+        },
+        DdlOption {
+            words: vec![Identifier {
+                text: "NO OPTION".to_owned(),
+                span,
+            }],
+            value: None,
+            enabled: Some(false),
+            preceded_by_comma: true,
+            parenthesized: false,
+            nested: Vec::new(),
+            span,
+        },
+    ]);
 }
 
 #[test]
@@ -696,5 +898,1468 @@ fn expression_boolean_variants_generate_all_supported_forms() {
         parser
             .generate(&script, &dialect)
             .expect("expression boolean variant generates");
+    }
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn generator_optional_ast_forms_remain_renderable() {
+    let dialect = tsql_parser::Dialect::sql_server(tsql_parser::SqlServerVersion::SqlServer2025);
+    let parser = TsqlParser::default();
+    let mut outputs = Vec::new();
+
+    let mut select =
+        parse("SELECT TOP (2) PERCENT WITH TIES value AS v FROM dbo.t ORDER BY value ASC");
+    outputs.push(
+        parser
+            .generate(&select, &dialect)
+            .expect("original TOP options render"),
+    );
+    let Statement::Select(select_statement) = &mut select.batches[0].statements[0] else {
+        panic!("expected SELECT");
+    };
+    let top = select_statement.top.as_mut().expect("TOP exists");
+    top.percent = false;
+    top.with_ties = false;
+    select_statement.items[0].assignment = Some(Identifier {
+        text: "@target".to_owned(),
+        span: select_statement.items[0].span,
+    });
+    if let Some(alias) = &mut select_statement.items[0].alias {
+        alias.explicit = false;
+    }
+    for item in &mut select_statement.order_by {
+        item.direction = None;
+    }
+    outputs.push(
+        parser
+            .generate(&select, &dialect)
+            .expect("TOP and ordering options render"),
+    );
+
+    let mut offset_script = parse("SELECT id FROM dbo.t ORDER BY id OFFSET 1 ROW");
+    outputs.push(
+        parser
+            .generate(&offset_script, &dialect)
+            .expect("original OFFSET renders"),
+    );
+    let Statement::Select(select_statement) = &mut offset_script.batches[0].statements[0] else {
+        panic!("expected SELECT");
+    };
+    let offset = select_statement
+        .offset_fetch
+        .as_mut()
+        .expect("OFFSET exists");
+    offset.fetch = Some(Expression::Literal(Literal {
+        kind: LiteralKind::Number,
+        text: "2".to_owned(),
+        span: offset.span,
+    }));
+    offset.first = true;
+    offset.fetch_rows = false;
+    outputs.push(
+        parser
+            .generate(
+                &parse("SELECT id FROM dbo.t ORDER BY id OFFSET 1 ROW FETCH FIRST 2 ROW ONLY"),
+                &dialect,
+            )
+            .expect("FETCH FIRST ROW renders"),
+    );
+    outputs.push(
+        parser
+            .generate(&offset_script, &dialect)
+            .expect("OFFSET variant renders"),
+    );
+
+    let mut identity = parse("CREATE TABLE dbo.t(id int IDENTITY(1, 2))");
+    let Statement::Ddl(ddl) = &mut identity.batches[0].statements[0] else {
+        panic!("expected DDL");
+    };
+    let DdlObject::Table(table) = &mut ddl.object else {
+        panic!("expected table");
+    };
+    let tsql_model::TableElement::Column(column) = &mut table.elements[0] else {
+        panic!("expected column");
+    };
+    column.identity.as_mut().expect("IDENTITY exists").increment = None;
+    outputs.push(
+        parser
+            .generate(&identity, &dialect)
+            .expect("seed-only IDENTITY renders"),
+    );
+
+    let mut identity_increment = parse("CREATE TABLE dbo.t(id int IDENTITY(1, 2))");
+    let Statement::Ddl(ddl) = &mut identity_increment.batches[0].statements[0] else {
+        panic!("expected DDL");
+    };
+    let DdlObject::Table(table) = &mut ddl.object else {
+        panic!("expected table");
+    };
+    let tsql_model::TableElement::Column(column) = &mut table.elements[0] else {
+        panic!("expected column");
+    };
+    column.identity.as_mut().expect("IDENTITY exists").seed = None;
+    outputs.push(
+        parser
+            .generate(&identity_increment, &dialect)
+            .expect("increment-only IDENTITY renders"),
+    );
+
+    let mut foreign_key =
+        parse("CREATE TABLE dbo.child(parent_id int, CONSTRAINT fk FOREIGN KEY(parent_id) REFERENCES dbo.parent(id))");
+    let Statement::Ddl(ddl) = &mut foreign_key.batches[0].statements[0] else {
+        panic!("expected DDL");
+    };
+    let DdlObject::Table(table) = &mut ddl.object else {
+        panic!("expected table");
+    };
+    let tsql_model::TableElement::Constraint(constraint) = &mut table.elements[1] else {
+        panic!("expected constraint");
+    };
+    let TableConstraintKind::ForeignKey {
+        referenced_columns, ..
+    } = &mut constraint.kind
+    else {
+        panic!("expected foreign key");
+    };
+    referenced_columns.clear();
+    outputs.push(
+        parser
+            .generate(&foreign_key, &dialect)
+            .expect("unqualified reference renders"),
+    );
+
+    let mut view = parse("CREATE VIEW dbo.v AS SELECT 1");
+    let Statement::Ddl(ddl) = &mut view.batches[0].statements[0] else {
+        panic!("expected DDL");
+    };
+    let DdlObject::View(definition) = &mut ddl.object else {
+        panic!("expected view");
+    };
+    definition.query = None;
+    outputs.push(
+        parser
+            .generate(&view, &dialect)
+            .expect("deferred view definition renders"),
+    );
+
+    let mut index = parse("CREATE INDEX ix_t ON dbo.t(id)");
+    let Statement::Ddl(ddl) = &mut index.batches[0].statements[0] else {
+        panic!("expected DDL");
+    };
+    let DdlObject::Index(definition) = &mut ddl.object else {
+        panic!("expected index");
+    };
+    definition.table = None;
+    outputs.push(
+        parser
+            .generate(&index, &dialect)
+            .expect("index without table renders"),
+    );
+
+    let mut permission = parse("GRANT SELECT ON dbo.t TO dbo.user");
+    let Statement::Permission(statement) = &mut permission.batches[0].statements[0] else {
+        panic!("expected permission");
+    };
+    statement.target = None;
+    statement.grant_option = true;
+    statement.cascade = true;
+    outputs.push(
+        parser
+            .generate(&permission, &dialect)
+            .expect("permission option variants render"),
+    );
+
+    assert!(outputs.iter().all(|output| !output.is_empty()));
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn generator_collection_error_and_terminator_branches_are_explicit() {
+    let dialect = tsql_parser::Dialect::sql_server(tsql_parser::SqlServerVersion::SqlServer2025);
+    let parser = TsqlParser::default();
+    let span = Span::empty(0);
+
+    let invalid_go = Script {
+        batches: vec![Batch {
+            statements: Vec::new(),
+            separator: Some(GoSeparator {
+                repeat_count: Some(0),
+                span,
+            }),
+            span,
+        }],
+        span,
+    };
+    assert_rejected(&invalid_go, "GO repeat zero");
+
+    let valid_go = Script {
+        batches: vec![
+            Batch {
+                statements: Vec::new(),
+                separator: Some(GoSeparator {
+                    repeat_count: Some(2),
+                    span,
+                }),
+                span,
+            },
+            parse("SELECT 1").batches.remove(0),
+            Batch {
+                statements: vec![Statement::Empty { span }],
+                separator: Some(GoSeparator {
+                    repeat_count: None,
+                    span,
+                }),
+                span,
+            },
+        ],
+        span,
+    };
+    assert_eq!(
+        parser
+            .generate(&valid_go, &dialect)
+            .expect("mixed empty and nonempty batches render"),
+        "GO 2\nSELECT 1\n;\nGO"
+    );
+
+    let mut alterations = parse("ALTER TABLE dbo.t ADD added int");
+    let mut second = parse("ALTER TABLE dbo.t DROP COLUMN old_value");
+    let Statement::Ddl(first_ddl) = &mut alterations.batches[0].statements[0] else {
+        panic!("expected DDL");
+    };
+    let DdlObject::Table(first_table) = &mut first_ddl.object else {
+        panic!("expected table");
+    };
+    let Statement::Ddl(second_ddl) = &mut second.batches[0].statements[0] else {
+        panic!("expected DDL");
+    };
+    let DdlObject::Table(second_table) = &mut second_ddl.object else {
+        panic!("expected table");
+    };
+    first_table.operations.push(
+        second_table
+            .operations
+            .pop()
+            .expect("second table operation"),
+    );
+    parser
+        .generate(&alterations, &dialect)
+        .expect("multiple ALTER operations render");
+
+    let mut no_identity_args = parse("CREATE TABLE dbo.t(id int IDENTITY(1, 2))");
+    let Statement::Ddl(ddl) = &mut no_identity_args.batches[0].statements[0] else {
+        panic!("expected DDL");
+    };
+    let DdlObject::Table(table) = &mut ddl.object else {
+        panic!("expected table");
+    };
+    let tsql_model::TableElement::Column(column) = &mut table.elements[0] else {
+        panic!("expected column");
+    };
+    let identity = column.identity.as_mut().expect("IDENTITY exists");
+    identity.seed = None;
+    identity.increment = None;
+    parser
+        .generate(&no_identity_args, &dialect)
+        .expect("argument-free IDENTITY renders");
+
+    let mut check = parse("ALTER TABLE dbo.t WITH NOCHECK CHECK CONSTRAINT ck_t");
+    let Statement::Ddl(ddl) = &mut check.batches[0].statements[0] else {
+        panic!("expected DDL");
+    };
+    let DdlObject::Table(table) = &mut ddl.object else {
+        panic!("expected table");
+    };
+    let tsql_model::TableOperation::WithCheck { constraint, .. } = &mut table.operations[0] else {
+        panic!("expected WITH CHECK");
+    };
+    *constraint = None;
+    parser
+        .generate(&check, &dialect)
+        .expect("table-wide WITH NOCHECK renders");
+
+    let mut merge_ties =
+        parse("MERGE dbo.t USING dbo.s ON dbo.t.id = dbo.s.id WHEN MATCHED THEN DELETE");
+    let Statement::Merge(merge) = &mut merge_ties.batches[0].statements[0] else {
+        panic!("expected MERGE");
+    };
+    merge.top = Some(tsql_model::TopClause {
+        expression: Expression::Literal(Literal {
+            kind: LiteralKind::Number,
+            text: "1".to_owned(),
+            span,
+        }),
+        percent: true,
+        with_ties: true,
+        span,
+    });
+    assert_rejected(&merge_ties, "MERGE TOP WITH TIES");
+
+    let mut values = parse("SELECT * FROM (VALUES (1)) v(value)");
+    let Statement::Select(select) = &mut values.batches[0].statements[0] else {
+        panic!("expected SELECT");
+    };
+    let FromSource::Values { rows, columns, .. } = &mut select.from[0] else {
+        panic!("expected VALUES source");
+    };
+    rows.clear();
+    columns.clear();
+    assert_rejected(&values, "empty VALUES source rows");
+
+    let mut query_options = parse("SELECT 1 OPTION (HASH JOIN)");
+    let Statement::Select(select) = &mut query_options.batches[0].statements[0] else {
+        panic!("expected SELECT");
+    };
+    select.option[0]
+        .arguments
+        .push(Expression::Literal(Literal {
+            kind: LiteralKind::Number,
+            text: "1".to_owned(),
+            span,
+        }));
+    select.option[0]
+        .arguments
+        .push(Expression::Literal(Literal {
+            kind: LiteralKind::Number,
+            text: "2".to_owned(),
+            span,
+        }));
+    select.option[0].parenthesized = true;
+    parser
+        .generate(&query_options, &dialect)
+        .expect("multi-region query option renders");
+
+    let using = parse("SELECT * FROM dbo.left_t JOIN dbo.right_t USING (id, code)");
+    parser
+        .generate(&using, &dialect)
+        .expect("multi-column JOIN USING renders");
+
+    let mut multi_merge = parse(
+        "MERGE dbo.t USING dbo.s ON dbo.t.id = dbo.s.id WHEN NOT MATCHED BY TARGET THEN INSERT(id, value) VALUES (1, 2)",
+    );
+    let Statement::Merge(merge) = &mut multi_merge.batches[0].statements[0] else {
+        panic!("expected MERGE");
+    };
+    let MergeAction::Insert { columns, .. } = &mut merge.when_clauses[0].action else {
+        panic!("expected MERGE INSERT");
+    };
+    columns.clear();
+    parser
+        .generate(&multi_merge, &dialect)
+        .expect("columnless MERGE INSERT renders");
+
+    let Statement::Merge(merge) = &mut multi_merge.batches[0].statements[0] else {
+        panic!("expected MERGE");
+    };
+    let MergeAction::Insert { values, .. } = &mut merge.when_clauses[0].action else {
+        panic!("expected MERGE INSERT");
+    };
+    values.clear();
+    assert_rejected(&multi_merge, "MERGE INSERT without values");
+
+    let multi_sources = parse("SELECT * FROM dbo.a, dbo.b ORDER BY dbo.a.id, dbo.b.id");
+    parser
+        .generate(&multi_sources, &dialect)
+        .expect("multiple source and tail collections render");
+
+    let two_rows = parse("SELECT * FROM (VALUES (1, 2), (3, 4)) v(a, b)");
+    parser
+        .generate(&two_rows, &dialect)
+        .expect("multi-row and multi-column VALUES source renders");
+
+    let mut open_cursor = parse("OPEN row_cursor");
+    let Statement::Cursor(CursorStatement::Action { name, .. }) =
+        &mut open_cursor.batches[0].statements[0]
+    else {
+        panic!("expected cursor action");
+    };
+    name.text.clear();
+    let rendered = parser
+        .generate(&open_cursor, &dialect)
+        .expect("empty cursor name reaches canonical trimming");
+    assert_eq!(rendered, "OPEN");
+
+    for sql in [
+        "INSERT TOP (1) PERCENT dbo.t VALUES (1)",
+        "INSERT TOP (1) dbo.t(a, b) VALUES (1, 2)",
+        "INSERT dbo.t VALUES (1)",
+    ] {
+        parser
+            .generate(&parse(sql), &dialect)
+            .expect("INSERT TOP and column-list variants render");
+    }
+}
+
+#[test]
+fn nested_expression_name_errors_propagate_from_every_position() {
+    let corpus =
+        Corpus::load(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/manifest.json"))
+            .expect("committed corpus loads");
+    let parser = TsqlParser::default();
+    let dialect = tsql_parser::Dialect::sql_server(tsql_parser::SqlServerVersion::SqlServer2025);
+    let mut mutations = 0;
+
+    for fixture in corpus.fixtures() {
+        let case = fixture
+            .to_comparison_case()
+            .expect("validated fixture becomes a comparison case");
+        let parsed = parser
+            .parse(&case.source, &case.dialect)
+            .expect("query parses");
+        if !parsed.diagnostics.is_empty() {
+            continue;
+        }
+        let name_count = parsed
+            .script
+            .batches
+            .iter()
+            .flat_map(|batch| &batch.statements)
+            .map(count_statement_names)
+            .sum::<usize>();
+
+        for target in 0..name_count {
+            let mut mutated = parsed.script.clone();
+            let mut remaining = target;
+            let found = mutated
+                .batches
+                .iter_mut()
+                .flat_map(|batch| &mut batch.statements)
+                .any(|statement| invalidate_statement_name(statement, &mut remaining));
+            assert!(found, "{} target {target} was not found", case.id);
+            assert_rejected(&mutated, &format!("{} expression-name {target}", case.id));
+            mutations += 1;
+        }
+    }
+    assert!(
+        mutations > 100,
+        "only {mutations} nested expression mutations ran"
+    );
+    let _ = dialect;
+}
+
+#[allow(clippy::too_many_lines)]
+fn count_expression_names(expression: &Expression) -> usize {
+    match expression {
+        Expression::Name(_)
+        | Expression::Wildcard {
+            qualifier: Some(_), ..
+        } => 1,
+        Expression::Wildcard {
+            qualifier: None, ..
+        }
+        | Expression::Variable { .. }
+        | Expression::Literal(_)
+        | Expression::Match { .. } => 0,
+        Expression::Unary { operand, .. } => count_expression_names(operand),
+        Expression::Parenthesized { expression, .. } => count_expression_names(expression),
+        Expression::Binary { left, right, .. } => {
+            count_expression_names(left) + count_expression_names(right)
+        }
+        Expression::Function(function) => {
+            count_name(&function.name)
+                + function
+                    .arguments
+                    .iter()
+                    .map(count_expression_names)
+                    .sum::<usize>()
+                + function
+                    .over
+                    .iter()
+                    .flat_map(|window| &window.partition_by)
+                    .map(count_expression_names)
+                    .sum::<usize>()
+                + function
+                    .over
+                    .iter()
+                    .flat_map(|window| &window.order_by)
+                    .map(|item| count_expression_names(&item.expression))
+                    .sum::<usize>()
+        }
+        Expression::Case {
+            operand,
+            branches,
+            else_result,
+            ..
+        } => {
+            operand.as_deref().map_or(0, count_expression_names)
+                + branches
+                    .iter()
+                    .map(|branch| {
+                        count_expression_names(&branch.condition)
+                            + count_expression_names(&branch.result)
+                    })
+                    .sum::<usize>()
+                + else_result.as_deref().map_or(0, count_expression_names)
+        }
+        Expression::Cast(cast) => {
+            count_expression_names(&cast.expression)
+                + count_name(&cast.data_type.name)
+                + cast
+                    .data_type
+                    .arguments
+                    .iter()
+                    .map(count_expression_names)
+                    .sum::<usize>()
+                + cast.style.as_deref().map_or(0, count_expression_names)
+        }
+        Expression::Is {
+            expression, value, ..
+        } => count_expression_names(expression) + count_expression_names(value),
+        Expression::In {
+            expression, values, ..
+        } => {
+            count_expression_names(expression)
+                + match values {
+                    InValues::Expressions(values) => {
+                        values.iter().map(count_expression_names).sum()
+                    }
+                    InValues::Subquery(query) => count_select_names(query),
+                }
+        }
+        Expression::Between {
+            expression,
+            lower,
+            upper,
+            ..
+        } => {
+            count_expression_names(expression)
+                + count_expression_names(lower)
+                + count_expression_names(upper)
+        }
+        Expression::Like {
+            expression,
+            pattern,
+            escape,
+            ..
+        } => {
+            count_expression_names(expression)
+                + count_expression_names(pattern)
+                + escape.as_deref().map_or(0, count_expression_names)
+        }
+        Expression::Exists { query, .. } | Expression::Subquery { query, .. } => {
+            count_select_names(query)
+        }
+        Expression::Collate {
+            expression,
+            collation,
+            ..
+        } => count_expression_names(expression) + count_name(collation),
+        Expression::AtTimeZone {
+            expression,
+            time_zone,
+            ..
+        } => count_expression_names(expression) + count_expression_names(time_zone),
+    }
+}
+
+fn count_name(name: &Name) -> usize {
+    usize::from(!name.parts.is_empty())
+}
+
+fn count_select_names(select: &tsql_model::SelectStatement) -> usize {
+    let with_clause = select
+        .with_clause
+        .iter()
+        .flat_map(|clause| &clause.ctes)
+        .map(|cte| count_select_names(&cte.query))
+        .sum::<usize>();
+    let top = select
+        .top
+        .iter()
+        .map(|top| count_expression_names(&top.expression))
+        .sum::<usize>();
+    let items = select
+        .items
+        .iter()
+        .map(|item| count_expression_names(&item.expression))
+        .sum::<usize>();
+    let into = select.into.iter().map(count_name).sum::<usize>();
+    let from = select
+        .from
+        .iter()
+        .map(count_from_source_names)
+        .sum::<usize>();
+    let clauses = select
+        .where_clause
+        .iter()
+        .chain(select.group_by.iter())
+        .chain(select.having.iter())
+        .map(count_expression_names)
+        .sum::<usize>();
+    let sets = select
+        .set_operands
+        .iter()
+        .map(|operand| count_select_names(&operand.query))
+        .sum::<usize>();
+    let order = select
+        .order_by
+        .iter()
+        .map(|item| count_expression_names(&item.expression))
+        .sum::<usize>();
+    let offset = select
+        .offset_fetch
+        .iter()
+        .map(|offset| {
+            count_expression_names(&offset.offset)
+                + offset
+                    .fetch
+                    .iter()
+                    .map(count_expression_names)
+                    .sum::<usize>()
+        })
+        .sum::<usize>();
+    let options = select
+        .option
+        .iter()
+        .chain(select.for_clause.iter().flat_map(|clause| &clause.options))
+        .flat_map(|option| &option.arguments)
+        .map(count_expression_names)
+        .sum::<usize>();
+    with_clause + top + items + into + from + clauses + sets + order + offset + options
+}
+
+fn count_from_source_names(source: &FromSource) -> usize {
+    match source {
+        FromSource::Named { name, hints, .. } => {
+            count_name(name)
+                + hints
+                    .iter()
+                    .flat_map(|hint| &hint.arguments)
+                    .map(count_expression_names)
+                    .sum::<usize>()
+        }
+        FromSource::Derived { query, .. } => count_select_names(query),
+        FromSource::Function { function, .. } => {
+            count_name(&function.name)
+                + function
+                    .arguments
+                    .iter()
+                    .map(count_expression_names)
+                    .sum::<usize>()
+        }
+        FromSource::Join {
+            left,
+            right,
+            condition,
+            ..
+        } => {
+            count_from_source_names(left)
+                + count_from_source_names(right)
+                + condition
+                    .iter()
+                    .map(|condition| match condition {
+                        tsql_model::JoinCondition::On(expression) => {
+                            count_expression_names(expression)
+                        }
+                        tsql_model::JoinCondition::Using(names) => {
+                            names.iter().map(count_name).sum()
+                        }
+                    })
+                    .sum::<usize>()
+        }
+        FromSource::Apply { left, right, .. } => {
+            count_from_source_names(left) + count_from_source_names(right)
+        }
+        FromSource::Pivot {
+            source,
+            aggregate,
+            value,
+            columns,
+            ..
+        } => {
+            count_from_source_names(source)
+                + count_expression_names(aggregate)
+                + count_expression_names(value)
+                + columns.iter().map(count_expression_names).sum::<usize>()
+        }
+        FromSource::Values { rows, .. } => rows
+            .iter()
+            .flat_map(|row| &row.values)
+            .map(count_expression_names)
+            .sum(),
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+fn count_statement_names(statement: &Statement) -> usize {
+    match statement {
+        Statement::Select(select) => count_select_names(select),
+        Statement::Insert(insert) => {
+            count_name(&insert.target)
+                + insert
+                    .output
+                    .iter()
+                    .map(|output| {
+                        output
+                            .items
+                            .iter()
+                            .map(|item| count_expression_names(&item.expression))
+                            .sum::<usize>()
+                    })
+                    .sum::<usize>()
+                + count_insert_source_names(&insert.source)
+        }
+        Statement::Update(update) => {
+            count_name(&update.target.name)
+                + update
+                    .assignments
+                    .iter()
+                    .map(|assignment| {
+                        count_name(&assignment.target) + count_expression_names(&assignment.value)
+                    })
+                    .sum::<usize>()
+                + update
+                    .from
+                    .iter()
+                    .map(count_from_source_names)
+                    .sum::<usize>()
+                + update
+                    .where_clause
+                    .iter()
+                    .map(count_expression_names)
+                    .sum::<usize>()
+        }
+        Statement::Delete(delete) => {
+            count_name(&delete.target.name)
+                + delete
+                    .from
+                    .iter()
+                    .map(count_from_source_names)
+                    .sum::<usize>()
+                + delete
+                    .where_clause
+                    .iter()
+                    .map(count_expression_names)
+                    .sum::<usize>()
+        }
+        Statement::Merge(merge) => {
+            count_name(&merge.target.name)
+                + count_from_source_names(&merge.source)
+                + count_expression_names(&merge.on)
+                + merge
+                    .when_clauses
+                    .iter()
+                    .map(|clause| {
+                        clause
+                            .condition
+                            .iter()
+                            .map(count_expression_names)
+                            .sum::<usize>()
+                            + match &clause.action {
+                                MergeAction::Update { assignments, .. } => assignments
+                                    .iter()
+                                    .map(|assignment| {
+                                        count_name(&assignment.target)
+                                            + count_expression_names(&assignment.value)
+                                    })
+                                    .sum(),
+                                MergeAction::Insert { values, .. } => {
+                                    values.iter().map(count_expression_names).sum()
+                                }
+                                MergeAction::Delete { .. } => 0,
+                            }
+                    })
+                    .sum::<usize>()
+        }
+        Statement::Declare(declare) => declare
+            .declarations
+            .iter()
+            .map(|declaration| match declaration {
+                Declaration::Variable {
+                    data_type, value, ..
+                } => {
+                    data_type
+                        .iter()
+                        .map(|data_type| {
+                            count_name(&data_type.name)
+                                + data_type
+                                    .arguments
+                                    .iter()
+                                    .map(count_expression_names)
+                                    .sum::<usize>()
+                        })
+                        .sum::<usize>()
+                        + value
+                            .iter()
+                            .map(|value| count_expression_names(value))
+                            .sum::<usize>()
+                }
+                Declaration::Cursor { query, .. } => {
+                    query.iter().map(|query| count_select_names(query)).sum()
+                }
+            })
+            .sum(),
+        Statement::Set(statement) => count_expression_names(&statement.value),
+        Statement::Print(statement) => count_expression_names(&statement.value),
+        Statement::Return(statement) => statement.value.iter().map(count_expression_names).sum(),
+        Statement::Block(statement) => statement.statements.iter().map(count_statement_names).sum(),
+        Statement::If(statement) => {
+            count_expression_names(&statement.condition)
+                + count_statement_names(&statement.then_branch)
+                + statement
+                    .else_branch
+                    .iter()
+                    .map(|statement| count_statement_names(statement))
+                    .sum::<usize>()
+        }
+        Statement::While(statement) => {
+            count_expression_names(&statement.condition) + count_statement_names(&statement.body)
+        }
+        Statement::TryCatch(statement) => {
+            statement
+                .try_block
+                .statements
+                .iter()
+                .map(count_statement_names)
+                .sum::<usize>()
+                + statement
+                    .catch_block
+                    .statements
+                    .iter()
+                    .map(count_statement_names)
+                    .sum::<usize>()
+        }
+        Statement::Throw(statement) => statement
+            .error_number
+            .iter()
+            .chain(statement.message.iter())
+            .chain(statement.state.iter())
+            .map(count_expression_names)
+            .sum(),
+        Statement::Raiserror(statement) => {
+            count_expression_names(&statement.message)
+                + count_expression_names(&statement.severity)
+                + count_expression_names(&statement.state)
+                + statement
+                    .arguments
+                    .iter()
+                    .map(count_expression_names)
+                    .sum::<usize>()
+        }
+        Statement::WaitFor(statement) => count_expression_names(&statement.value),
+        Statement::Execute(statement) => count_execute_source_names(&statement.source),
+        Statement::Ddl(statement) => count_ddl_names(&statement.object),
+        Statement::Permission(statement) => {
+            statement
+                .target
+                .iter()
+                .map(|target| count_name(&target.name))
+                .sum::<usize>()
+                + statement.principals.iter().map(count_name).sum::<usize>()
+                + statement.as_principal.iter().map(count_name).sum::<usize>()
+        }
+        Statement::Empty { .. }
+        | Statement::Error { .. }
+        | Statement::Unknown { .. }
+        | Statement::Break { .. }
+        | Statement::Continue { .. }
+        | Statement::Transaction(_)
+        | Statement::Goto(_)
+        | Statement::Label(_)
+        | Statement::Cursor(_)
+        | Statement::Specialized(_) => 0,
+    }
+}
+
+fn count_insert_source_names(source: &InsertSource) -> usize {
+    match source {
+        InsertSource::Values { rows, .. } => rows
+            .iter()
+            .flat_map(|row| &row.values)
+            .map(count_expression_names)
+            .sum(),
+        InsertSource::Select(select) => count_select_names(select),
+        InsertSource::Execute(source) => count_execute_source_names(source),
+        InsertSource::DefaultValues { .. } => 0,
+    }
+}
+
+fn count_execute_source_names(source: &tsql_model::ExecuteSource) -> usize {
+    (match &source.target {
+        tsql_model::ExecuteTarget::Procedure(name) => count_name(name),
+        tsql_model::ExecuteTarget::Dynamic(expression) => count_expression_names(expression),
+    }) + source
+        .arguments
+        .iter()
+        .map(|argument| count_expression_names(&argument.value))
+        .sum::<usize>()
+        + source.at_server.iter().map(count_name).sum::<usize>()
+}
+
+fn count_ddl_names(object: &DdlObject) -> usize {
+    match object {
+        DdlObject::Schema(value) => {
+            count_name(&value.name)
+                + value.authorization.iter().map(count_name).sum::<usize>()
+                + value
+                    .transfer
+                    .iter()
+                    .map(|transfer| count_name(&transfer.target))
+                    .sum::<usize>()
+        }
+        DdlObject::Table(value) => count_name(&value.name),
+        DdlObject::Index(value) => value.table.iter().map(count_name).sum::<usize>(),
+        DdlObject::View(value) => {
+            count_name(&value.name)
+                + value
+                    .query
+                    .iter()
+                    .map(|query| count_select_names(query))
+                    .sum::<usize>()
+        }
+        DdlObject::Synonym(value) => {
+            count_name(&value.name) + value.target.iter().map(count_name).sum::<usize>()
+        }
+        DdlObject::Sequence(value) => count_name(&value.name),
+        DdlObject::Program(value) => {
+            count_name(&value.name) + value.body.iter().map(count_statement_names).sum::<usize>()
+        }
+        DdlObject::Trigger(value) => {
+            count_name(&value.name)
+                + value.target.iter().map(count_name).sum::<usize>()
+                + value.body.iter().map(count_statement_names).sum::<usize>()
+        }
+        DdlObject::Type(value) => count_name(&value.name),
+        DdlObject::Principal(value) => count_name(&value.name),
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+fn invalidate_statement_name(statement: &mut Statement, target: &mut usize) -> bool {
+    let take = |name: &mut Name, target: &mut usize| {
+        if *target == 0 {
+            name.parts.clear();
+            true
+        } else {
+            *target -= 1;
+            false
+        }
+    };
+
+    match statement {
+        Statement::Select(select) => invalidate_select_name(select, target),
+        Statement::Insert(insert) => {
+            take(&mut insert.target, target)
+                || insert
+                    .output
+                    .iter_mut()
+                    .flat_map(|output| &mut output.items)
+                    .any(|item| invalidate_expression_name(&mut item.expression, target))
+                || invalidate_insert_source_name(&mut insert.source, target)
+        }
+        Statement::Update(update) => {
+            take(&mut update.target.name, target)
+                || update.assignments.iter_mut().any(|assignment| {
+                    take(&mut assignment.target, target)
+                        || invalidate_expression_name(&mut assignment.value, target)
+                })
+                || update
+                    .from
+                    .iter_mut()
+                    .any(|source| invalidate_from_source_name(source, target))
+                || update
+                    .where_clause
+                    .iter_mut()
+                    .any(|expression| invalidate_expression_name(expression, target))
+        }
+        Statement::Delete(delete) => {
+            take(&mut delete.target.name, target)
+                || delete
+                    .from
+                    .iter_mut()
+                    .any(|source| invalidate_from_source_name(source, target))
+                || delete
+                    .where_clause
+                    .iter_mut()
+                    .any(|expression| invalidate_expression_name(expression, target))
+        }
+        Statement::Merge(merge) => {
+            take(&mut merge.target.name, target)
+                || invalidate_from_source_name(&mut merge.source, target)
+                || invalidate_expression_name(&mut merge.on, target)
+                || merge.when_clauses.iter_mut().any(|clause| {
+                    clause
+                        .condition
+                        .iter_mut()
+                        .any(|condition| invalidate_expression_name(condition, target))
+                        || match &mut clause.action {
+                            MergeAction::Update { assignments, .. } => {
+                                assignments.iter_mut().any(|assignment| {
+                                    take(&mut assignment.target, target)
+                                        || invalidate_expression_name(&mut assignment.value, target)
+                                })
+                            }
+                            MergeAction::Insert { values, .. } => values
+                                .iter_mut()
+                                .any(|value| invalidate_expression_name(value, target)),
+                            MergeAction::Delete { .. } => false,
+                        }
+                })
+        }
+        Statement::Declare(declare) => {
+            declare
+                .declarations
+                .iter_mut()
+                .any(|declaration| match declaration {
+                    Declaration::Variable {
+                        data_type, value, ..
+                    } => {
+                        data_type.iter_mut().any(|data_type| {
+                            take(&mut data_type.name, target)
+                                || data_type
+                                    .arguments
+                                    .iter_mut()
+                                    .any(|argument| invalidate_expression_name(argument, target))
+                        }) || value
+                            .iter_mut()
+                            .any(|value| invalidate_expression_name(value, target))
+                    }
+                    Declaration::Cursor { query, .. } => query
+                        .iter_mut()
+                        .any(|query| invalidate_select_name(query, target)),
+                })
+        }
+        Statement::Set(statement) => invalidate_expression_name(&mut statement.value, target),
+        Statement::Print(statement) => invalidate_expression_name(&mut statement.value, target),
+        Statement::Return(statement) => statement
+            .value
+            .iter_mut()
+            .any(|value| invalidate_expression_name(value, target)),
+        Statement::Block(statement) => statement
+            .statements
+            .iter_mut()
+            .any(|statement| invalidate_statement_name(statement, target)),
+        Statement::If(statement) => {
+            invalidate_expression_name(&mut statement.condition, target)
+                || invalidate_statement_name(&mut statement.then_branch, target)
+                || statement
+                    .else_branch
+                    .iter_mut()
+                    .any(|statement| invalidate_statement_name(statement, target))
+        }
+        Statement::While(statement) => {
+            invalidate_expression_name(&mut statement.condition, target)
+                || invalidate_statement_name(&mut statement.body, target)
+        }
+        Statement::TryCatch(statement) => {
+            statement
+                .try_block
+                .statements
+                .iter_mut()
+                .any(|statement| invalidate_statement_name(statement, target))
+                || statement
+                    .catch_block
+                    .statements
+                    .iter_mut()
+                    .any(|statement| invalidate_statement_name(statement, target))
+        }
+        Statement::Throw(statement) => statement
+            .error_number
+            .iter_mut()
+            .chain(statement.message.iter_mut())
+            .chain(statement.state.iter_mut())
+            .any(|expression| invalidate_expression_name(expression, target)),
+        Statement::Raiserror(statement) => {
+            invalidate_expression_name(&mut statement.message, target)
+                || invalidate_expression_name(&mut statement.severity, target)
+                || invalidate_expression_name(&mut statement.state, target)
+                || statement
+                    .arguments
+                    .iter_mut()
+                    .any(|argument| invalidate_expression_name(argument, target))
+        }
+        Statement::WaitFor(statement) => invalidate_expression_name(&mut statement.value, target),
+        Statement::Execute(statement) => {
+            invalidate_execute_source_name(&mut statement.source, target)
+        }
+        Statement::Ddl(statement) => invalidate_ddl_name(&mut statement.object, target),
+        Statement::Permission(statement) => {
+            statement
+                .target
+                .iter_mut()
+                .any(|permission_target| take(&mut permission_target.name, target))
+                || statement
+                    .principals
+                    .iter_mut()
+                    .any(|principal| take(principal, target))
+                || statement
+                    .as_principal
+                    .iter_mut()
+                    .any(|principal| take(principal, target))
+        }
+        Statement::Empty { .. }
+        | Statement::Error { .. }
+        | Statement::Unknown { .. }
+        | Statement::Break { .. }
+        | Statement::Continue { .. }
+        | Statement::Transaction(_)
+        | Statement::Goto(_)
+        | Statement::Label(_)
+        | Statement::Cursor(_)
+        | Statement::Specialized(_) => false,
+    }
+}
+
+fn invalidate_insert_source_name(source: &mut InsertSource, target: &mut usize) -> bool {
+    match source {
+        InsertSource::Values { rows, .. } => rows
+            .iter_mut()
+            .flat_map(|row| &mut row.values)
+            .any(|value| invalidate_expression_name(value, target)),
+        InsertSource::Select(select) => invalidate_select_name(select, target),
+        InsertSource::Execute(source) => invalidate_execute_source_name(source, target),
+        InsertSource::DefaultValues { .. } => false,
+    }
+}
+
+fn invalidate_execute_source_name(
+    source: &mut tsql_model::ExecuteSource,
+    target: &mut usize,
+) -> bool {
+    let take = |name: &mut Name, target: &mut usize| {
+        if *target == 0 {
+            name.parts.clear();
+            true
+        } else {
+            *target -= 1;
+            false
+        }
+    };
+    let target_invalidated = match &mut source.target {
+        tsql_model::ExecuteTarget::Procedure(name) => take(name, target),
+        tsql_model::ExecuteTarget::Dynamic(expression) => {
+            invalidate_expression_name(expression, target)
+        }
+    };
+    target_invalidated
+        || source
+            .arguments
+            .iter_mut()
+            .any(|argument| invalidate_expression_name(&mut argument.value, target))
+        || source.at_server.iter_mut().any(|name| take(name, target))
+}
+
+fn invalidate_ddl_name(object: &mut DdlObject, target: &mut usize) -> bool {
+    let take = |name: &mut Name, target: &mut usize| {
+        if *target == 0 {
+            name.parts.clear();
+            true
+        } else {
+            *target -= 1;
+            false
+        }
+    };
+    match object {
+        DdlObject::Schema(value) => {
+            take(&mut value.name, target)
+                || value
+                    .authorization
+                    .iter_mut()
+                    .any(|name| take(name, target))
+                || value
+                    .transfer
+                    .iter_mut()
+                    .any(|transfer| take(&mut transfer.target, target))
+        }
+        DdlObject::Table(value) => take(&mut value.name, target),
+        DdlObject::Index(value) => value.table.iter_mut().any(|name| take(name, target)),
+        DdlObject::View(value) => {
+            take(&mut value.name, target)
+                || value
+                    .query
+                    .iter_mut()
+                    .any(|query| invalidate_select_name(query, target))
+        }
+        DdlObject::Synonym(value) => {
+            take(&mut value.name, target) || value.target.iter_mut().any(|name| take(name, target))
+        }
+        DdlObject::Sequence(value) => take(&mut value.name, target),
+        DdlObject::Program(value) => {
+            take(&mut value.name, target)
+                || value
+                    .body
+                    .iter_mut()
+                    .any(|statement| invalidate_statement_name(statement, target))
+        }
+        DdlObject::Trigger(value) => {
+            take(&mut value.name, target)
+                || value.target.iter_mut().any(|name| take(name, target))
+                || value
+                    .body
+                    .iter_mut()
+                    .any(|statement| invalidate_statement_name(statement, target))
+        }
+        DdlObject::Type(value) => take(&mut value.name, target),
+        DdlObject::Principal(value) => take(&mut value.name, target),
+    }
+}
+#[allow(clippy::too_many_lines)]
+fn invalidate_expression_name(expression: &mut Expression, target: &mut usize) -> bool {
+    let take = |name: &mut Name, target: &mut usize| {
+        if *target == 0 {
+            name.parts.clear();
+            true
+        } else {
+            *target -= 1;
+            false
+        }
+    };
+
+    match expression {
+        Expression::Name(name)
+        | Expression::Wildcard {
+            qualifier: Some(name),
+            ..
+        } => take(name, target),
+        Expression::Wildcard {
+            qualifier: None, ..
+        }
+        | Expression::Variable { .. }
+        | Expression::Literal(_)
+        | Expression::Match { .. } => false,
+        Expression::Unary { operand, .. }
+        | Expression::Parenthesized {
+            expression: operand,
+            ..
+        } => invalidate_expression_name(operand, target),
+        Expression::Binary { left, right, .. } => {
+            invalidate_expression_name(left, target) || invalidate_expression_name(right, target)
+        }
+        Expression::Function(function) => {
+            take(&mut function.name, target)
+                || function
+                    .arguments
+                    .iter_mut()
+                    .any(|argument| invalidate_expression_name(argument, target))
+                || function
+                    .over
+                    .iter_mut()
+                    .flat_map(|window| &mut window.partition_by)
+                    .any(|expression| invalidate_expression_name(expression, target))
+                || function
+                    .over
+                    .iter_mut()
+                    .flat_map(|window| &mut window.order_by)
+                    .any(|item| invalidate_expression_name(&mut item.expression, target))
+        }
+        Expression::Case {
+            operand,
+            branches,
+            else_result,
+            ..
+        } => {
+            operand
+                .iter_mut()
+                .any(|expression| invalidate_expression_name(expression, target))
+                || branches.iter_mut().any(|branch| {
+                    invalidate_expression_name(&mut branch.condition, target)
+                        || invalidate_expression_name(&mut branch.result, target)
+                })
+                || else_result
+                    .iter_mut()
+                    .any(|expression| invalidate_expression_name(expression, target))
+        }
+        Expression::Cast(cast) => {
+            invalidate_expression_name(&mut cast.expression, target)
+                || take(&mut cast.data_type.name, target)
+                || cast
+                    .data_type
+                    .arguments
+                    .iter_mut()
+                    .any(|argument| invalidate_expression_name(argument, target))
+                || cast
+                    .style
+                    .iter_mut()
+                    .any(|style| invalidate_expression_name(style, target))
+        }
+        Expression::Is {
+            expression, value, ..
+        } => {
+            invalidate_expression_name(expression, target)
+                || invalidate_expression_name(value, target)
+        }
+        Expression::In {
+            expression, values, ..
+        } => {
+            invalidate_expression_name(expression, target)
+                || match values {
+                    InValues::Expressions(values) => values
+                        .iter_mut()
+                        .any(|value| invalidate_expression_name(value, target)),
+                    InValues::Subquery(query) => invalidate_select_name(query, target),
+                }
+        }
+        Expression::Between {
+            expression,
+            lower,
+            upper,
+            ..
+        } => {
+            invalidate_expression_name(expression, target)
+                || invalidate_expression_name(lower, target)
+                || invalidate_expression_name(upper, target)
+        }
+        Expression::Like {
+            expression,
+            pattern,
+            escape,
+            ..
+        } => {
+            invalidate_expression_name(expression, target)
+                || invalidate_expression_name(pattern, target)
+                || escape
+                    .iter_mut()
+                    .any(|escape| invalidate_expression_name(escape, target))
+        }
+        Expression::Exists { query, .. } | Expression::Subquery { query, .. } => {
+            invalidate_select_name(query, target)
+        }
+        Expression::Collate {
+            expression,
+            collation,
+            ..
+        } => invalidate_expression_name(expression, target) || take(collation, target),
+        Expression::AtTimeZone {
+            expression,
+            time_zone,
+            ..
+        } => {
+            invalidate_expression_name(expression, target)
+                || invalidate_expression_name(time_zone, target)
+        }
+    }
+}
+
+fn invalidate_select_name(select: &mut tsql_model::SelectStatement, target: &mut usize) -> bool {
+    let take = |name: &mut Name, target: &mut usize| {
+        if *target == 0 {
+            name.parts.clear();
+            true
+        } else {
+            *target -= 1;
+            false
+        }
+    };
+
+    if select
+        .with_clause
+        .iter_mut()
+        .flat_map(|clause| &mut clause.ctes)
+        .any(|cte| invalidate_select_name(&mut cte.query, target))
+    {
+        return true;
+    }
+    select
+        .top
+        .iter_mut()
+        .any(|top| invalidate_expression_name(&mut top.expression, target))
+        || select
+            .items
+            .iter_mut()
+            .any(|item| invalidate_expression_name(&mut item.expression, target))
+        || select.into.iter_mut().any(|name| take(name, target))
+        || select
+            .from
+            .iter_mut()
+            .any(|source| invalidate_from_source_name(source, target))
+        || select
+            .where_clause
+            .iter_mut()
+            .chain(select.group_by.iter_mut())
+            .chain(select.having.iter_mut())
+            .any(|expression| invalidate_expression_name(expression, target))
+        || select
+            .set_operands
+            .iter_mut()
+            .any(|operand| invalidate_select_name(&mut operand.query, target))
+        || select
+            .order_by
+            .iter_mut()
+            .any(|item| invalidate_expression_name(&mut item.expression, target))
+        || select.offset_fetch.iter_mut().any(|offset| {
+            invalidate_expression_name(&mut offset.offset, target)
+                || offset
+                    .fetch
+                    .iter_mut()
+                    .any(|fetch| invalidate_expression_name(fetch, target))
+        })
+        || select
+            .option
+            .iter_mut()
+            .chain(
+                select
+                    .for_clause
+                    .iter_mut()
+                    .flat_map(|clause| &mut clause.options),
+            )
+            .flat_map(|option| &mut option.arguments)
+            .any(|argument| invalidate_expression_name(argument, target))
+}
+
+fn invalidate_from_source_name(source: &mut FromSource, target: &mut usize) -> bool {
+    let take = |name: &mut Name, target: &mut usize| {
+        if *target == 0 {
+            name.parts.clear();
+            true
+        } else {
+            *target -= 1;
+            false
+        }
+    };
+
+    match source {
+        FromSource::Named { name, hints, .. } => {
+            take(name, target)
+                || hints
+                    .iter_mut()
+                    .flat_map(|hint| &mut hint.arguments)
+                    .any(|argument| invalidate_expression_name(argument, target))
+        }
+        FromSource::Derived { query, .. } => invalidate_select_name(query, target),
+        FromSource::Function { function, .. } => {
+            take(&mut function.name, target)
+                || function
+                    .arguments
+                    .iter_mut()
+                    .any(|argument| invalidate_expression_name(argument, target))
+        }
+        FromSource::Join {
+            left,
+            right,
+            condition,
+            ..
+        } => {
+            invalidate_from_source_name(left, target)
+                || invalidate_from_source_name(right, target)
+                || condition.iter_mut().any(|condition| match condition {
+                    tsql_model::JoinCondition::On(expression) => {
+                        invalidate_expression_name(expression, target)
+                    }
+                    tsql_model::JoinCondition::Using(names) => {
+                        names.iter_mut().any(|name| take(name, target))
+                    }
+                })
+        }
+        FromSource::Apply { left, right, .. } => {
+            invalidate_from_source_name(left, target) || invalidate_from_source_name(right, target)
+        }
+        FromSource::Pivot {
+            source,
+            aggregate,
+            value,
+            columns,
+            ..
+        } => {
+            invalidate_from_source_name(source, target)
+                || invalidate_expression_name(aggregate, target)
+                || invalidate_expression_name(value, target)
+                || columns
+                    .iter_mut()
+                    .any(|column| invalidate_expression_name(column, target))
+        }
+        FromSource::Values { rows, .. } => rows
+            .iter_mut()
+            .flat_map(|row| &mut row.values)
+            .any(|value| invalidate_expression_name(value, target)),
     }
 }

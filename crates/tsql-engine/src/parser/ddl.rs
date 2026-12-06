@@ -798,7 +798,9 @@ impl ParserState<'_> {
                 action,
             ];
             let cascade = if self.take_keyword("NO").is_some() {
-                let _ = self.expect_keyword("ACTION");
+                if self.take_word("ACTION").is_none() {
+                    self.expected_token("ACTION", self.current().span);
+                }
                 Some("NO ACTION")
             } else if self.take_keyword("CASCADE").is_some() {
                 Some("CASCADE")

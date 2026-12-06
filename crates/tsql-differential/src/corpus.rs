@@ -572,6 +572,22 @@ mod tests {
         fs::remove_dir_all(root).expect("remove temp directory");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn inventory_rejects_symlink_entries() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_dir();
+        let sql = root.join("sql");
+        fs::create_dir(&sql).expect("create SQL directory");
+        fs::write(sql.join("case.sql"), "SELECT 1;\n").expect("write corpus SQL");
+        symlink("case.sql", sql.join("linked.sql")).expect("create corpus symlink");
+
+        let error = collect_inventory(&root, &sql, "sql").expect_err("symlinks must fail closed");
+        assert!(error.to_string().contains("symlinks are not allowed"));
+        fs::remove_dir_all(root).expect("remove temp directory");
+    }
+
     #[test]
     fn filesystem_root_has_no_manifest_parent() {
         let root = Path::new(std::path::MAIN_SEPARATOR_STR);
