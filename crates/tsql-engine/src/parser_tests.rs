@@ -246,10 +246,10 @@ fn parses_literals_names_and_select_clauses() {
         panic!("expected multipart name");
     };
     assert_eq!(name.parts.len(), 3);
-    assert_eq!(
-        statement.from.as_ref().map(|name| name.parts.len()),
-        Some(2)
-    );
+    assert!(matches!(
+        statement.from.as_slice(),
+        [tsql_model::FromSource::Named { name, .. }] if name.parts.len() == 2
+    ));
     assert!(statement.where_clause.is_some());
     assert_eq!(statement.order_by.len(), 2);
     assert_eq!(
@@ -374,10 +374,10 @@ fn reports_unconsumed_input_deterministically() {
     let tokens = [
         ("SELECT", TokenKind::Keyword),
         ("1", TokenKind::Number),
-        ("alias", TokenKind::Identifier),
+        ("2", TokenKind::Number),
     ];
-    let first = parse("SELECT 1 alias", &tokens).expect("trailing input should recover");
-    let second = parse("SELECT 1 alias", &tokens).expect("repeat should be deterministic");
+    let first = parse("SELECT 1 2", &tokens).expect("trailing input should recover");
+    let second = parse("SELECT 1 2", &tokens).expect("repeat should be deterministic");
 
     assert_eq!(first, second);
     assert_eq!(
@@ -386,7 +386,7 @@ fn reports_unconsumed_input_deterministically() {
     );
     assert_eq!(
         first.diagnostics[0].span,
-        Some(Span::new(9, 14).expect("valid alias span"))
+        Some(Span::new(9, 10).expect("valid trailing span"))
     );
 }
 
@@ -402,8 +402,8 @@ fn unsupported_statement_returns_an_explicit_error() {
 }
 
 #[test]
-fn unsupported_select_modifier_returns_an_explicit_error() {
-    let error = parse(
+fn select_modifier_is_represented_in_the_ast() {
+    let output = parse(
         "SELECT DISTINCT 1",
         &[
             ("SELECT", TokenKind::Keyword),
@@ -411,9 +411,12 @@ fn unsupported_select_modifier_returns_an_explicit_error() {
             ("1", TokenKind::Number),
         ],
     )
-    .expect_err("select modifiers are not in this milestone");
+    .expect("select modifier is supported");
 
-    assert_eq!(error, EngineError::Unsupported("select modifiers"));
+    assert!(matches!(
+        select(&output).modifier,
+        Some(tsql_model::SelectModifier::Distinct)
+    ));
 }
 
 #[test]
@@ -485,9 +488,9 @@ fn parses_every_supported_unary_and_binary_operator() {
 }
 
 #[test]
-fn unsupported_select_modifiers_share_one_explicit_contract() {
-    for modifier in ["ALL", "DISTINCT", "TOP", "PERCENT"] {
-        let error = parse(
+fn select_modifiers_share_one_ast_contract() {
+    for modifier in ["ALL", "DISTINCT"] {
+        let output = parse(
             &format!("SELECT {modifier} 1"),
             &[
                 ("SELECT", TokenKind::Keyword),
@@ -495,8 +498,8 @@ fn unsupported_select_modifiers_share_one_explicit_contract() {
                 ("1", TokenKind::Number),
             ],
         )
-        .expect_err("modifier should be explicitly unsupported");
-        assert_eq!(error, EngineError::Unsupported("select modifiers"));
+        .expect("modifier should be represented");
+        assert_ne!(output.script.batches, []);
     }
 }
 
@@ -551,13 +554,16 @@ fn parser_recovers_missing_clauses_and_names_without_fabricating_nodes() {
 }
 
 #[test]
-fn unsupported_wildcards_and_unknown_operators_follow_distinct_contracts() {
+fn wildcards_and_unknown_operators_follow_distinct_contracts() {
     let wildcard = parse(
         "SELECT *",
         &[("SELECT", TokenKind::Keyword), ("*", TokenKind::Operator)],
     )
-    .expect_err("wildcard remains unsupported");
-    assert_eq!(wildcard, EngineError::Unsupported("wildcard select items"));
+    .expect("wildcard is supported");
+    assert!(matches!(
+        select(&wildcard).items[0].expression,
+        Expression::Wildcard { .. }
+    ));
 
     let output = parse(
         "SELECT 1 ? 2",
@@ -945,10 +951,11 @@ fn go_is_only_a_boundary_on_its_own_line() {
 
     let identifier = parse_text("SELECT 1\nGO_identifier;");
     assert_eq!(identifier.script.batches.len(), 1);
-    assert!(identifier
-        .diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic.code == "PARSER_RECOVERED_ERROR"));
+    assert_eq!(identifier.diagnostics, []);
+    assert!(matches!(
+        select(&identifier).items[0].alias,
+        Some(ref alias) if alias.name.text == "GO_identifier"
+    ));
 }
 
 #[test]

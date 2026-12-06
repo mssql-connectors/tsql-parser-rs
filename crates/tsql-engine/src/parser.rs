@@ -120,8 +120,38 @@ impl<'a> ParserState<'a> {
         self.at_keyword(keyword).then(|| self.advance())
     }
 
+    pub(super) fn expect_keyword(&mut self, keyword: &str) -> Option<Token> {
+        if let Some(token) = self.take_keyword(keyword) {
+            Some(token)
+        } else {
+            self.expected_token(keyword, self.current().span);
+            None
+        }
+    }
+
     pub(super) fn take_punctuation(&mut self, text: &str) -> Option<Token> {
         self.at_punctuation(text).then(|| self.advance())
+    }
+
+    pub(super) fn expect_punctuation(&mut self, text: &str) -> Option<Token> {
+        if let Some(token) = self.take_punctuation(text) {
+            Some(token)
+        } else {
+            self.expected_token(text, self.current().span);
+            None
+        }
+    }
+
+    pub(super) fn peek_keyword(&self, offset: usize, keyword: &str) -> bool {
+        self.tokens
+            .get(self.position.saturating_add(offset))
+            .is_some_and(|token| Self::is_keyword(token, keyword))
+    }
+
+    pub(super) fn peek_punctuation(&self, offset: usize, text: &str) -> bool {
+        self.tokens
+            .get(self.position.saturating_add(offset))
+            .is_some_and(|token| token.kind == TokenKind::Punctuation && token.text == text)
     }
 
     pub(super) fn is_go_separator(&self) -> bool {

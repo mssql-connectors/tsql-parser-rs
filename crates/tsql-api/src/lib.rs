@@ -2,8 +2,10 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use tsql_model::{
-    Batch, Diagnostic, Dialect, Expression, GoSeparator, Identifier, Literal, Name, OrderByItem,
-    Script, SelectItem, SelectStatement, Source, Statement, Token,
+    Alias, Batch, CommonTableExpression, DataType, Diagnostic, Dialect, Expression, FromSource,
+    FunctionCall, GoSeparator, Identifier, InValues, JoinCondition, Literal, Name, OffsetFetch,
+    OrderByItem, Script, SelectItem, SelectStatement, SetOperand, Source, Statement, Token,
+    TopClause, WindowFrame, WindowFrameBound, WindowSpecification, WithClause,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -91,13 +93,39 @@ pub trait AstVisitor {
 
     fn visit_select_statement(&mut self, _statement: &SelectStatement) {}
 
+    fn visit_with_clause(&mut self, _clause: &WithClause) {}
+
+    fn visit_common_table_expression(&mut self, _cte: &CommonTableExpression) {}
+
+    fn visit_top_clause(&mut self, _clause: &TopClause) {}
+
     fn visit_select_item(&mut self, _item: &SelectItem) {}
 
+    fn visit_alias(&mut self, _alias: &Alias) {}
+
+    fn visit_from_source(&mut self, _source: &FromSource) {}
+
+    fn visit_join_condition(&mut self, _condition: &JoinCondition) {}
+
     fn visit_order_by_item(&mut self, _item: &OrderByItem) {}
+
+    fn visit_offset_fetch(&mut self, _offset_fetch: &OffsetFetch) {}
+
+    fn visit_set_operand(&mut self, _operand: &SetOperand) {}
 
     fn visit_expression(&mut self, _expression: &Expression) {}
 
     fn visit_literal(&mut self, _literal: &Literal) {}
+
+    fn visit_function_call(&mut self, _function: &FunctionCall) {}
+
+    fn visit_data_type(&mut self, _data_type: &DataType) {}
+
+    fn visit_window_specification(&mut self, _window: &WindowSpecification) {}
+
+    fn visit_window_frame(&mut self, _frame: &WindowFrame) {}
+
+    fn visit_window_frame_bound(&mut self, _bound: &WindowFrameBound) {}
 
     fn visit_name(&mut self, _name: &Name) {}
 
@@ -129,19 +157,144 @@ fn walk_batch(visitor: &mut dyn AstVisitor, batch: &Batch) {
 
 fn walk_select_statement(visitor: &mut dyn AstVisitor, statement: &SelectStatement) {
     visitor.visit_select_statement(statement);
+    if let Some(with_clause) = &statement.with_clause {
+        visitor.visit_with_clause(with_clause);
+        for cte in &with_clause.ctes {
+            visitor.visit_common_table_expression(cte);
+            visitor.visit_identifier(&cte.name);
+            for column in &cte.columns {
+                visitor.visit_identifier(column);
+            }
+            walk_select_statement(visitor, &cte.query);
+        }
+    }
+    if let Some(top) = &statement.top {
+        visitor.visit_top_clause(top);
+        walk_expression(visitor, &top.expression);
+    }
     for item in &statement.items {
         visitor.visit_select_item(item);
         walk_expression(visitor, &item.expression);
+        if let Some(alias) = &item.alias {
+            walk_alias(visitor, alias);
+        }
     }
-    if let Some(from) = &statement.from {
-        walk_name(visitor, from);
+    if let Some(into) = &statement.into {
+        walk_name(visitor, into);
+    }
+    for from in &statement.from {
+        walk_from_source(visitor, from);
     }
     if let Some(predicate) = &statement.where_clause {
         walk_expression(visitor, predicate);
     }
+    for expression in &statement.group_by {
+        walk_expression(visitor, expression);
+    }
+    if let Some(having) = &statement.having {
+        walk_expression(visitor, having);
+    }
+    for operand in &statement.set_operands {
+        visitor.visit_set_operand(operand);
+        walk_select_statement(visitor, &operand.query);
+    }
     for item in &statement.order_by {
         visitor.visit_order_by_item(item);
         walk_expression(visitor, &item.expression);
+    }
+    if let Some(offset_fetch) = &statement.offset_fetch {
+        visitor.visit_offset_fetch(offset_fetch);
+        walk_expression(visitor, &offset_fetch.offset);
+        if let Some(fetch) = &offset_fetch.fetch {
+            walk_expression(visitor, fetch);
+        }
+    }
+    for option in &statement.option {
+        walk_expression(visitor, option);
+    }
+}
+
+fn walk_alias(visitor: &mut dyn AstVisitor, alias: &Alias) {
+    visitor.visit_alias(alias);
+    visitor.visit_identifier(&alias.name);
+}
+
+fn walk_from_source(visitor: &mut dyn AstVisitor, source: &FromSource) {
+    visitor.visit_from_source(source);
+    match source {
+        FromSource::Named {
+            name, alias, hints, ..
+        } => {
+            walk_name(visitor, name);
+            if let Some(alias) = alias {
+                walk_alias(visitor, alias);
+            }
+            for hint in hints {
+                walk_name(visitor, hint);
+            }
+        }
+        FromSource::Derived {
+            query,
+            alias,
+            columns,
+            ..
+        } => {
+            walk_select_statement(visitor, query);
+            walk_alias(visitor, alias);
+            for column in columns {
+                visitor.visit_identifier(column);
+            }
+        }
+        FromSource::Function {
+            function, alias, ..
+        } => {
+            walk_function(visitor, function);
+            if let Some(alias) = alias {
+                walk_alias(visitor, alias);
+            }
+        }
+        FromSource::Join {
+            left,
+            right,
+            condition,
+            ..
+        } => {
+            walk_from_source(visitor, left);
+            walk_from_source(visitor, right);
+            if let Some(condition) = condition {
+                visitor.visit_join_condition(condition);
+                match condition {
+                    JoinCondition::On(expression) => walk_expression(visitor, expression),
+                    JoinCondition::Using(names) => {
+                        for name in names {
+                            walk_name(visitor, name);
+                        }
+                    }
+                }
+            }
+        }
+        FromSource::Apply { left, right, .. } => {
+            walk_from_source(visitor, left);
+            walk_from_source(visitor, right);
+        }
+        FromSource::Pivot {
+            source,
+            aggregate,
+            value,
+            columns,
+            alias,
+            ..
+        } => {
+            walk_from_source(visitor, source);
+            walk_expression(visitor, aggregate);
+            walk_expression(visitor, value);
+            for column in columns {
+                walk_expression(visitor, column);
+            }
+            if let Some(alias) = alias {
+                walk_alias(visitor, alias);
+            }
+        }
     }
 }
 
@@ -152,11 +305,20 @@ fn walk_name(visitor: &mut dyn AstVisitor, name: &Name) {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn walk_expression(visitor: &mut dyn AstVisitor, expression: &Expression) {
     visitor.visit_expression(expression);
     match expression {
         Expression::Literal(literal) => visitor.visit_literal(literal),
         Expression::Name(name) => walk_name(visitor, name),
+        Expression::Variable { .. }
+        | Expression::Wildcard {
+            qualifier: None, ..
+        } => {}
+        Expression::Wildcard {
+            qualifier: Some(qualifier),
+            ..
+        } => walk_name(visitor, qualifier),
         Expression::Unary { operand, .. } => walk_expression(visitor, operand),
         Expression::Binary { left, right, .. } => {
             walk_expression(visitor, left);
@@ -164,6 +326,130 @@ fn walk_expression(visitor: &mut dyn AstVisitor, expression: &Expression) {
         }
         Expression::Parenthesized { expression, .. } => {
             walk_expression(visitor, expression);
+        }
+        Expression::Function(function) => walk_function(visitor, function),
+        Expression::Case {
+            operand,
+            branches,
+            else_result,
+            ..
+        } => {
+            if let Some(operand) = operand {
+                walk_expression(visitor, operand);
+            }
+            for branch in branches {
+                walk_expression(visitor, &branch.condition);
+                walk_expression(visitor, &branch.result);
+            }
+            if let Some(result) = else_result {
+                walk_expression(visitor, result);
+            }
+        }
+        Expression::Cast(cast) => {
+            walk_expression(visitor, &cast.expression);
+            visitor.visit_data_type(&cast.data_type);
+            walk_name(visitor, &cast.data_type.name);
+            for argument in &cast.data_type.arguments {
+                walk_expression(visitor, argument);
+            }
+            if let Some(style) = &cast.style {
+                walk_expression(visitor, style);
+            }
+        }
+        Expression::Is {
+            expression, value, ..
+        } => {
+            walk_expression(visitor, expression);
+            walk_expression(visitor, value);
+        }
+        Expression::In {
+            expression, values, ..
+        } => {
+            walk_expression(visitor, expression);
+            match values {
+                InValues::Expressions(expressions) => {
+                    for expression in expressions {
+                        walk_expression(visitor, expression);
+                    }
+                }
+                InValues::Subquery(query) => walk_select_statement(visitor, query),
+            }
+        }
+        Expression::Between {
+            expression,
+            lower,
+            upper,
+            ..
+        } => {
+            walk_expression(visitor, expression);
+            walk_expression(visitor, lower);
+            walk_expression(visitor, upper);
+        }
+        Expression::Like {
+            expression,
+            pattern,
+            escape,
+            ..
+        } => {
+            walk_expression(visitor, expression);
+            walk_expression(visitor, pattern);
+            if let Some(escape) = escape {
+                walk_expression(visitor, escape);
+            }
+        }
+        Expression::Exists { query, .. } | Expression::Subquery { query, .. } => {
+            walk_select_statement(visitor, query);
+        }
+        Expression::Collate {
+            expression,
+            collation,
+            ..
+        } => {
+            walk_expression(visitor, expression);
+            walk_name(visitor, collation);
+        }
+        Expression::AtTimeZone {
+            expression,
+            time_zone,
+            ..
+        } => {
+            walk_expression(visitor, expression);
+            walk_expression(visitor, time_zone);
+        }
+    }
+}
+
+fn walk_function(visitor: &mut dyn AstVisitor, function: &FunctionCall) {
+    visitor.visit_function_call(function);
+    walk_name(visitor, &function.name);
+    for argument in &function.arguments {
+        walk_expression(visitor, argument);
+    }
+    if let Some(window) = &function.over {
+        walk_window(visitor, window);
+    }
+}
+
+fn walk_window(visitor: &mut dyn AstVisitor, window: &WindowSpecification) {
+    visitor.visit_window_specification(window);
+    for expression in &window.partition_by {
+        walk_expression(visitor, expression);
+    }
+    for item in &window.order_by {
+        visitor.visit_order_by_item(item);
+        walk_expression(visitor, &item.expression);
+    }
+    if let Some(frame) = &window.rows {
+        visitor.visit_window_frame(frame);
+        visitor.visit_window_frame_bound(&frame.start);
+        if let WindowFrameBound::Offset { expression, .. } = &frame.start {
+            walk_expression(visitor, expression);
+        }
+        if let Some(end) = &frame.end {
+            visitor.visit_window_frame_bound(end);
+            if let WindowFrameBound::Offset { expression, .. } = end {
+                walk_expression(visitor, expression);
+            }
         }
     }
 }
@@ -289,10 +575,24 @@ mod tests {
         let script = Script {
             batches: vec![Batch {
                 statements: vec![Statement::Select(SelectStatement {
-                    items: vec![SelectItem { expression, span }],
-                    from: None,
+                    items: vec![SelectItem {
+                        expression,
+                        alias: None,
+                        span,
+                    }],
+                    with_clause: None,
+                    modifier: None,
+                    top: None,
+                    into: None,
+                    from: Vec::new(),
                     where_clause: None,
+                    group_by: Vec::new(),
+                    having: None,
                     order_by: Vec::new(),
+                    offset_fetch: None,
+                    for_clause: None,
+                    option: Vec::new(),
+                    set_operands: Vec::new(),
                     span,
                 })],
                 separator: None,
@@ -342,14 +642,25 @@ mod tests {
                         }),
                         span,
                     },
+                    alias: None,
                     span,
                 },
                 SelectItem {
                     expression: Expression::Name(name()),
+                    alias: None,
                     span,
                 },
             ],
-            from: Some(name()),
+            with_clause: None,
+            modifier: None,
+            top: None,
+            into: None,
+            from: vec![tsql_model::FromSource::Named {
+                name: name(),
+                alias: None,
+                hints: Vec::new(),
+                span,
+            }],
             where_clause: Some(Expression::Binary {
                 left: Box::new(literal()),
                 operator: BinaryOperator::Equal,
@@ -358,8 +669,15 @@ mod tests {
             }),
             order_by: vec![OrderByItem {
                 expression: literal(),
+                direction: None,
                 span,
             }],
+            group_by: Vec::new(),
+            having: None,
+            offset_fetch: None,
+            for_clause: None,
+            option: Vec::new(),
+            set_operands: Vec::new(),
             span,
         };
         let script = Script {

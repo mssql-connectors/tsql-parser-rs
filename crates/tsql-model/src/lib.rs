@@ -176,6 +176,7 @@ pub struct GoSeparator {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Statement {
     Empty {
         span: Span,
@@ -251,12 +252,123 @@ pub enum BinaryOperator {
     Multiply,
     Divide,
     Modulo,
+    BitwiseAnd,
+    BitwiseOr,
+    BitwiseXor,
+    NotLess,
+    NotGreater,
+    JsonExtract,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Alias {
+    pub name: Identifier,
+    pub explicit: bool,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FunctionCall {
+    pub name: Name,
+    pub arguments: Vec<Expression>,
+    pub all: bool,
+    pub distinct: bool,
+    pub over: Option<WindowSpecification>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CaseWhen {
+    pub condition: Expression,
+    pub result: Expression,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CastExpression {
+    pub expression: Box<Expression>,
+    pub data_type: DataType,
+    pub try_cast: bool,
+    pub style: Option<Box<Expression>>,
+    pub convert: bool,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DataType {
+    pub name: Name,
+    pub arguments: Vec<Expression>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WindowSpecification {
+    pub partition_by: Vec<Expression>,
+    pub order_by: Vec<OrderByItem>,
+    pub rows: Option<WindowFrame>,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WindowFrameUnit {
+    Rows,
+    Range,
+    Groups,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WindowFrameDirection {
+    Preceding,
+    Following,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum WindowFrameBound {
+    Unbounded {
+        direction: WindowFrameDirection,
+        span: Span,
+    },
+    CurrentRow {
+        span: Span,
+    },
+    Offset {
+        expression: Box<Expression>,
+        direction: WindowFrameDirection,
+        span: Span,
+    },
+}
+
+impl WindowFrameBound {
+    #[must_use]
+    pub const fn span(&self) -> Span {
+        match self {
+            Self::Unbounded { span, .. }
+            | Self::CurrentRow { span }
+            | Self::Offset { span, .. } => *span,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WindowFrame {
+    pub unit: WindowFrameUnit,
+    pub start: WindowFrameBound,
+    pub end: Option<WindowFrameBound>,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Expression {
     Literal(Literal),
     Name(Name),
+    Variable {
+        text: String,
+        span: Span,
+    },
+    Wildcard {
+        qualifier: Option<Name>,
+        span: Span,
+    },
     Unary {
         operator: UnaryOperator,
         operand: Box<Self>,
@@ -272,6 +384,65 @@ pub enum Expression {
         expression: Box<Self>,
         span: Span,
     },
+    Function(FunctionCall),
+    Case {
+        operand: Option<Box<Self>>,
+        branches: Vec<CaseWhen>,
+        else_result: Option<Box<Self>>,
+        span: Span,
+    },
+    Cast(CastExpression),
+    Is {
+        expression: Box<Self>,
+        not: bool,
+        value: Box<Self>,
+        span: Span,
+    },
+    In {
+        expression: Box<Self>,
+        not: bool,
+        values: InValues,
+        span: Span,
+    },
+    Between {
+        expression: Box<Self>,
+        not: bool,
+        lower: Box<Self>,
+        upper: Box<Self>,
+        span: Span,
+    },
+    Like {
+        expression: Box<Self>,
+        not: bool,
+        pattern: Box<Self>,
+        escape: Option<Box<Self>>,
+        span: Span,
+    },
+    Exists {
+        query: Box<SelectStatement>,
+        not: bool,
+        span: Span,
+    },
+    Collate {
+        expression: Box<Self>,
+        collation: Name,
+        span: Span,
+    },
+    AtTimeZone {
+        expression: Box<Self>,
+        time_zone: Box<Self>,
+        span: Span,
+    },
+    Subquery {
+        query: Box<SelectStatement>,
+        span: Span,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum InValues {
+    Expressions(Vec<Expression>),
+    Subquery(Box<SelectStatement>),
 }
 
 impl Expression {
@@ -280,9 +451,22 @@ impl Expression {
         match self {
             Self::Literal(literal) => literal.span,
             Self::Name(name) => name.span,
-            Self::Unary { span, .. }
+            Self::Variable { span, .. }
+            | Self::Wildcard { span, .. }
+            | Self::Unary { span, .. }
             | Self::Binary { span, .. }
-            | Self::Parenthesized { span, .. } => *span,
+            | Self::Parenthesized { span, .. }
+            | Self::Case { span, .. }
+            | Self::Is { span, .. }
+            | Self::In { span, .. }
+            | Self::Between { span, .. }
+            | Self::Like { span, .. }
+            | Self::Exists { span, .. }
+            | Self::Collate { span, .. }
+            | Self::AtTimeZone { span, .. }
+            | Self::Subquery { span, .. } => *span,
+            Self::Function(function) => function.span,
+            Self::Cast(cast) => cast.span,
         }
     }
 }
@@ -290,21 +474,187 @@ impl Expression {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SelectItem {
     pub expression: Expression,
+    pub alias: Option<Alias>,
     pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SortDirection {
+    Ascending,
+    Descending,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct OrderByItem {
     pub expression: Expression,
+    pub direction: Option<SortDirection>,
     pub span: Span,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WithClause {
+    pub ctes: Vec<CommonTableExpression>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CommonTableExpression {
+    pub name: Identifier,
+    pub columns: Vec<Identifier>,
+    pub query: Box<SelectStatement>,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SelectModifier {
+    All,
+    Distinct,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TopClause {
+    pub expression: Expression,
+    pub percent: bool,
+    pub with_ties: bool,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(clippy::large_enum_variant)]
+pub enum FromSource {
+    Named {
+        name: Name,
+        alias: Option<Alias>,
+        hints: Vec<Name>,
+        span: Span,
+    },
+    Derived {
+        query: Box<SelectStatement>,
+        alias: Alias,
+        columns: Vec<Identifier>,
+        span: Span,
+    },
+    Function {
+        function: FunctionCall,
+        alias: Option<Alias>,
+        span: Span,
+    },
+    Join {
+        left: Box<Self>,
+        join_type: JoinType,
+        right: Box<Self>,
+        condition: Option<JoinCondition>,
+        span: Span,
+    },
+    Apply {
+        left: Box<Self>,
+        apply_type: ApplyType,
+        right: Box<Self>,
+        span: Span,
+    },
+    Pivot {
+        source: Box<Self>,
+        operator: PivotOperator,
+        aggregate: Expression,
+        value: Expression,
+        columns: Vec<Expression>,
+        alias: Option<Alias>,
+        span: Span,
+    },
+}
+
+impl FromSource {
+    #[must_use]
+    pub const fn span(&self) -> Span {
+        match self {
+            Self::Named { span, .. }
+            | Self::Derived { span, .. }
+            | Self::Function { span, .. }
+            | Self::Join { span, .. }
+            | Self::Apply { span, .. }
+            | Self::Pivot { span, .. } => *span,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum JoinType {
+    Inner,
+    Left,
+    Right,
+    Full,
+    Cross,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ApplyType {
+    Cross,
+    Outer,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(clippy::large_enum_variant)]
+pub enum JoinCondition {
+    On(Expression),
+    Using(Vec<Name>),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PivotOperator {
+    Pivot,
+    Unpivot,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SetOperator {
+    Union,
+    UnionAll,
+    Intersect,
+    Except,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SetOperand {
+    pub operator: SetOperator,
+    pub query: Box<SelectStatement>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OffsetFetch {
+    pub offset: Expression,
+    pub fetch: Option<Expression>,
+    pub first: bool,
+    pub fetch_rows: bool,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ForClause {
+    JsonAuto,
+    JsonPath,
+    XmlRaw,
+    XmlAuto,
+    XmlPath,
+    XmlExplicit,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SelectStatement {
+    pub with_clause: Option<WithClause>,
+    pub modifier: Option<SelectModifier>,
+    pub top: Option<TopClause>,
     pub items: Vec<SelectItem>,
-    pub from: Option<Name>,
+    pub into: Option<Name>,
+    pub from: Vec<FromSource>,
     pub where_clause: Option<Expression>,
+    pub group_by: Vec<Expression>,
+    pub having: Option<Expression>,
     pub order_by: Vec<OrderByItem>,
+    pub offset_fetch: Option<OffsetFetch>,
+    pub for_clause: Option<ForClause>,
+    pub option: Vec<Expression>,
+    pub set_operands: Vec<SetOperand>,
     pub span: Span,
 }
 
@@ -395,11 +745,22 @@ mod tests {
         let select = SelectStatement {
             items: vec![SelectItem {
                 expression: parenthesized,
+                alias: None,
                 span,
             }],
-            from: None,
+            with_clause: None,
+            modifier: None,
+            top: None,
+            into: None,
+            from: Vec::new(),
             where_clause: None,
+            group_by: Vec::new(),
+            having: None,
             order_by: Vec::new(),
+            offset_fetch: None,
+            for_clause: None,
+            option: Vec::new(),
+            set_operands: Vec::new(),
             span,
         };
         assert_eq!(Statement::Select(select).span(), span);

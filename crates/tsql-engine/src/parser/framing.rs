@@ -54,12 +54,12 @@ impl ParserState<'_> {
     }
 
     pub(super) fn parse_statement(&mut self) -> Result<Statement, EngineError> {
-        if self.at_keyword("SELECT") {
+        if self.at_keyword("SELECT") || self.at_keyword("WITH") {
             return self.parse_select().map(Statement::Select);
         }
         if [
             "INSERT", "UPDATE", "DELETE", "MERGE", "CREATE", "ALTER", "DROP", "EXEC", "EXECUTE",
-            "DECLARE", "SET", "BEGIN", "WITH",
+            "DECLARE", "SET", "BEGIN",
         ]
         .iter()
         .any(|keyword| self.at_keyword(keyword))

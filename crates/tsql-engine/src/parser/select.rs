@@ -1,103 +1,647 @@
 use tsql_api::EngineError;
-use tsql_model::{Identifier, Name, OrderByItem, SelectItem, SelectStatement, Span};
+use tsql_model::{
+    Alias, ApplyType, CommonTableExpression, Expression, ForClause, FromSource, Identifier,
+    JoinCondition, JoinType, Literal, LiteralKind, Name, OffsetFetch, OrderByItem, PivotOperator,
+    SelectItem, SelectModifier, SelectStatement, SetOperand, SetOperator, SortDirection, Span,
+    TokenKind, TopClause, WithClause,
+};
 
-use super::{ParserState, EXPECTED_TOKEN};
+use super::ParserState;
 
 impl ParserState<'_> {
     pub(super) fn parse_select(&mut self) -> Result<SelectStatement, EngineError> {
-        let select = self
-            .take_keyword("SELECT")
-            .expect("parse_select requires SELECT at the current token");
-
-        if self.at_keyword("ALL")
-            || self.at_keyword("DISTINCT")
-            || self.at_keyword("TOP")
-            || self.at_keyword("PERCENT")
-        {
-            return Err(EngineError::Unsupported("select modifiers"));
-        }
-
+        let start = self.current().span.start;
+        let with_clause = self.parse_with_clause()?;
+        let select = self.take_keyword("SELECT").unwrap_or_else(|| {
+            self.expected_token("SELECT", self.current().span);
+            self.advance()
+        });
+        let modifier = if self.take_keyword("ALL").is_some() {
+            Some(SelectModifier::All)
+        } else if self.take_keyword("DISTINCT").is_some() {
+            Some(SelectModifier::Distinct)
+        } else {
+            None
+        };
+        let top = self.parse_top_clause()?;
         let mut items = Vec::new();
         loop {
             let Some(expression) = self.parse_expression(0)? else {
                 self.synchronize_after_expression();
                 break;
             };
-            let span = expression.span();
-            items.push(SelectItem { expression, span });
+            let alias = self.parse_alias();
+            let end = alias.as_ref().map_or(expression.span(), |alias| alias.span);
+            let start = expression.span().start;
+            items.push(SelectItem {
+                expression,
+                alias,
+                span: Span::new(start, end.end).expect("select item tokens preserve order"),
+            });
             if self.take_punctuation(",").is_none() {
                 break;
             }
         }
 
-        let from = if self.take_keyword("FROM").is_some() {
-            self.parse_name("table name")
+        let into = if self.take_keyword("INTO").is_some() {
+            self.parse_name("INTO table name")
         } else {
             None
         };
-
+        let from = if self.take_keyword("FROM").is_some() {
+            self.parse_from_sources()?
+        } else {
+            Vec::new()
+        };
         let where_clause = if self.take_keyword("WHERE").is_some() {
             self.parse_expression(0)?
         } else {
             None
         };
+        let mut group_by = Vec::new();
+        if self.take_keyword("GROUP").is_some() {
+            let _ = self.expect_keyword("BY");
+            self.parse_expression_list(&mut group_by)?;
+        }
+        let having = if self.take_keyword("HAVING").is_some() {
+            self.parse_expression(0)?
+        } else {
+            None
+        };
+
+        let mut set_operands = Vec::new();
+        while let Some(operator) = self.take_set_operator() {
+            let operand_start = operator.0.span.start;
+            let query = self.parse_set_operand()?;
+            set_operands.push(SetOperand {
+                operator: operator.1,
+                span: Span::new(operand_start, query.span.end)
+                    .expect("set operand tokens preserve order"),
+                query: Box::new(query),
+            });
+        }
 
         let mut order_by = Vec::new();
         if self.take_keyword("ORDER").is_some() {
-            if self.take_keyword("BY").is_none() {
-                self.expected_token("BY", self.current().span);
+            let _ = self.expect_keyword("BY");
+            self.parse_order_by_list(&mut order_by)?;
+        }
+        let offset_fetch = self.parse_offset_fetch()?;
+        let for_clause = self.parse_for_clause();
+        let option = self.parse_option_clause()?;
+        let end = self.query_end(select.span.end);
+        Ok(SelectStatement {
+            with_clause,
+            modifier,
+            top,
+            items,
+            into,
+            from,
+            where_clause,
+            group_by,
+            having,
+            order_by,
+            offset_fetch,
+            for_clause,
+            option,
+            set_operands,
+            span: Span::new(start.min(select.span.start), end)
+                .expect("SELECT tokens preserve order"),
+        })
+    }
+
+    fn parse_with_clause(&mut self) -> Result<Option<WithClause>, EngineError> {
+        let Some(with) = self.take_keyword("WITH") else {
+            return Ok(None);
+        };
+        let mut ctes = Vec::new();
+        loop {
+            let Some(name) = self.take_identifier() else {
+                self.expected_token("CTE name", self.current().span);
+                break;
+            };
+            let mut columns = Vec::new();
+            if self.take_punctuation("(").is_some() {
+                loop {
+                    if let Some(column) = self.take_identifier() {
+                        columns.push(column);
+                    } else {
+                        self.expected_token("CTE column name", self.current().span);
+                        break;
+                    }
+                    if self.take_punctuation(",").is_none() {
+                        break;
+                    }
+                }
+                let _ = self.expect_punctuation(")");
             }
-            loop {
-                let Some(expression) = self.parse_expression(0)? else {
-                    self.synchronize_after_expression();
-                    break;
+            let _ = self.expect_keyword("AS");
+            let _ = self.expect_punctuation("(");
+            let query = self.parse_select()?;
+            let close = self.expect_punctuation(")");
+            let end = close.map_or(query.span.end, |token| token.span.end);
+            let start = name.span.start;
+            ctes.push(CommonTableExpression {
+                name,
+                columns,
+                query: Box::new(query),
+                span: Span::new(start, end).expect("CTE tokens preserve order"),
+            });
+            if self.take_punctuation(",").is_none() {
+                break;
+            }
+        }
+        let end = ctes.last().map_or(with.span.end, |cte| cte.span.end);
+        Ok(Some(WithClause {
+            ctes,
+            span: Span::new(with.span.start, end).expect("WITH tokens preserve order"),
+        }))
+    }
+
+    fn parse_set_operand(&mut self) -> Result<SelectStatement, EngineError> {
+        self.parse_select()
+    }
+
+    fn take_set_operator(&mut self) -> Option<(tsql_model::Token, SetOperator)> {
+        if let Some(token) = self.take_keyword("UNION") {
+            let all = self.take_keyword("ALL").is_some();
+            return Some((
+                token,
+                if all {
+                    SetOperator::UnionAll
+                } else {
+                    SetOperator::Union
+                },
+            ));
+        }
+        self.take_keyword("INTERSECT")
+            .map(|token| (token, SetOperator::Intersect))
+            .or_else(|| {
+                self.take_keyword("EXCEPT")
+                    .map(|token| (token, SetOperator::Except))
+            })
+    }
+
+    fn parse_top_clause(&mut self) -> Result<Option<TopClause>, EngineError> {
+        let Some(top) = self.take_keyword("TOP") else {
+            return Ok(None);
+        };
+        let parenthesized = self.take_punctuation("(").is_some();
+        let expression = self.parse_expression(0)?.unwrap_or_else(|| {
+            Expression::Literal(Literal {
+                kind: LiteralKind::Number,
+                text: "0".to_owned(),
+                span: self.current().span,
+            })
+        });
+        if parenthesized {
+            let _ = self.expect_punctuation(")");
+        }
+        let percent = self.take_keyword("PERCENT").is_some();
+        let with_ties = if self.take_keyword("WITH").is_some() {
+            let _ = self.expect_keyword("TIES");
+            true
+        } else {
+            false
+        };
+        Ok(Some(TopClause {
+            expression,
+            percent,
+            with_ties,
+            span: Span::new(top.span.start, self.previous_span().end)
+                .expect("TOP tokens preserve order"),
+        }))
+    }
+
+    fn parse_alias(&mut self) -> Option<Alias> {
+        if self.take_keyword("AS").is_some() {
+            let as_span = self.previous_span();
+            let name = self.take_identifier()?;
+            return Some(Alias {
+                explicit: true,
+                span: Span::new(as_span.start, name.span.end).expect("alias tokens preserve order"),
+                name,
+            });
+        }
+        let name = self
+            .at_identifier()
+            .then(|| self.take_identifier())
+            .flatten()?;
+        Some(Alias {
+            explicit: false,
+            span: name.span,
+            name,
+        })
+    }
+
+    fn parse_from_sources(&mut self) -> Result<Vec<FromSource>, EngineError> {
+        let mut sources = Vec::new();
+        loop {
+            sources.push(self.parse_from_source()?);
+            if self.take_punctuation(",").is_none() {
+                break;
+            }
+        }
+        Ok(sources)
+    }
+
+    fn parse_from_source(&mut self) -> Result<FromSource, EngineError> {
+        let mut source = if self.take_punctuation("(").is_some() {
+            if self.at_keyword("SELECT") || self.at_keyword("WITH") {
+                let open = self.previous_span();
+                let query = self.parse_select()?;
+                let _ = self.expect_punctuation(")");
+                let alias = self.required_alias();
+                let columns = self.parse_alias_columns();
+                let end = columns
+                    .last()
+                    .map_or(alias.span.end, |column| column.span.end);
+                FromSource::Derived {
+                    query: Box::new(query),
+                    alias,
+                    columns,
+                    span: Span::new(open.start, end).expect("derived source tokens preserve order"),
+                }
+            } else {
+                let _open = self.previous_span();
+                let source = self.parse_from_source()?;
+                let _ = self.expect_punctuation(")");
+                source
+            }
+        } else {
+            let name = self.parse_name("FROM source").unwrap_or_else(|| Name {
+                parts: Vec::new(),
+                span: self.current().span,
+            });
+            if self.at_punctuation("(") {
+                let expression = self
+                    .parse_function(name)?
+                    .expect("function token has a parsed expression");
+                let Expression::Function(function) = expression else {
+                    unreachable!("parse_function returns a function")
                 };
-                let span = expression.span();
-                order_by.push(OrderByItem { expression, span });
+                let alias = self.optional_from_alias();
+                let end = alias
+                    .as_ref()
+                    .map_or(function.span.end, |alias| alias.span.end);
+                let function_start = function.span.start;
+                FromSource::Function {
+                    function,
+                    alias,
+                    span: Span::new(function_start, end)
+                        .expect("function source tokens preserve order"),
+                }
+            } else {
+                let alias = self.optional_from_alias();
+                let hints = self.parse_table_hints();
+                let end = hints.last().map_or(
+                    alias.as_ref().map_or(name.span.end, |alias| alias.span.end),
+                    |hint| hint.span.end,
+                );
+                FromSource::Named {
+                    name,
+                    alias,
+                    hints,
+                    span: Span::new(source_start(&self.tokens, self.position), end)
+                        .expect("table source tokens preserve order"),
+                }
+            }
+        };
+
+        source = self.parse_source_joins(source)?;
+        source = self.parse_pivot(source)?;
+        Ok(source)
+    }
+
+    fn parse_source_joins(&mut self, mut left: FromSource) -> Result<FromSource, EngineError> {
+        loop {
+            let apply_type = if self.take_keyword("CROSS").is_some() && self.at_keyword("APPLY") {
+                self.advance();
+                Some(ApplyType::Cross)
+            } else if self.take_keyword("OUTER").is_some() && self.at_keyword("APPLY") {
+                self.advance();
+                Some(ApplyType::Outer)
+            } else {
+                None
+            };
+            if let Some(apply_type) = apply_type {
+                let right = Box::new(self.parse_from_source()?);
+                let span = Span::new(left.span().start, right.span().end)
+                    .expect("APPLY tokens preserve order");
+                left = FromSource::Apply {
+                    left: Box::new(left),
+                    apply_type,
+                    right,
+                    span,
+                };
+                continue;
+            }
+
+            let join_type = if self.take_keyword("CROSS").is_some() {
+                let _ = self.expect_keyword("JOIN");
+                Some(JoinType::Cross)
+            } else if self.take_keyword("INNER").is_some() {
+                let _ = self.expect_keyword("JOIN");
+                Some(JoinType::Inner)
+            } else if self.take_keyword("LEFT").is_some() {
+                let _ = self.take_keyword("OUTER");
+                let _ = self.expect_keyword("JOIN");
+                Some(JoinType::Left)
+            } else if self.take_keyword("RIGHT").is_some() {
+                let _ = self.take_keyword("OUTER");
+                let _ = self.expect_keyword("JOIN");
+                Some(JoinType::Right)
+            } else if self.take_keyword("FULL").is_some() {
+                let _ = self.take_keyword("OUTER");
+                let _ = self.expect_keyword("JOIN");
+                Some(JoinType::Full)
+            } else if self.take_keyword("JOIN").is_some() {
+                Some(JoinType::Inner)
+            } else {
+                None
+            };
+            let Some(join_type) = join_type else {
+                break;
+            };
+            let right = Box::new(self.parse_from_source()?);
+            let condition = if self.take_keyword("ON").is_some() {
+                self.parse_expression(0)?.map(JoinCondition::On)
+            } else if self.take_keyword("USING").is_some() {
+                let _ = self.expect_punctuation("(");
+                let mut names = Vec::new();
+                while let Some(name) = self.parse_name("USING name") {
+                    names.push(name);
+                    if self.take_punctuation(",").is_none() {
+                        break;
+                    }
+                }
+                let _ = self.expect_punctuation(")");
+                Some(JoinCondition::Using(names))
+            } else if !matches!(join_type, JoinType::Cross) {
+                self.expected_token("ON", self.current().span);
+                None
+            } else {
+                None
+            };
+            let span_end =
+                condition
+                    .as_ref()
+                    .map_or(right.span().end, |condition| match condition {
+                        JoinCondition::On(expression) => expression.span().end,
+                        JoinCondition::Using(names) => {
+                            names.last().map_or(right.span().end, |name| name.span.end)
+                        }
+                    });
+            left = FromSource::Join {
+                span: Span::new(left.span().start, span_end).expect("JOIN tokens preserve order"),
+                left: Box::new(left),
+                join_type,
+                right,
+                condition,
+            };
+        }
+        Ok(left)
+    }
+
+    fn parse_pivot(&mut self, mut source: FromSource) -> Result<FromSource, EngineError> {
+        let operator = if self.take_keyword("PIVOT").is_some() {
+            PivotOperator::Pivot
+        } else if self.take_keyword("UNPIVOT").is_some() {
+            PivotOperator::Unpivot
+        } else {
+            return Ok(source);
+        };
+        let _ = self.expect_punctuation("(");
+        let Some(aggregate) = self.parse_expression(31)? else {
+            return Ok(source);
+        };
+        let _ = self.expect_keyword("FOR");
+        let Some(value) = self.parse_expression(31)? else {
+            return Ok(source);
+        };
+        let _ = self.expect_keyword("IN");
+        let _ = self.expect_punctuation("(");
+        let mut columns = Vec::new();
+        self.parse_expression_list(&mut columns)?;
+        let _ = self.expect_punctuation(")");
+        let close = self.expect_punctuation(")");
+        let alias = self.optional_from_alias();
+        let end = alias.as_ref().map_or(
+            close.map_or(source.span().end, |token| token.span.end),
+            |alias| alias.span.end,
+        );
+        source = FromSource::Pivot {
+            span: Span::new(source.span().start, end).expect("PIVOT tokens preserve order"),
+            source: Box::new(source),
+            operator,
+            aggregate,
+            value,
+            columns,
+            alias,
+        };
+        Ok(source)
+    }
+
+    fn parse_table_hints(&mut self) -> Vec<Name> {
+        let mut hints = Vec::new();
+        if self.at_keyword("WITH") && self.peek_punctuation(1, "(") {
+            self.advance();
+            self.advance();
+            while let Some(name) = self.parse_name("table hint") {
+                hints.push(name);
                 if self.take_punctuation(",").is_none() {
                     break;
                 }
             }
+            let _ = self.expect_punctuation(")");
         }
+        hints
+    }
 
-        let end = self
-            .tokens
-            .get(self.position.saturating_sub(1))
-            .filter(|token| token.kind != tsql_model::TokenKind::Eof)
-            .map_or(select.span.end, |token| token.span.end);
-        Ok(SelectStatement {
-            items,
-            from,
-            where_clause,
-            order_by,
-            span: Span::new(select.span.start, end).expect("consumed tokens preserve order"),
+    fn optional_from_alias(&mut self) -> Option<Alias> {
+        let explicit = self.take_keyword("AS").is_some();
+        if !explicit && !self.at_identifier() {
+            return None;
+        }
+        let start = if explicit {
+            self.previous_span().start
+        } else {
+            self.current().span.start
+        };
+        let name = self.take_identifier()?;
+        let end = name.span.end;
+        Some(Alias {
+            name,
+            explicit,
+            span: Span::new(start, end).expect("alias tokens preserve order"),
         })
+    }
+
+    fn required_alias(&mut self) -> Alias {
+        if let Some(alias) = self.optional_from_alias() {
+            alias
+        } else {
+            self.expected_token("derived table alias", self.current().span);
+            Alias {
+                explicit: false,
+                name: Identifier {
+                    text: String::new(),
+                    span: self.current().span,
+                },
+                span: self.current().span,
+            }
+        }
+    }
+
+    fn parse_alias_columns(&mut self) -> Vec<Identifier> {
+        let mut columns = Vec::new();
+        if self.take_punctuation("(").is_some() {
+            while let Some(column) = self.take_identifier() {
+                columns.push(column);
+                if self.take_punctuation(",").is_none() {
+                    break;
+                }
+            }
+            let _ = self.expect_punctuation(")");
+        }
+        columns
+    }
+
+    pub(super) fn parse_order_by_list(
+        &mut self,
+        destination: &mut Vec<OrderByItem>,
+    ) -> Result<(), EngineError> {
+        loop {
+            let Some(expression) = self.parse_expression(0)? else {
+                self.synchronize_after_expression();
+                break;
+            };
+            let direction = if self.take_keyword("ASC").is_some() {
+                Some(SortDirection::Ascending)
+            } else if self.take_keyword("DESC").is_some() {
+                Some(SortDirection::Descending)
+            } else {
+                None
+            };
+            destination.push(OrderByItem {
+                span: Span::new(expression.span().start, self.previous_span().end)
+                    .expect("ORDER BY tokens preserve order"),
+                expression,
+                direction,
+            });
+            if self.take_punctuation(",").is_none() {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    fn parse_offset_fetch(&mut self) -> Result<Option<OffsetFetch>, EngineError> {
+        let Some(offset_token) = self.take_keyword("OFFSET") else {
+            return Ok(None);
+        };
+        let offset = self.parse_expression(0)?.unwrap_or_else(|| {
+            Expression::Literal(Literal {
+                kind: LiteralKind::Number,
+                text: "0".to_owned(),
+                span: self.current().span,
+            })
+        });
+        if self.take_keyword("ROWS").is_none() {
+            let _ = self.expect_keyword("ROW");
+        }
+        let mut fetch_rows = false;
+        let fetch = if self.take_keyword("FETCH").is_some() {
+            let first = if self.take_keyword("FIRST").is_some() {
+                true
+            } else {
+                let _ = self.expect_keyword("NEXT");
+                false
+            };
+            let expression = self.parse_expression(0)?;
+            if self.take_keyword("ROWS").is_some() {
+                fetch_rows = true;
+            } else {
+                let _ = self.expect_keyword("ROW");
+            }
+            if self.take_keyword("ONLY").is_some() {
+                // `ONLY` is currently the only supported fetch terminator.
+            } else {
+                let _ = self.expect_keyword("ONLY");
+            }
+            Some((expression, first))
+        } else {
+            None
+        };
+        let end = self.previous_span().end;
+        let first = fetch.as_ref().is_some_and(|value| value.1);
+        let fetch = fetch.and_then(|value| value.0);
+        Ok(Some(OffsetFetch {
+            offset,
+            fetch,
+            first,
+            fetch_rows,
+            span: Span::new(offset_token.span.start, end)
+                .expect("OFFSET/FETCH tokens preserve order"),
+        }))
+    }
+
+    fn parse_for_clause(&mut self) -> Option<ForClause> {
+        self.take_keyword("FOR")?;
+        if self.take_keyword("JSON").is_some() {
+            if self.take_keyword("PATH").is_some() {
+                Some(ForClause::JsonPath)
+            } else {
+                let _ = self.expect_keyword("AUTO");
+                Some(ForClause::JsonAuto)
+            }
+        } else {
+            let _ = self.expect_keyword("XML");
+            if self.take_keyword("AUTO").is_some() {
+                Some(ForClause::XmlAuto)
+            } else if self.take_keyword("PATH").is_some() {
+                Some(ForClause::XmlPath)
+            } else if self.take_keyword("EXPLICIT").is_some() {
+                Some(ForClause::XmlExplicit)
+            } else {
+                let _ = self.expect_keyword("RAW");
+                Some(ForClause::XmlRaw)
+            }
+        }
+    }
+
+    fn parse_option_clause(&mut self) -> Result<Vec<Expression>, EngineError> {
+        if self.take_keyword("OPTION").is_none() {
+            return Ok(Vec::new());
+        }
+        let _ = self.expect_punctuation("(");
+        let mut options = Vec::new();
+        self.parse_expression_list(&mut options)?;
+        let _ = self.expect_punctuation(")");
+        Ok(options)
     }
 
     pub(super) fn parse_name(&mut self, description: &str) -> Option<Name> {
         let first = self.current();
-        if first.kind != tsql_model::TokenKind::Identifier {
+        if first.kind != TokenKind::Identifier {
             self.expected_token(description, first.span);
             return None;
         }
-
         let mut parts = Vec::new();
         loop {
-            let token = self.current();
-            parts.push(Identifier {
-                text: token.text.clone(),
-                span: token.span,
-            });
-            self.advance();
+            parts.push(self.take_identifier()?);
             if self.take_punctuation(".").is_none() {
                 break;
             }
-            if self.current().kind != tsql_model::TokenKind::Identifier {
+            if self.current().kind == TokenKind::Operator && self.current().text == "*" {
+                self.position = self.position.saturating_sub(1);
+                break;
+            }
+            if self.current().kind != TokenKind::Identifier {
                 self.expected_token("identifier after `.`", self.current().span);
                 break;
             }
         }
-
         let start = parts[0].span.start;
         let end = parts.last().map_or(start, |part| part.span.end);
         Some(Name {
@@ -112,7 +656,15 @@ impl ParserState<'_> {
             && !self.at_punctuation(";")
             && !self.at_keyword("FROM")
             && !self.at_keyword("WHERE")
+            && !self.at_keyword("GROUP")
+            && !self.at_keyword("HAVING")
             && !self.at_keyword("ORDER")
+            && !self.at_keyword("OFFSET")
+            && !self.at_keyword("FOR")
+            && !self.at_keyword("OPTION")
+            && !self.at_keyword("UNION")
+            && !self.at_keyword("INTERSECT")
+            && !self.at_keyword("EXCEPT")
             && !self.at_punctuation(")")
             && !self.is_go_separator()
         {
@@ -121,6 +673,34 @@ impl ParserState<'_> {
     }
 
     pub(super) fn expected_token(&mut self, expected: &str, span: Span) {
-        self.error(EXPECTED_TOKEN, format!("expected {expected}"), span);
+        self.error(super::EXPECTED_TOKEN, format!("expected {expected}"), span);
     }
+
+    pub(super) fn take_identifier(&mut self) -> Option<Identifier> {
+        if !self.at_identifier() {
+            return None;
+        }
+        let token = self.advance();
+        Some(Identifier {
+            text: token.text,
+            span: token.span,
+        })
+    }
+
+    pub(super) fn at_identifier(&self) -> bool {
+        self.current().kind == TokenKind::Identifier
+    }
+
+    fn query_end(&self, fallback: usize) -> usize {
+        self.tokens
+            .get(self.position.saturating_sub(1))
+            .filter(|token| token.kind != TokenKind::Eof)
+            .map_or(fallback, |token| token.span.end)
+    }
+}
+
+fn source_start(tokens: &[tsql_model::Token], position: usize) -> usize {
+    tokens
+        .get(position.saturating_sub(1))
+        .map_or(0, |token| token.span.start)
 }

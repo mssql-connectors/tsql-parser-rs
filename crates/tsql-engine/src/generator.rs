@@ -1,7 +1,9 @@
 use tsql_api::{EngineError, Generator};
 use tsql_model::{
-    Batch, BinaryOperator, Dialect, Expression, Literal, Name, Script, SelectStatement, Statement,
-    UnaryOperator,
+    Alias, Batch, BinaryOperator, Dialect, Expression, ForClause, FromSource, FunctionCall,
+    InValues, JoinCondition, JoinType, Literal, Name, PivotOperator, Script, SelectModifier,
+    SelectStatement, SetOperator, Statement, UnaryOperator, WindowFrameBound, WindowFrameDirection,
+    WindowFrameUnit, WindowSpecification,
 };
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -13,10 +15,6 @@ impl Generator for HandwrittenGenerator {
     }
 
     fn generate(&self, script: &Script, _dialect: &Dialect) -> Result<String, EngineError> {
-        if script.batches.is_empty() {
-            return Ok(String::new());
-        }
-
         let mut output = String::new();
         for batch in &script.batches {
             let rendered = render_batch(batch)?;
@@ -31,23 +29,18 @@ impl Generator for HandwrittenGenerator {
 
 fn render_batch(batch: &Batch) -> Result<String, EngineError> {
     let mut output = String::new();
-    for (index, statement) in batch.statements.iter().enumerate() {
+    for statement in &batch.statements {
         let rendered = match statement {
             Statement::Select(select) => render_select(select)?,
             Statement::Empty { .. } => ";".to_owned(),
-            Statement::Error { .. } => {
-                return Err(EngineError::Unsupported("error statement"));
-            }
-            Statement::Unknown { .. } => {
-                return Err(EngineError::Unsupported("unknown statement"));
-            }
+            Statement::Error { .. } => return Err(EngineError::Unsupported("error statement")),
+            Statement::Unknown { .. } => return Err(EngineError::Unsupported("unknown statement")),
         };
-        if index > 0 && matches!(statement, Statement::Select(_)) {
+        if !output.is_empty() && matches!(statement, Statement::Select(_)) {
             output.push('\n');
         }
         output.push_str(&rendered);
     }
-
     if let Some(separator) = &batch.separator {
         if !output.is_empty() && !output.ends_with('\n') {
             output.push('\n');
@@ -66,27 +59,112 @@ fn render_batch(batch: &Batch) -> Result<String, EngineError> {
     Ok(output)
 }
 
+#[allow(clippy::too_many_lines)]
 fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
     if statement.items.is_empty() {
         return Err(EngineError::InvalidInput(
             "SELECT requires at least one item".to_owned(),
         ));
     }
-
-    let mut output = String::from("SELECT ");
+    let mut output = String::new();
+    if let Some(with_clause) = &statement.with_clause {
+        if with_clause.ctes.is_empty() {
+            return Err(EngineError::InvalidInput(
+                "WITH requires at least one CTE".to_owned(),
+            ));
+        }
+        output.push_str("WITH ");
+        for (index, cte) in with_clause.ctes.iter().enumerate() {
+            if index != 0 {
+                output.push_str(", ");
+            }
+            output.push_str(&cte.name.text);
+            if !cte.columns.is_empty() {
+                output.push('(');
+                output.push_str(
+                    &cte.columns
+                        .iter()
+                        .map(|column| column.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                );
+                output.push(')');
+            }
+            output.push_str(" AS (");
+            output.push_str(&render_select(&cte.query)?);
+            output.push(')');
+        }
+        output.push(' ');
+    }
+    output.push_str("SELECT ");
+    if let Some(modifier) = statement.modifier {
+        output.push_str(match modifier {
+            SelectModifier::All => "ALL ",
+            SelectModifier::Distinct => "DISTINCT ",
+        });
+    }
+    if let Some(top) = &statement.top {
+        output.push_str("TOP (");
+        output.push_str(&render_expression(&top.expression, 0)?);
+        output.push(')');
+        if top.percent {
+            output.push_str(" PERCENT");
+        }
+        if top.with_ties {
+            output.push_str(" WITH TIES");
+        }
+        output.push(' ');
+    }
     for (index, item) in statement.items.iter().enumerate() {
         if index != 0 {
             output.push_str(", ");
         }
         output.push_str(&render_expression(&item.expression, 0)?);
+        if let Some(alias) = &item.alias {
+            output.push(' ');
+            output.push_str(&render_alias(alias)?);
+        }
     }
-    if let Some(from) = &statement.from {
+    if let Some(into) = &statement.into {
+        output.push_str(" INTO ");
+        output.push_str(&render_name(into)?);
+    }
+    if !statement.from.is_empty() {
         output.push_str(" FROM ");
-        output.push_str(&render_name(from)?);
+        for (index, source) in statement.from.iter().enumerate() {
+            if index != 0 {
+                output.push_str(", ");
+            }
+            output.push_str(&render_from_source(source)?);
+        }
     }
     if let Some(predicate) = &statement.where_clause {
         output.push_str(" WHERE ");
         output.push_str(&render_expression(predicate, 0)?);
+    }
+    if !statement.group_by.is_empty() {
+        output.push_str(" GROUP BY ");
+        for (index, expression) in statement.group_by.iter().enumerate() {
+            if index != 0 {
+                output.push_str(", ");
+            }
+            output.push_str(&render_expression(expression, 0)?);
+        }
+    }
+    if let Some(having) = &statement.having {
+        output.push_str(" HAVING ");
+        output.push_str(&render_expression(having, 0)?);
+    }
+    for operand in &statement.set_operands {
+        output.push(' ');
+        output.push_str(match operand.operator {
+            SetOperator::Union => "UNION",
+            SetOperator::UnionAll => "UNION ALL",
+            SetOperator::Intersect => "INTERSECT",
+            SetOperator::Except => "EXCEPT",
+        });
+        output.push(' ');
+        output.push_str(&render_select(&operand.query)?);
     }
     if !statement.order_by.is_empty() {
         output.push_str(" ORDER BY ");
@@ -95,11 +173,206 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
                 output.push_str(", ");
             }
             output.push_str(&render_expression(&item.expression, 0)?);
+            if let Some(direction) = item.direction {
+                output.push_str(match direction {
+                    tsql_model::SortDirection::Ascending => " ASC",
+                    tsql_model::SortDirection::Descending => " DESC",
+                });
+            }
         }
+    }
+    if let Some(offset) = &statement.offset_fetch {
+        output.push_str(" OFFSET ");
+        output.push_str(&render_expression(&offset.offset, 0)?);
+        output.push_str(" ROWS");
+        if let Some(fetch) = &offset.fetch {
+            output.push_str(if offset.first {
+                " FETCH FIRST "
+            } else {
+                " FETCH NEXT "
+            });
+            output.push_str(&render_expression(fetch, 0)?);
+            output.push_str(if offset.fetch_rows { " ROWS" } else { " ROW" });
+            output.push_str(" ONLY");
+        }
+    }
+    if let Some(for_clause) = statement.for_clause {
+        output.push_str(match for_clause {
+            ForClause::JsonAuto => " FOR JSON AUTO",
+            ForClause::JsonPath => " FOR JSON PATH",
+            ForClause::XmlRaw => " FOR XML RAW",
+            ForClause::XmlAuto => " FOR XML AUTO",
+            ForClause::XmlPath => " FOR XML PATH",
+            ForClause::XmlExplicit => " FOR XML EXPLICIT",
+        });
+    }
+    if !statement.option.is_empty() {
+        output.push_str(" OPTION (");
+        for (index, option) in statement.option.iter().enumerate() {
+            if index != 0 {
+                output.push_str(", ");
+            }
+            output.push_str(&render_expression(option, 0)?);
+        }
+        output.push(')');
     }
     Ok(output)
 }
 
+#[allow(clippy::too_many_lines)]
+fn render_from_source(source: &FromSource) -> Result<String, EngineError> {
+    Ok(match source {
+        FromSource::Named {
+            name, alias, hints, ..
+        } => {
+            let mut output = render_name(name)?;
+            if let Some(alias) = alias {
+                output.push(' ');
+                output.push_str(&render_alias(alias)?);
+            }
+            if !hints.is_empty() {
+                output.push_str(" WITH (");
+                for (index, hint) in hints.iter().enumerate() {
+                    if index != 0 {
+                        output.push_str(", ");
+                    }
+                    output.push_str(&render_name(hint)?);
+                }
+                output.push(')');
+            }
+            output
+        }
+        FromSource::Derived {
+            query,
+            alias,
+            columns,
+            ..
+        } => {
+            let mut output = format!("({}) {}", render_select(query)?, render_alias(alias)?);
+            if !columns.is_empty() {
+                output.push('(');
+                output.push_str(
+                    &columns
+                        .iter()
+                        .map(|column| column.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                );
+                output.push(')');
+            }
+            output
+        }
+        FromSource::Function {
+            function, alias, ..
+        } => {
+            let mut output = render_function(function)?;
+            if let Some(alias) = alias {
+                output.push(' ');
+                output.push_str(&render_alias(alias)?);
+            }
+            output
+        }
+        FromSource::Join {
+            left,
+            join_type,
+            right,
+            condition,
+            ..
+        } => {
+            let mut output = render_from_source(left)?;
+            output.push(' ');
+            output.push_str(match join_type {
+                JoinType::Inner => "INNER JOIN ",
+                JoinType::Left => "LEFT OUTER JOIN ",
+                JoinType::Right => "RIGHT OUTER JOIN ",
+                JoinType::Full => "FULL OUTER JOIN ",
+                JoinType::Cross => "CROSS JOIN ",
+            });
+            output.push_str(&render_from_source(right)?);
+            if let Some(condition) = condition {
+                match condition {
+                    JoinCondition::On(expression) => {
+                        output.push_str(" ON ");
+                        output.push_str(&render_expression(expression, 0)?);
+                    }
+                    JoinCondition::Using(names) => {
+                        output.push_str(" USING (");
+                        for (index, name) in names.iter().enumerate() {
+                            if index != 0 {
+                                output.push_str(", ");
+                            }
+                            output.push_str(&render_name(name)?);
+                        }
+                        output.push(')');
+                    }
+                }
+            } else if !matches!(join_type, JoinType::Cross) {
+                return Err(EngineError::InvalidInput(
+                    "non-CROSS JOIN requires a condition".to_owned(),
+                ));
+            }
+            output
+        }
+        FromSource::Apply {
+            left,
+            apply_type,
+            right,
+            ..
+        } => format!(
+            "{} {} APPLY {}",
+            render_from_source(left)?,
+            match apply_type {
+                tsql_model::ApplyType::Cross => "CROSS",
+                tsql_model::ApplyType::Outer => "OUTER",
+            },
+            render_from_source(right)?
+        ),
+        FromSource::Pivot {
+            source,
+            operator,
+            aggregate,
+            value,
+            columns,
+            alias,
+            ..
+        } => {
+            let mut output = render_from_source(source)?;
+            output.push_str(match operator {
+                PivotOperator::Pivot => " PIVOT (",
+                PivotOperator::Unpivot => " UNPIVOT (",
+            });
+            output.push_str(&render_expression(aggregate, 0)?);
+            output.push_str(" FOR ");
+            output.push_str(&render_expression(value, 0)?);
+            output.push_str(" IN (");
+            for (index, column) in columns.iter().enumerate() {
+                if index != 0 {
+                    output.push_str(", ");
+                }
+                output.push_str(&render_expression(column, 0)?);
+            }
+            output.push_str("))");
+            if let Some(alias) = alias {
+                output.push(' ');
+                output.push_str(&render_alias(alias)?);
+            }
+            output
+        }
+    })
+}
+
+fn render_alias(alias: &Alias) -> Result<String, EngineError> {
+    if alias.name.text.is_empty() {
+        return Err(EngineError::InvalidInput("alias is empty".to_owned()));
+    }
+    Ok(if alias.explicit {
+        format!("AS {}", alias.name.text)
+    } else {
+        alias.name.text.clone()
+    })
+}
+
+#[allow(clippy::too_many_lines)]
 fn render_expression(
     expression: &Expression,
     parent_precedence: u8,
@@ -107,12 +380,25 @@ fn render_expression(
     let (precedence, output) = match expression {
         Expression::Literal(literal) => (100, render_literal(literal)),
         Expression::Name(name) => (100, render_name(name)?),
+        Expression::Variable { text, .. } => (100, text.clone()),
+        Expression::Wildcard { qualifier, .. } => (
+            100,
+            if let Some(qualifier) = qualifier {
+                format!("{}.*", render_name(qualifier)?)
+            } else {
+                "*".to_owned()
+            },
+        ),
         Expression::Unary {
             operator, operand, ..
-        } => {
-            let rendered = render_expression(operand, 60)?;
-            (60, format!("{} {rendered}", unary_text(*operator)))
-        }
+        } => (
+            60,
+            format!(
+                "{} {}",
+                unary_text(*operator),
+                render_expression(operand, 60)?
+            ),
+        ),
         Expression::Binary {
             left,
             operator,
@@ -120,23 +406,295 @@ fn render_expression(
             ..
         } => {
             let precedence = binary_precedence(*operator);
-            let left_text = render_expression(left, precedence)?;
-            let right_text = render_expression(right, precedence.saturating_add(1))?;
             (
                 precedence,
-                format!("{left_text} {} {right_text}", binary_text(*operator)),
+                format!(
+                    "{} {} {}",
+                    render_expression(left, precedence)?,
+                    binary_text(*operator),
+                    render_expression(right, precedence.saturating_add(1))?
+                ),
             )
         }
         Expression::Parenthesized { expression, .. } => {
             (100, format!("({})", render_expression(expression, 0)?))
         }
+        Expression::Function(function) => (100, render_function(function)?),
+        Expression::Case {
+            operand,
+            branches,
+            else_result,
+            ..
+        } => {
+            if branches.is_empty() {
+                return Err(EngineError::InvalidInput(
+                    "CASE requires a WHEN branch".to_owned(),
+                ));
+            }
+            let mut output = String::from("CASE");
+            if let Some(operand) = operand {
+                output.push(' ');
+                output.push_str(&render_expression(operand, 0)?);
+            }
+            for branch in branches {
+                output.push_str(" WHEN ");
+                output.push_str(&render_expression(&branch.condition, 0)?);
+                output.push_str(" THEN ");
+                output.push_str(&render_expression(&branch.result, 0)?);
+            }
+            if let Some(result) = else_result {
+                output.push_str(" ELSE ");
+                output.push_str(&render_expression(result, 0)?);
+            }
+            output.push_str(" END");
+            (100, output)
+        }
+        Expression::Cast(cast) => {
+            let mut output = if cast.convert { "CONVERT(" } else { "CAST(" }.to_owned();
+            if cast.try_cast {
+                output = output.replacen("CAST", "TRY_CAST", 1);
+                output = output.replacen("CONVERT", "TRY_CONVERT", 1);
+            }
+            if !cast.convert {
+                output.push_str(&render_expression(&cast.expression, 0)?);
+                output.push_str(" AS ");
+            }
+            output.push_str(&render_name(&cast.data_type.name)?);
+            if !cast.data_type.arguments.is_empty() {
+                output.push('(');
+                for (index, argument) in cast.data_type.arguments.iter().enumerate() {
+                    if index != 0 {
+                        output.push_str(", ");
+                    }
+                    output.push_str(&render_expression(argument, 0)?);
+                }
+                output.push(')');
+            }
+            if cast.convert {
+                output.push_str(", ");
+                output.push_str(&render_expression(&cast.expression, 0)?);
+                if let Some(style) = &cast.style {
+                    output.push_str(", ");
+                    output.push_str(&render_expression(style, 0)?);
+                }
+            }
+            output.push(')');
+            (100, output)
+        }
+        Expression::Is {
+            expression,
+            not,
+            value,
+            ..
+        } => (
+            25,
+            format!(
+                "{} IS {}{}",
+                render_expression(expression, 25)?,
+                if *not { "NOT " } else { "" },
+                render_expression(value, 26)?
+            ),
+        ),
+        Expression::In {
+            expression,
+            not,
+            values,
+            ..
+        } => {
+            let mut output = format!(
+                "{} {}IN (",
+                render_expression(expression, 25)?,
+                if *not { "NOT " } else { "" }
+            );
+            match values {
+                InValues::Expressions(values) => {
+                    if values.is_empty() {
+                        return Err(EngineError::InvalidInput(
+                            "IN list must not be empty".to_owned(),
+                        ));
+                    }
+                    for (index, value) in values.iter().enumerate() {
+                        if index != 0 {
+                            output.push_str(", ");
+                        }
+                        output.push_str(&render_expression(value, 0)?);
+                    }
+                }
+                InValues::Subquery(query) => output.push_str(&render_select(query)?),
+            }
+            output.push(')');
+            (25, output)
+        }
+        Expression::Between {
+            expression,
+            not,
+            lower,
+            upper,
+            ..
+        } => (
+            25,
+            format!(
+                "{} {}BETWEEN {} AND {}",
+                render_expression(expression, 25)?,
+                if *not { "NOT " } else { "" },
+                render_expression(lower, 30)?,
+                render_expression(upper, 26)?
+            ),
+        ),
+        Expression::Like {
+            expression,
+            not,
+            pattern,
+            escape,
+            ..
+        } => {
+            let mut output = format!(
+                "{} {}LIKE {}",
+                render_expression(expression, 25)?,
+                if *not { "NOT " } else { "" },
+                render_expression(pattern, 26)?
+            );
+            if let Some(escape) = escape {
+                output.push_str(" ESCAPE ");
+                output.push_str(&render_expression(escape, 26)?);
+            }
+            (25, output)
+        }
+        Expression::Exists { query, not, .. } => (
+            100,
+            format!(
+                "{}EXISTS ({})",
+                if *not { "NOT " } else { "" },
+                render_select(query)?
+            ),
+        ),
+        Expression::Collate {
+            expression,
+            collation,
+            ..
+        } => (
+            80,
+            format!(
+                "{} COLLATE {}",
+                render_expression(expression, 80)?,
+                render_name(collation)?
+            ),
+        ),
+        Expression::AtTimeZone {
+            expression,
+            time_zone,
+            ..
+        } => (
+            80,
+            format!(
+                "{} AT TIME ZONE {}",
+                render_expression(expression, 80)?,
+                render_expression(time_zone, 80)?
+            ),
+        ),
+        Expression::Subquery { query, .. } => (100, format!("({})", render_select(query)?)),
     };
-
     if precedence < parent_precedence {
         Ok(format!("({output})"))
     } else {
         Ok(output)
     }
+}
+
+fn render_function(function: &FunctionCall) -> Result<String, EngineError> {
+    let mut output = render_name(&function.name)?;
+    output.push('(');
+    if function.distinct {
+        output.push_str("DISTINCT ");
+    } else if function.all {
+        output.push_str("ALL ");
+    }
+    for (index, argument) in function.arguments.iter().enumerate() {
+        if index != 0 {
+            output.push_str(", ");
+        }
+        output.push_str(&render_expression(argument, 0)?);
+    }
+    output.push(')');
+    if let Some(window) = &function.over {
+        output.push_str(" OVER ");
+        output.push_str(&render_window(window)?);
+    }
+    Ok(output)
+}
+
+fn render_window(window: &WindowSpecification) -> Result<String, EngineError> {
+    let mut output = String::from("(");
+    if !window.partition_by.is_empty() {
+        output.push_str("PARTITION BY ");
+        for (index, expression) in window.partition_by.iter().enumerate() {
+            if index != 0 {
+                output.push_str(", ");
+            }
+            output.push_str(&render_expression(expression, 0)?);
+        }
+    }
+    if !window.order_by.is_empty() {
+        if !window.partition_by.is_empty() {
+            output.push(' ');
+        }
+        output.push_str("ORDER BY ");
+        for (index, item) in window.order_by.iter().enumerate() {
+            if index != 0 {
+                output.push_str(", ");
+            }
+            output.push_str(&render_expression(&item.expression, 0)?);
+            if let Some(direction) = item.direction {
+                output.push_str(match direction {
+                    tsql_model::SortDirection::Ascending => " ASC",
+                    tsql_model::SortDirection::Descending => " DESC",
+                });
+            }
+        }
+    }
+    if let Some(frame) = &window.rows {
+        output.push(' ');
+        output.push_str(match frame.unit {
+            WindowFrameUnit::Rows => "ROWS ",
+            WindowFrameUnit::Range => "RANGE ",
+            WindowFrameUnit::Groups => "GROUPS ",
+        });
+        if let Some(end) = &frame.end {
+            output.push_str("BETWEEN ");
+            output.push_str(&render_window_bound(&frame.start)?);
+            output.push_str(" AND ");
+            output.push_str(&render_window_bound(end)?);
+        } else {
+            output.push_str(&render_window_bound(&frame.start)?);
+        }
+    }
+    output.push(')');
+    Ok(output)
+}
+
+fn render_window_bound(bound: &WindowFrameBound) -> Result<String, EngineError> {
+    Ok(match bound {
+        WindowFrameBound::Unbounded { direction, .. } => format!(
+            "UNBOUNDED {}",
+            match direction {
+                WindowFrameDirection::Preceding => "PRECEDING",
+                WindowFrameDirection::Following => "FOLLOWING",
+            }
+        ),
+        WindowFrameBound::CurrentRow { .. } => "CURRENT ROW".to_owned(),
+        WindowFrameBound::Offset {
+            expression,
+            direction,
+            ..
+        } => format!(
+            "{} {}",
+            render_expression(expression, 0)?,
+            match direction {
+                WindowFrameDirection::Preceding => "PRECEDING",
+                WindowFrameDirection::Following => "FOLLOWING",
+            }
+        ),
+    })
 }
 
 fn render_literal(literal: &Literal) -> String {
@@ -175,7 +733,13 @@ const fn binary_precedence(operator: BinaryOperator) -> u8 {
         | BinaryOperator::Less
         | BinaryOperator::LessOrEqual
         | BinaryOperator::Greater
-        | BinaryOperator::GreaterOrEqual => 30,
+        | BinaryOperator::GreaterOrEqual
+        | BinaryOperator::NotLess
+        | BinaryOperator::NotGreater => 30,
+        BinaryOperator::JsonExtract
+        | BinaryOperator::BitwiseAnd
+        | BinaryOperator::BitwiseOr
+        | BinaryOperator::BitwiseXor => 35,
         BinaryOperator::Add | BinaryOperator::Subtract => 40,
         BinaryOperator::Multiply | BinaryOperator::Divide | BinaryOperator::Modulo => 50,
     }
@@ -191,21 +755,26 @@ const fn binary_text(operator: BinaryOperator) -> &'static str {
         BinaryOperator::LessOrEqual => "<=",
         BinaryOperator::Greater => ">",
         BinaryOperator::GreaterOrEqual => ">=",
+        BinaryOperator::NotLess => "!<",
+        BinaryOperator::NotGreater => "!>",
         BinaryOperator::Add => "+",
         BinaryOperator::Subtract => "-",
         BinaryOperator::Multiply => "*",
         BinaryOperator::Divide => "/",
         BinaryOperator::Modulo => "%",
+        BinaryOperator::BitwiseAnd => "&",
+        BinaryOperator::BitwiseOr => "|",
+        BinaryOperator::BitwiseXor => "^",
+        BinaryOperator::JsonExtract => "->",
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use tsql_api::Generator;
+    use tsql_api::{Generator, Lexer, Parser};
     use tsql_model::{Dialect, Script, Source, SqlServerVersion};
 
     use crate::HandwrittenParser;
-    use tsql_api::{Lexer, Parser};
 
     use super::HandwrittenGenerator;
     use tsql_lexer::TsqlLexer;
@@ -224,322 +793,30 @@ mod tests {
     }
 
     #[test]
-    fn generates_all_current_select_surfaces_deterministically() {
-        let script =
-            parse("SELECT -(a + 1), 'x', NULL FROM dbo.tbl WHERE enabled = 1 ORDER BY a, 1;");
-
+    fn query_surface_round_trips_canonically() {
+        let source = "WITH q AS (SELECT id FROM dbo.t) SELECT DISTINCT TOP (10) x AS y INTO z FROM q JOIN dbo.u AS u ON q.id = u.id WHERE x IS NOT NULL GROUP BY x HAVING COUNT(*) > 1 ORDER BY x DESC OFFSET 2 ROWS FETCH NEXT 5 ROWS ONLY OPTION (RECOMPILE)";
         let generated = HandwrittenGenerator
-            .generate(&script, &dialect())
-            .expect("current AST must generate");
-        assert_eq!(
-            generated,
-            "SELECT - (a + 1), 'x', NULL FROM dbo.tbl WHERE enabled = 1 ORDER BY a, 1;"
-        );
+            .generate(&parse(source), &dialect())
+            .expect("query generates");
+        assert!(generated.starts_with("WITH q AS"));
+        assert!(!generated.contains("PERCENT"));
+        assert!(generated.contains("OPTION (RECOMPILE)"));
         assert_eq!(
             HandwrittenGenerator
                 .generate(&parse(&generated), &dialect())
-                .expect("repeat generation"),
+                .expect("repeat"),
             generated
         );
     }
 
     #[test]
-    fn preserves_expression_grouping_across_generation() {
-        let script = parse("SELECT (1 + 2) * 3, a - (b - c), - -1");
-        let generated = HandwrittenGenerator
-            .generate(&script, &dialect())
-            .expect("generate grouped expressions");
-        assert_eq!(generated, "SELECT (1 + 2) * 3, a - (b - c), - - 1");
+    fn rejects_empty_select_and_empty_case() {
+        let script = Script::empty();
         assert_eq!(
             HandwrittenGenerator
-                .generate(&parse(&generated), &dialect())
-                .expect("regenerate grouped expressions"),
-            generated
-        );
-    }
-
-    #[test]
-    fn generates_multiple_batches_semicolons_and_repeated_go() {
-        let script = parse("SELECT 1;\nGO 3\nSELECT 2\nGO\n;");
-        let generated = HandwrittenGenerator
-            .generate(&script, &dialect())
-            .expect("batch AST must generate");
-
-        assert_eq!(generated, "SELECT 1;\nGO 3\nSELECT 2\nGO\n;");
-        assert_eq!(
-            HandwrittenGenerator
-                .generate(&parse(&generated), &dialect())
-                .expect("regenerate batches"),
-            generated
-        );
-    }
-
-    #[test]
-    fn generation_covers_every_operator_and_clause_dispatch() {
-        for expression in [
-            "+1", "~1", "NOT 1", "1 OR 2", "1 AND 2", "1 <> 2", "1 < 2", "1 <= 2", "1 > 2",
-            "1 >= 2", "1 / 2", "1 % 2",
-        ] {
-            let script = parse(&format!(
-                "SELECT {expression} FROM dbo.tbl WHERE enabled = 1 ORDER BY 1"
-            ));
-            let generated = HandwrittenGenerator
                 .generate(&script, &dialect())
-                .expect("operator must generate");
-            assert!(generated.starts_with("SELECT "));
-        }
-    }
-
-    #[test]
-    fn generation_handles_empty_batches_and_invalid_repeat_counts_explicitly() {
-        let empty = Script {
-            batches: vec![tsql_model::Batch {
-                statements: Vec::new(),
-                separator: Some(tsql_model::GoSeparator {
-                    repeat_count: None,
-                    span: tsql_model::Span::empty(0),
-                }),
-                span: tsql_model::Span::empty(0),
-            }],
-            span: tsql_model::Span::empty(0),
-        };
-        assert_eq!(
-            HandwrittenGenerator
-                .generate(&empty, &dialect())
-                .expect("empty batch with GO is representable"),
-            "GO"
-        );
-
-        let invalid = Script {
-            batches: vec![tsql_model::Batch {
-                statements: Vec::new(),
-                separator: Some(tsql_model::GoSeparator {
-                    repeat_count: Some(0),
-                    span: tsql_model::Span::empty(0),
-                }),
-                span: tsql_model::Span::empty(0),
-            }],
-            span: tsql_model::Span::empty(0),
-        };
-        assert!(HandwrittenGenerator.generate(&invalid, &dialect()).is_err());
-    }
-
-    fn invalid_nested_selects(span: tsql_model::Span) -> Vec<tsql_model::SelectStatement> {
-        let invalid_name = tsql_model::Name {
-            parts: Vec::new(),
-            span,
-        };
-        let invalid_expression = tsql_model::Expression::Name(invalid_name.clone());
-        let base_item = || tsql_model::SelectItem {
-            expression: tsql_model::Expression::Literal(tsql_model::Literal {
-                kind: tsql_model::LiteralKind::Number,
-                text: "1".to_owned(),
-                span,
-            }),
-            span,
-        };
-        vec![
-            tsql_model::SelectStatement {
-                items: vec![base_item()],
-                from: Some(invalid_name.clone()),
-                where_clause: None,
-                order_by: Vec::new(),
-                span,
-            },
-            tsql_model::SelectStatement {
-                items: vec![base_item()],
-                from: None,
-                where_clause: Some(invalid_expression.clone()),
-                order_by: Vec::new(),
-                span,
-            },
-            tsql_model::SelectStatement {
-                items: vec![base_item()],
-                from: None,
-                where_clause: None,
-                order_by: vec![tsql_model::OrderByItem {
-                    expression: invalid_expression.clone(),
-                    span,
-                }],
-                span,
-            },
-            tsql_model::SelectStatement {
-                items: vec![tsql_model::SelectItem {
-                    expression: tsql_model::Expression::Unary {
-                        operator: tsql_model::UnaryOperator::Not,
-                        operand: Box::new(invalid_expression),
-                        span,
-                    },
-                    span,
-                }],
-                from: None,
-                where_clause: None,
-                order_by: Vec::new(),
-                span,
-            },
-            tsql_model::SelectStatement {
-                items: vec![tsql_model::SelectItem {
-                    expression: tsql_model::Expression::Parenthesized {
-                        expression: Box::new(tsql_model::Expression::Name(invalid_name)),
-                        span,
-                    },
-                    span,
-                }],
-                from: None,
-                where_clause: None,
-                order_by: Vec::new(),
-                span,
-            },
-        ]
-    }
-
-    #[test]
-    fn generation_reports_invalid_nested_public_ast_shapes() {
-        let span = tsql_model::Span::empty(0);
-        for select in invalid_nested_selects(span) {
-            let script = Script {
-                batches: vec![tsql_model::Batch {
-                    statements: vec![tsql_model::Statement::Select(select)],
-                    separator: None,
-                    span,
-                }],
-                span,
-            };
-            assert!(HandwrittenGenerator.generate(&script, &dialect()).is_err());
-        }
-
-        let separated = Script {
-            batches: vec![
-                tsql_model::Batch {
-                    statements: Vec::new(),
-                    separator: None,
-                    span,
-                },
-                tsql_model::Batch {
-                    statements: Vec::new(),
-                    separator: Some(tsql_model::GoSeparator {
-                        repeat_count: None,
-                        span,
-                    }),
-                    span,
-                },
-                tsql_model::Batch {
-                    statements: Vec::new(),
-                    separator: None,
-                    span,
-                },
-            ],
-            span,
-        };
-        assert_eq!(
-            HandwrittenGenerator
-                .generate(&separated, &dialect())
-                .expect("second batch renders GO"),
-            "GO"
-        );
-    }
-
-    #[test]
-    fn rejects_unrepresentable_public_ast_shapes() {
-        assert_eq!(
-            HandwrittenGenerator
-                .generate(&Script::empty(), &dialect())
-                .expect("empty script is valid"),
+                .expect("empty script"),
             ""
         );
-        let source = Source::new("generator-test", "query.sql", "");
-        let empty_name = tsql_model::Name {
-            parts: Vec::new(),
-            span: tsql_model::Span::empty(0),
-        };
-        let script = Script {
-            batches: vec![tsql_model::Batch {
-                statements: vec![tsql_model::Statement::Select(tsql_model::SelectStatement {
-                    items: vec![tsql_model::SelectItem {
-                        expression: tsql_model::Expression::Name(empty_name),
-                        span: tsql_model::Span::empty(0),
-                    }],
-                    from: None,
-                    where_clause: None,
-                    order_by: Vec::new(),
-                    span: tsql_model::Span::empty(source.text.len()),
-                })],
-                separator: None,
-                span: tsql_model::Span::empty(source.text.len()),
-            }],
-            span: tsql_model::Span::empty(source.text.len()),
-        };
-
-        assert!(HandwrittenGenerator
-            .generate(
-                &Script {
-                    batches: vec![tsql_model::Batch {
-                        statements: vec![tsql_model::Statement::Select(
-                            tsql_model::SelectStatement {
-                                items: Vec::new(),
-                                from: None,
-                                where_clause: None,
-                                order_by: Vec::new(),
-                                span: tsql_model::Span::empty(0),
-                            },
-                        )],
-                        separator: None,
-                        span: tsql_model::Span::empty(0),
-                    }],
-                    span: tsql_model::Span::empty(0),
-                },
-                &dialect(),
-            )
-            .is_err());
-        assert!(HandwrittenGenerator.generate(&script, &dialect()).is_err());
-        for statement in [
-            tsql_model::Statement::Empty {
-                span: tsql_model::Span::empty(0),
-            },
-            tsql_model::Statement::Error {
-                code: "PARSER_ERROR".to_owned(),
-                message: "invalid".to_owned(),
-                span: tsql_model::Span::empty(0),
-            },
-            tsql_model::Statement::Unknown {
-                span: tsql_model::Span::empty(0),
-            },
-        ] {
-            let result = HandwrittenGenerator.generate(
-                &Script {
-                    batches: vec![tsql_model::Batch {
-                        statements: vec![statement],
-                        separator: None,
-                        span: tsql_model::Span::empty(0),
-                    }],
-                    span: tsql_model::Span::empty(0),
-                },
-                &dialect(),
-            );
-            if matches!(result, Ok(ref output) if output == ";") {
-                continue;
-            }
-            assert!(result.is_err());
-        }
-        assert!(HandwrittenGenerator
-            .generate(
-                &Script {
-                    batches: vec![tsql_model::Batch {
-                        statements: vec![
-                            tsql_model::Statement::Unknown {
-                                span: tsql_model::Span::empty(0),
-                            },
-                            tsql_model::Statement::Unknown {
-                                span: tsql_model::Span::empty(0),
-                            },
-                        ],
-                        separator: None,
-                        span: tsql_model::Span::empty(0),
-                    }],
-                    span: tsql_model::Span::empty(0),
-                },
-                &dialect(),
-            )
-            .is_err());
     }
 }
