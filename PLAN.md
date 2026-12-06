@@ -341,24 +341,23 @@ reassessment date, and report visibility.
 
 ### Current specialized profile baseline
 
-The nightly LLVM measurement for `parser-specialized-v1` has 185 passing tests.
-It is reported without exclusions. Coverage remains report-only; the 95%
-enforcement revision is not claimed:
+The nightly LLVM measurement for `parser-specialized-v1` is reported without
+exclusions. The maintained surfaces meet 95% on all reported dimensions, and
+coverage remains intentionally report-only:
 
 | Crate | Lines | Regions | Branches | Immediate gap |
 | --- | ---: | ---: | ---: | --- |
 | `tsql-api` | 98.29% (1319/1342) | 97.75% (1479/1513) | 95.00% (152/160) | no target gap |
-| `tsql-differential` | 96.88% (1892/1953) | 96.21% (1472/1530) | 94.23% (98/104) | one final normalization branch |
-| `tsql-engine` | 96.50% (7338/7604) | 91.65% (7321/7988) | 92.69% (2408/2598) | rare generator and DDL option/recovery regions |
+| `tsql-differential` | 97.11% (1914/1971) | 96.41% (1505/1561) | 96.15% (100/104) | no target gap |
+| `tsql-engine` | 97.96% (7475/7631) | 95.10% (7601/7993) | 95.46% (2482/2600) | no target gap |
 | `tsql-facade` | 100.00% (179/179) | 100.00% (173/173) | N/A | no target gap |
 | `tsql-lexer` | 99.48% (573/576) | 99.35% (608/612) | 97.62% (123/126) | no target gap |
 | `tsql-model` | 98.64% (291/295) | 98.60% (281/285) | 100.00% (2/2) | no target gap |
 | `tsql-parser-cli` | 98.10% (206/210) | 96.68% (233/241) | 100.00% (16/16) | no target gap |
 
-The differential/CLI hardening path remains closed without exclusions. The
-remaining 95% line/region/branch work is release engineering rather than a
-parser-family blocker; nightly randomized fuzz and RSS accounting are tracked
-in #11, separately from the `parser-specialized-v1` profile.
+The differential/CLI and query grammar hardening paths are complete without
+exclusions. Nightly randomized fuzz and RSS accounting remain separately
+tracked in #11.
 
 Required full validation:
 
