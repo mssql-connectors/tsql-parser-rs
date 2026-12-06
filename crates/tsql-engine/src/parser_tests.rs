@@ -1,7 +1,7 @@
 use tsql_api::{EngineError, LexOutput, ParseOutput, Parser};
 use tsql_model::{
     BinaryOperator, Diagnostic, Dialect, Expression, LiteralKind, Source, Span, SqlServerVersion,
-    Statement, Token, TokenKind, UnaryOperator,
+    Statement, Token, TokenKind, Trivia, TriviaKind, UnaryOperator,
 };
 
 use super::{HandwrittenParser, ParserState};
@@ -16,11 +16,20 @@ fn parse(sql: &str, tokens: &[(&str, TokenKind)]) -> Result<ParseOutput, EngineE
             .unwrap_or_else(|| panic!("token `{text}` must occur in source"));
         let start = cursor + relative;
         let end = start + text.len();
+        let leading_trivia = if start > cursor {
+            vec![Trivia {
+                kind: TriviaKind::Whitespace,
+                span: Span::new(cursor, start).expect("trivia span is valid"),
+                text: source.text[cursor..start].to_owned(),
+            }]
+        } else {
+            Vec::new()
+        };
         lexed_tokens.push(Token {
             kind: *kind,
             span: Span::new(start, end).expect("test token span is valid"),
             text: (*text).to_owned(),
-            leading_trivia: Vec::new(),
+            leading_trivia,
         });
         cursor = end;
     }
@@ -658,6 +667,51 @@ fn rejects_lex_output_without_an_eof_token() {
         error,
         EngineError::InvalidInput("lex output must end with an EOF token".to_owned())
     );
+}
+
+#[test]
+fn rejects_gaps_and_tampered_trivia_in_injected_token_streams() {
+    for leading_trivia in [
+        Vec::new(),
+        vec![Trivia {
+            kind: TriviaKind::Whitespace,
+            span: Span::new(6, 7).expect("valid trivia span"),
+            text: "X".to_owned(),
+        }],
+    ] {
+        let source = Source::new("invalid", "query.sql", "SELECT 1");
+        let error = HandwrittenParser
+            .parse(
+                &source,
+                &Dialect::sql_server(SqlServerVersion::SqlServer2025),
+                LexOutput {
+                    tokens: vec![
+                        Token {
+                            kind: TokenKind::Keyword,
+                            span: Span::new(0, 6).expect("valid SELECT span"),
+                            text: "SELECT".to_owned(),
+                            leading_trivia: Vec::new(),
+                        },
+                        Token {
+                            kind: TokenKind::Number,
+                            span: Span::new(7, 8).expect("valid number span"),
+                            text: "1".to_owned(),
+                            leading_trivia,
+                        },
+                        Token {
+                            kind: TokenKind::Eof,
+                            span: Span::empty(source.text.len()),
+                            text: String::new(),
+                            leading_trivia: Vec::new(),
+                        },
+                    ],
+                    diagnostics: Vec::new(),
+                },
+            )
+            .expect_err("non-contiguous token or trivia must fail closed");
+
+        assert!(matches!(error, EngineError::InvalidInput(_)));
+    }
 }
 
 #[test]

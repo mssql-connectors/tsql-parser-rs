@@ -1,27 +1,57 @@
 {
   "manifest": {
-    "schema_version": 1,
+    "schema_version": 2,
     "profile_id": "public-neutral-v1",
-    "profile_version": 1,
+    "profile_version": 2,
     "case_id": "select-literal",
     "dialect": "sqlserver-2025",
     "expected_acceptance": "accepted",
     "source_sha256": "b4e0497804e46e0a0b0b8c31975b062152d551bac49c3c2e80932567b4085dcd",
-    "observation_sha256": "0fe4f367f9c160ebbccf9ee4d44b9a6af574ad67416f8566e85ddc425c3fe53d",
+    "observation_sha256": "52d5e6dd01651d15512c8130c0282b4671ed2a0ae8f04d81df8cae978e017cac",
     "corpus_revision": "2026.12.1",
-    "normalizer_revision": "public-neutral-normalizer-v1",
+    "normalizer_revision": "public-neutral-normalizer-v2",
     "generated_at_utc": "2026-12-06T00:00:00Z",
     "review": {
       "status": "approved",
       "license_review_id": "public-license-review-v1",
       "privacy_review_id": "public-privacy-review-v1",
       "ip_review_id": "public-ip-review-v1",
-      "reviewers": ["repository-review"]
+      "reviewers": [
+        "repository-review"
+      ]
     }
   },
   "observation": {
     "ast": {
-      "statements": ["select"]
+      "statements": [
+        {
+          "kind": "select",
+          "items": [
+            {
+              "expression": {
+                "kind": "literal",
+                "literal_kind": "Number",
+                "text": "1",
+                "span": {
+                  "start": 7,
+                  "end": 8
+                }
+              },
+              "span": {
+                "start": 7,
+                "end": 8
+              }
+            }
+          ],
+          "from": null,
+          "where_clause": null,
+          "order_by": [],
+          "span": {
+            "start": 0,
+            "end": 9
+          }
+        }
+      ]
     },
     "tokens": [
       {
@@ -37,7 +67,12 @@
         "start": 7,
         "end": 8,
         "leading_trivia": [
-          {"kind": "Whitespace", "text": " ", "start": 6, "end": 7}
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 6,
+            "end": 7
+          }
         ]
       },
       {
@@ -53,7 +88,12 @@
         "start": 10,
         "end": 10,
         "leading_trivia": [
-          {"kind": "Newline", "text": "\n", "start": 9, "end": 10}
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 9,
+            "end": 10
+          }
         ]
       }
     ],

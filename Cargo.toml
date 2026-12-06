@@ -19,3 +19,6 @@ license = "MIT"
 [workspace.lints.clippy]
 all = "warn"
 pedantic = "warn"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"

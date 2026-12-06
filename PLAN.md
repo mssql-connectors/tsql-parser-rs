@@ -1,434 +1,328 @@
-# T-SQL lexer/parser implementation plan
+# T-SQL parser completion plan
 
-## 1. Outcome and invariants
+## 1. Target and permanent constraints
 
-Build an original Rust 2021 T-SQL lexer/parser with stable public contracts and
-compatibility measured against reviewed, sanitized normalized fixtures. The first
-milestone is contract-only: consumers can inject lexer, parser, and generator
-implementations, while the default components fail explicitly. No public API may
-claim to parse, format, or visit unsupported syntax.
+Deliver an original Rust 2021 T-SQL lexer, parser, AST, visitor, generator, CLI,
+and conformance harness with an explicit support declaration for SQL Server 2022
+and 2025. This is a complete-language program, not an indefinite audit: every
+work package below has an owner, dependencies, files, corpus minimum, and exit
+test.
 
-Permanent invariants:
+Permanent constraints:
 
-1. Bytes in `Source` are the coordinate system. `Span` offsets are byte offsets
-   with half-open ranges and must remain valid UTF-8 boundaries where they
-   represent source text.
-2. Tokens retain exact spelling and trivia. Lossy normalization belongs only in
-   conformance adapters, never in the production token stream.
-3. Diagnostics are data, not exceptions; infrastructure/unsupported conditions
-   are `Err(EngineError)`. A parser may return an AST plus error diagnostics.
-4. Dialect selection is explicit and appears in every lex, parse, generate, and
-   compatibility request. There is no environment-dependent implicit dialect.
-5. Model and API changes are semver-sensitive. Internal grammar experiments
-   cannot leak concrete AST details through facade types.
-6. Public compatibility inputs are SQL-only fixture files and normalized JSON
-   snapshots already committed to this repository. External source code, tools,
-   services, credentials, and raw outputs are not build or test dependencies.
+1. Source bytes are the coordinate system. Spans are byte offsets in half-open
+   ranges and must be UTF-8 boundaries.
+2. Tokens preserve spelling and all trivia. An injected token stream must cover
+   the source exactly, including trivia and EOF.
+3. Diagnostics are ordered data. Infrastructure and unsupported behavior return
+   `EngineError`; malformed syntax may return an AST plus recovery diagnostics.
+4. Dialect is explicit in every stage. Version-specific behavior belongs in
+   dialect capability data, not scattered parser conditionals.
+5. Public model/API changes are semver-sensitive. A feature is never declared
+   supported by parsing it into `Unknown`.
+6. Runtime code, build scripts, tests, fixtures, and snapshots contain only
+   original Rust and reviewed SQL-only data. There is no private runtime,
+   implementation, package, service, credential, raw-output, or proprietary test
+   dependency.
+7. A support-family row moves to `supported` only with 100% source/span/no-panic
+   invariants and at least 99% agreement on its audited frozen corpus. Known
+   exceptions must be construct-specific and issue-linked.
 
-## 2. Architecture and dependency direction
+## 2. Architecture and ownership
 
 ```text
-tsql-model
+tsql-model (values)
     ^
     |
-tsql-api
-   ^  ^
-   |  |
-tsql-engine ----> tsql-facade
-   ^
-tsql-differential
-
-tsql-parser-cli --> tsql-facade
+tsql-api (traits and stage results)
+   ^        ^
+   |        |
+tsql-lexer  tsql-engine (parser + generator)
+   ^          ^
+   |          |
+   +---- tsql-facade ----+--> tsql-parser-cli
+              ^
+              |
+      tsql-differential is composed only through public values and traits
 ```
 
-Allowed ownership:
+Dependency direction is fixed:
 
-- `tsql-model` owns deterministic value types only and depends on no workspace
-  crate.
-- `tsql-api` owns interfaces and cross-stage request/results; it depends only on
-  `tsql-model`.
-- `tsql-engine` owns plugin composition and explicit default implementations; it
-  depends on `tsql-api` and `tsql-model`.
-- `tsql-facade` owns consumer-facing wiring and may re-export model/API contracts.
-  It depends on the engine and contracts.
-- `tsql-differential` owns fixture/snapshot contracts, normalization, and public
-  comparison behavior. It depends on model/API and the committed-data formats,
-  not a concrete parser or external reference implementation.
-- `tsql-parser-cli` owns argument and exit-code handling only; it depends on the
-  facade.
+- `tsql-model` owns value types and has no workspace dependency.
+- `tsql-api` owns interfaces and cross-stage results; it depends only on model.
+- `tsql-lexer` owns lexical behavior.
+- `tsql-engine` owns parser/generator behavior and cannot expose parser-private
+  state.
+- `tsql-facade` owns public default/injected wiring and re-exports.
+- `tsql-differential` owns approved corpus, snapshot, normalization, and metrics
+  contracts; it never depends on the concrete facade.
+- `tsql-parser-cli` owns commands and exit codes.
 
-Production rules:
+New production crates require an ownership statement and dependency review.
 
-- reverse dependencies from model/API into implementations are forbidden;
-- examples and tests use public traits rather than private parser state;
-- new crates require an ownership statement and a dependency-direction review;
-- plugins are supplied as `Send + Sync` trait objects so embedders can replace any
-  stage without forking the facade.
+## 3. Measured support matrix
 
-## 3. Public contracts
+Status terms:
 
-### Source and location
+- `implemented`: code exists, but the corpus/metric gate is not yet sufficient
+  for a public support claim.
+- `experimental`: finite positive/negative coverage exists and regressions are
+  tracked, but the declaration threshold is not met.
+- `supported`: completion criteria pass and the row has a reviewed corpus
+  denominator.
+- `unsupported`: explicit error/diagnostic; no fabricated AST.
 
-- `SourceId` is an opaque stable identifier; `Source` owns a name and shared UTF-8
-  text.
-- `Span { start, end }` is half-open bytes. Empty spans are valid at token
-  boundaries. Constructors reject `start > end`; source-aware helpers later add
-  UTF-8-boundary validation.
-- `Trivia` records kind, span, and exact text. `Token` records kind, span, exact
-  text, and attached leading trivia. Trailing trivia is represented as the next
-  token's leading trivia or as EOF leading trivia.
-- `TokenKind` is a versioned semantic category; lexer-specific keywords remain
-  tagged by category plus spelling. Unknown and invalid-byte policy is explicit.
+The committed corpus currently has 3 reviewed fixtures, all for SQL Server 2025:
+one accepted literal, one accepted comment/identifier case, and one rejected
+unterminated string. It is evidence for infrastructure, not broad grammar
+support.
 
-### Diagnostics
-
-`Diagnostic` contains severity, stable code, message, and optional span. Recovery
-diagnostics use codes grouped by lexer/parser/generator stage. Diagnostic order is
-deterministic by source offset, then code. Fatal infrastructure failures are
-typed `EngineError` values, not diagnostic fallbacks.
-
-### Dialects
-
-`Dialect` contains the SQL family and SQL Server compatibility version. The
-declared initial matrix is:
-
-| Capability | SQL Server 2022 | SQL Server 2025 | T-SQL outside documented matrix |
+| Family | SQL Server 2022 | SQL Server 2025 | Completion criterion |
 | --- | --- | --- | --- |
-| Contract/DI smoke | supported | supported | declared unsupported |
-| Lexing | not implemented at bootstrap | not implemented at bootstrap | unsupported |
-| Parsing | not implemented at bootstrap | not implemented at bootstrap | unsupported |
-| Generation | not implemented at bootstrap | not implemented at bootstrap | unsupported |
+| Source/span/model contracts | implemented | implemented | no unsafe code; public constructors, span, dialect, token, AST, and visitor behavior tested |
+| Dependency injection | supported | supported | replaced lexer/parser/generator complete through public facade with explicit unsupported behavior |
+| Lexer: whitespace/comments/trivia | implemented | implemented | exact source reconstruction, nested block comments, all newline forms, malformed delimiters |
+| Lexer: identifiers/literals/operators | implemented | implemented | documented token families, UTF-8 boundaries, positive/negative/boundary corpus, no source loss |
+| Current expressions | implemented | implemented | literals, multipart names, four unary and supported binary operators, parentheses, exact spans |
+| Current single `SELECT` | implemented | implemented | expression list, one `FROM` name, `WHERE`, `ORDER BY`, diagnostics, no unsupported AST fabrication |
+| Current generator | implemented | implemented | all current AST variants; parse-generate-parse structural equivalence and byte idempotence |
+| Visitor for current AST | implemented | implemented | every current AST variant reached once in deterministic pre-order |
+| Reviewed conformance/snapshots | implemented | implemented | schema 2 semantic AST, token/trivia/spans/diagnostics, hashes/reviews/profile/inventory validated |
+| Script/batches and `GO` | unsupported | unsupported | multiple batches, terminators, comments/trivia, deterministic synchronization and boundaries |
+| SELECT: modifiers/aliases/wildcards | unsupported | unsupported | `ALL`, `DISTINCT`, `TOP`, aliases, wildcard qualification, `INTO`, `OPTION` |
+| SELECT: grouping/query combination | unsupported | unsupported | `GROUP BY`, `HAVING`, `UNION`, `INTERSECT`, `EXCEPT`, nested/subqueries, set semantics |
+| SELECT: joins and table sources | unsupported | unsupported | all join forms, derived tables, table functions, `PIVOT`/`UNPIVOT`, hints |
+| Expressions: complete operators | unsupported | unsupported | bitwise/coalesce/collate/assignment/predicates/`IN`/`BETWEEN`/`LIKE`/`EXISTS`/`CASE` |
+| Expressions: calls/types/collections | unsupported | unsupported | functions, casts/converts, ODBC/typed literals, subqueries, `AT TIME ZONE`, JSON operators |
+| CTE/window/analytic query forms | unsupported | unsupported | recursive/nonrecursive CTE, window clauses, analytic ranking, ordering frames |
+| Variables/assignments | unsupported | unsupported | local/global variables, `DECLARE`, `SET`, `SELECT` assignment, compound assignment |
+| DML | unsupported | unsupported | `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `OUTPUT`, `VALUES`, write CTEs and targets |
+| DDL/schema/program objects | unsupported | unsupported | database/schema/table/view/index/sequence/synonym/type constraints and object options |
+| Security/permissions | unsupported | unsupported | principals, roles, `GRANT`/`DENY`/`REVOKE`, application/role/database principals |
+| Transactions/concurrency | unsupported | unsupported | transaction/savepoint families, locking/concurrency table/query options |
+| Control flow/procedural batches | unsupported | unsupported | `BEGIN/END`, `IF`, `WHILE`, `BREAK`, `CONTINUE`, `RETURN`, `GOTO`, `WAITFOR`, `THROW` |
+| Error handling/dynamic execution | unsupported | unsupported | `TRY/CATCH`, error functions, `EXEC`/`EXECUTE`, dynamic command/string forms |
+| Stored programs and triggers | unsupported | unsupported | create/alter/drop procedures/functions/triggers, parameters, defaults and CLR shapes |
+| Cursors | unsupported | unsupported | declaration/open/fetch/close/deallocate and cursor option variations |
+| Bulk/import/export/utility | unsupported | unsupported | `BULK INSERT`, `OPENROWSET/BULK`, backup/restore/DBCC and parser-declared utility scope |
+| Type-version features | unsupported | unsupported | temporal, JSON, XML, graph, spatial/hierarchy/geography families and 2022/2025 gates |
+| Full generation/round trip | unsupported | unsupported | every supported AST variant, precedence, semantics, diagnostics, idempotence and visitor equality |
+| Fuzz/performance | unsupported | unsupported | lexer/parser/generator/normalizer/pipeline crash-free, bounded recovery, fixed throughput/RSS budgets |
+| Cross-platform release gates | implemented | implemented | Linux+Windows stable CI, strict docs/lint/tests, corpus, measured coverage, audit and contract checks |
 
-The matrix expands only when committed corpus evidence and approved snapshot
-profiles exist. Version-specific behavior is represented by dialect data, not
-scattered `if` checks.
+## 4. Required implementation gates
 
-### AST, visitors, and generation
+Every feature work item must pass:
 
-- `Script` is the root and owns statements plus a span. Statements are currently
-  `Empty` and `Unknown`; concrete nodes are added only for grammar accepted by
-  implementation tests.
-- Every AST node retains spans, but synthetic nodes can use explicit empty spans.
-- Node IDs are stable within one parse. Public equality is structural, excluding
-  allocation addresses.
-- `AstVisitor` uses a depth-first pre-order traversal with overridable default
-  methods. Future mutable or fallible transforms get separate traits.
-- `Generator` accepts an AST and dialect and either emits exact deterministic SQL
-  or returns `EngineError::Unsupported`; it cannot silently omit nodes.
+1. reviewed grammar decision with explicit supported syntax and mapped AST,
+   tokens, diagnostics, and fixtures;
+2. positive, negative, boundary, recovery, UTF-8-span, and dialect cases;
+3. exact token/trivia source reconstruction and parser progress invariant;
+4. visitor coverage, generator coverage, parse-generate-parse semantic equality,
+   and generation idempotence;
+5. at least 10 reviewed corpus cases per syntax family, or a documented higher
+   minimum where a family has more independent variants;
+6. exact per-crate line/region/branch coverage reported, never weakened through
+   broad exclusions; target 95% per maintained crate;
+7. `cargo fmt --check`, strict Clippy, all-target tests, rustdoc warnings denied,
+   corpus verification, Linux and Windows compilation/tests;
+8. no undeclared unsafe code, dependency advisory, public-contract, denominator,
+   or corpus regression.
 
-### Lexer/parser interfaces
+Snapshots are never changed merely to improve coverage. New support requires the
+grammar record, AST/fingerprint update, independently reviewed expectation,
+matrix delta, and fixture evidence in one reviewed change.
 
-- `Lexer::lex(Source, Dialect) -> LexOutput`.
-- `Parser::parse(Source, Dialect, LexOutput) -> ParseOutput`.
-- `LexOutput` and `ParseOutput` carry diagnostics and the syntax built to that
-  stage. The engine stops on an `Err`; diagnostics alone continue to consumers.
-- Plugins expose a stable `name()` for telemetry and differential reports.
+## 5. Completion backlog and dependency graph
 
-## 4. Staged implementation
+Each package below is finite. A package is complete only when its exit criterion
+and matrix row are updated.
 
-### Stage 0: executable contracts (this milestone)
+```text
+P0 contracts/corpus/round-trip foundation
+  |
+  +--> P1 parser modularization and script framing
+  |      |--> P2 query expression/query AST
+  |      |--> P3 DML AST/parser
+  |      |--> P4 procedural AST/parser
+  |      |--> P5 DDL/security/utility parser
+  |      +--> P6 recovery and diagnostics
+  |
+  +--> P7 corpus importer/profile/metrics
+  |
+  +--> P8 release/semver/CI/fuzz/perf
 
-Acceptance: workspace formats, builds, clippies, and tests; unsupported defaults
-fail explicitly; injected lexer/parser plugins complete a smoke parse; and the
-normalized snapshot harness detects matches, mismatches, invalid hashes,
-unapproved data, and missing snapshots.
+P2/P3/P4/P5 --frozen AST contract--> P9 generator workstreams
+P2/P3/P4/P5/P9 ---------------------> P10 full fidelity/support declaration
+```
 
-### Stage 1: source-safe lexer
+| Priority | Work package | Dependency | Exit criterion |
+| --- | --- | --- | --- |
+| P0 | Semantic conformance + current-slice generator + injected-token validation | none | schema 2 hashes verify; current supported AST generates; complete-source token invariant rejects gaps |
+| P1 | Parser module/dispatch refactor and script/batch framing | P0 | parser no longer is one shared grammar file; batches/`GO`/empty statements/recovery tested |
+| P2A | SELECT projections and table/query sources | P1 | aliases, wildcard, joins, derived/query sources, hints, subqueries and focused corpus pass |
+| P2B | Expression/predicate/type/function grammar | P1 | complete expression family table, precedence/associativity, calls/casts/predicates/`CASE` pass |
+| P2C | CTE/window/group/set query grammar | P2A/P2B | CTE, grouping, windows, set operations and nested queries pass |
+| P3A | INSERT/VALUES/OUTPUT | P1/P2B | insert forms, values, target/source/CTE and output pass |
+| P3B | UPDATE/DELETE/MERGE/OUTPUT | P1/P2B | all DML forms, join targets, hints and output actions pass |
+| P4A | Variables, assignments and control flow | P1/P2B | declaration/set/select assignment, blocks, branches, loops and labels pass |
+| P4B | TRY/CATCH, errors, transactions and dynamic execution | P4A | transaction/savepoint, errors, EXECUTE and deterministic recovery pass |
+| P4C | Cursors and utility control constructs | P4A | cursor lifecycle/options and `WAITFOR`/return/print families pass |
+| P5A | Tables, schemas and database objects | P1/P2B | create/alter/drop families for schema/table/index/type/constraint options pass |
+| P5B | Views, sequences, synonyms and storage/query objects | P5A | object definitions, options, query bodies and version variants pass |
+| P5C | Procedures, functions and triggers | P4A/P5A | parameter/return/body/options and programmable object families pass |
+| P5D | Security, principals and permissions | P5A | principal/role/grant/deny/revoke forms and graph-like options pass |
+| P5E | Bulk, XML/JSON/graph/temporal/spatial and utility statements | P1/P2B | explicitly inventoried remaining language families parse or have scoped unsupported declaration |
+| P6 | Recovery protocol and diagnostic catalog | P1, then integrated with every P2-P5 | stable diagnostic registry, synchronization guarantees, no-progress tests and no overlapping primary spans |
+| P7A | Corpus provenance/schema tooling | P0 | versioned SQL-only import validates hashes/review/paths and emits reviewed candidate metadata only |
+| P7B | Feature/support matrix and conformance reports | P7A | every matrix row has denominator/tags/known exceptions/99% rule and denominator-regression gate |
+| P7C | Snapshot normalizer completeness | each AST/diagnostic addition | every public node/semantic field and diagnostics represented; stale profiles fail closed |
+| P8A | Fuzzing, recovery stress and sanitizers | P1/P6 | fixed smoke CI plus nightly targets for all stages, minimized crash regressions, bounded resource tests |
+| P8B | Performance and platform/release gates | P1/P8A | fixed corpus throughput/RSS budgets, Linux/Windows stable, advisories and contract semver gates |
+| P9A | Generator: query/expression | P2C | all query AST serializes with structural round trip and idempotence |
+| P9B | Generator: DML/procedural | P3/P4 | all DML/procedural AST serializes without omissions |
+| P9C | Generator: DDL/security/utility | P5 | all remaining supported AST serializes without omissions |
+| P10 | Support declaration and end-to-end release | P2-P9 | every intended T-SQL family is implemented, explicitly out-of-scope, or version-gated; all matrix thresholds pass twice |
 
-- Implement UTF-8, whitespace/newline, identifiers, delimited identifiers,
-  strings, numbers, comments, operators, punctuation, variables, and EOF.
-- Add token corpus snapshots, malformed UTF-8 entry-point checks, fuzz targets,
-  round-trip checks (`concat(token text + trivia) == source`), and diagnostic
-  spans.
-- Exit criterion: all declared lexical constructs have positive, negative, and
-  boundary cases, with full source preservation.
+## 6. Parallel session decomposition
 
-### Stage 2: statements and recovery
+Use one writer for each shared contract at a time. Parser agents may own disjoint
+grammar modules only after P1 freezes statement dispatch and AST ownership.
 
-- Parse batches, GO-separated script framing, SELECT basics, expressions, DML,
-  DDL, variables, CTEs, and control flow in measured increments.
-- Establish precedence tables and synchronization sets per statement family.
-- Recovery must consume or diagnose; loops without progress are rejected by a
-  test invariant.
-- Exit criterion: recovery diagnostics have non-overlapping primary spans and no
-  panic for any corpus or fuzz input.
-
-### Stage 3: visitor/generator fidelity
-
-- Add complete immutable visitor dispatch for every AST variant.
-- Generator emits every supported node, preserves semantic spelling where the
-  node contract promises it, and reports unsupported forms.
-- Exit criterion: parse -> generate -> parse is structurally normalized equal,
-  repeated generation is byte-idempotent, and every node has visitor coverage.
-
-### Stage 4: compatibility hardening
-
-- Fill corpus gaps by measured support-family misses.
-- Add version gates, `dialect-as-observed` diagnostics, and performance budgets.
-- Exit criterion: declared support matrix thresholds pass for two consecutive
-  pinned compatibility-snapshot and corpus revisions.
-
-## 5. Microsoft Learn provenance and review
-
-This project may use Microsoft Learn SQL Server language-reference pages as
-grammar evidence without copying page text into fixtures. Each grammar decision
-stores a review record containing:
-
-1. canonical Learn URL and page title;
-2. access UTC date and page/commit metadata when available;
-3. SQL product/version scope;
-4. original derived rule summary written by this project;
-5. mapped AST nodes, lexer tokens, diagnostic codes, and conformance cases;
-6. reviewer, decision (`accepted/rejected/needs-evidence`), and notes for
-   ambiguity or undocumented server behavior.
-
-Workflow: collector records references -> grammar owner writes an original
-contract summary -> parser owner reviews implementation mapping -> fidelity owner
-adds independently reviewed compatibility cases -> two reviewers approve before
-a support-matrix entry moves from experimental to declared. Changes to source
-pages trigger a manual review task, not automatic test-bypass or silent grammar
-updates.
-
-## 6. Frozen compatibility snapshots and normalized fidelity
-
-Public CI has exactly one compatibility-data dependency: approved files committed
-under this repository's neutral corpus/snapshot directories. It never builds,
-restores, references, fetches, or executes an external reference implementation.
-No external source checkout, package feed, service, credential, raw dump, or
-internal test project participates in public build or test.
-
-An approved offline export process may run in a separately controlled
-environment and produce only the project-owned sanitized JSON contract. Before
-anything is copied into this repository, the export package must pass:
-
-1. **license/IP review**: exported SQL and metadata may be redistributed under the
-   repository's terms; copied implementation output is prohibited;
-2. **privacy/security review**: no customer data, credentials, host/user names,
-   absolute paths, identifiers, stack traces, or payload fields beyond the
-   allowlisted schema;
-3. **provenance review**: each case has a neutral corpus/profile revision, source
-   text hash, normalized expectation hash, generator identity/version, and
-   export timestamp;
-4. **human approval**: reviewers and review-state metadata are required, and raw
-   tooling logs remain outside the repository.
-
-The committed snapshot envelope is a JSON object with:
-
-- `schema_version` and a versioned normalization `profile_id`/`profile_version`;
-- `case_id`, dialect identifier, `source_sha256`, `corpus_revision`, and
-  `normalizer_revision`;
-- a sanitized `NormalizedObservation` payload;
-- SHA-256 of the canonical observation payload;
-- license/privacy review identifiers, approval status, reviewers, and export UTC
-  timestamp.
-
-The Rust comparison layer verifies schema/profile support, case identity, source
-and observation hashes, approved review state, and exact normalized equality. A
-missing, malformed, stale, tampered, or unapproved snapshot is an explicit error,
-not an inferred pass or mismatch. Public CI compares the Rust result only to that
-frozen JSON expectation.
-
-Normalized observations contain:
-
-- ordered token category, spelling, trivia category, and source span;
-- normalized statement-node types, child order, and public semantic fields;
-- diagnostic severity/code group, primary span, and recoverable-fatal state;
-- generator validity, second parse equivalence, and idempotence.
-
-Raw implementation class/type names, memory addresses, OS paths, punctuation in
-diagnostic prose, and formatter whitespace are excluded unless explicitly mapped
-to the contract. Every adapter mapping has fixture tests. A mismatch report
-contains a minimal reviewed SQL slice, dialect, profile revisions, normalized
-sides, and a reproduction command, but never raw external output or code.
-
-Snapshot comparison separates:
-
-- **agreement**: Rust parse/generate state matches the frozen observation;
-- **subject defect**: subject disagrees on a support-declared construct;
-- **snapshot defect**: committed metadata or normalization violates its own
-  schema, review, or hash contract;
-- **unsupported by declaration**: neither side is scored against the support
-  metric, but the case remains inventoried.
-
-### Generic SQL fixture import contract
-
-Future large compatibility corpora may originate in any approved external test
-inventory. Manual/internal export tooling, outside this repository's dependency
-graph, may submit only:
-
-- SQL-only case input;
-- a neutral stable case ID (not an external class/test name);
-- dialect and compatibility-profile identifiers;
-- corpus revision plus a SHA-256 of the exact SQL bytes;
-- allowlist entry, license/IP review ID, and privacy review ID;
-- approval state, reviewers, and generated UTC timestamp.
-
-The export path maps or removes external names before review. Submitted packages
-must not include source code, test classes, expected values copied from an
-implementation, dependencies, absolute paths, comments containing private
-context, or internal project references. A reviewer copies approved SQL into a
-neutral corpus directory and writes the separate import metadata manifest. Rust
-builds and tests use only those committed SQL files and manifests; they never
-consume or reference the originating project at runtime.
-
-Expected Rust outcomes are independently authored from documented grammar
-behavior or derived from separately approved normalized compatibility fixtures.
-They are never copied from implementation outputs and remain subject to normal
-code review.
-
-### Regeneration and drift
-
-Snapshots are regenerated by a separate, access-controlled workflow. Regeneration
-first validates the allowlist and reviews, writes a candidate JSON package with a
-new profile/corpus revision and hashes, then requires review before a commit.
-Regeneration is never invoked by public CI and has no path from a public workflow
-to external credentials or tools.
-
-Each public run detects:
-
-- source file and metadata hash drift;
-- case additions, removals, renames, or dialect/profile changes;
-- normalization-schema or profile-version changes;
-- missing/duplicate case IDs;
-- expectation hash mismatches and stale review status.
-
-Intentional semantic changes require an updated snapshot, reviewed manifest, and
-support-matrix delta in one change. Accidental drift fails closed. Old profiles
-may coexist during migration only with explicit retention and expiry metadata.
-
-## 7. Corpora, fuzzing, recovery, and round trips
-
-Corpus buckets:
-
-- `hand-authored`: focused boundary and regression cases with stated intent;
-- `learn-derived`: original cases linked to reviewed Learn provenance;
-- `compatibility-minimized`: reduced snapshot mismatches reviewed and approved;
-- `real-world`: only data with checked-in permission; secrets and identifying
-  data are prohibited;
-- `adversarial`: nested comments, long identifiers, deep expressions, malformed
-  delimiters, mixed newlines, bidi/Unicode boundaries, and invalid encodings.
-
-Each corpus entry carries dialect, expected support state, expected diagnostics,
-and tags. A corpus change updates coverage counts and support-family inventory.
-
-Fuzzing:
-
-- target lexer, parser, generator, differential normalizer, and combined pipeline;
-- require bounded time/memory, no panic, no infinite recovery, valid spans, and
-  source preservation for lexed tokens;
-- continuously run short smoke fuzz in PR CI; retain nightly/weekly long fuzzing
-  and deduplicated crashes with a minimized regression.
-
-Round-trip checks:
-
-1. lexical concatenation reproduces every input byte;
-2. parse after generation has equal normalized AST and diagnostics;
-3. `generate(parse(generate(parse(source)))) == generate(parse(source))`;
-4. formatting changes no token meaning for declared constructs;
-5. visitor traversal reaches each node exactly once.
-
-## 8. Fidelity metrics and support matrix
-
-Required reports have denominators and feature tags; headline pass percentage
-alone is insufficient.
-
-- lexer exact-token agreement / all executable lexical cases;
-- parser normalized-AST agreement / all declared parse cases;
-- diagnostic-class and span agreement / all expected-error cases;
-- recovery completion and progress / all malformed cases;
-- round-trip structural fidelity / all generated declared cases;
-- generation idempotence / all generated declared cases;
-- fuzz crash-free executions and unique crash count;
-- throughput and peak RSS for fixed large-script benchmarks.
-- line, region, and branch coverage for every maintained crate, reported with
-  exact covered/total counts and explicit test-only/generated classifications.
-
-A support-family row declares `experimental`, `supported`, or `unsupported`,
-syntax subfamily, dialect, minimum required corpus count, expected known
-mismatches with issue IDs, and metric threshold. `supported` requires 100%
-invariant tests (spans, no panic, source preservation) and at least 99% frozen
-snapshot agreement on the audited corpus; deviations require an issue-linked,
-construct-level exception. The initial bootstrap matrix declares DI contracts
-only; grammar rows remain unimplemented until Stage 1/2 evidence exists.
-
-### Test and coverage requirement
-
-Every maintained module must have both unit tests and integration coverage. The
-required target is at least 95% line, region, and branch coverage per maintained
-crate. Tests must exercise observable behavior rather than constants/accessors:
-boundary and malformed inputs, no-panic guarantees, public API contracts,
-dependency injection/replacement, lexer/parser/generator interactions,
-diagnostics and recovery, snapshots, corpus drift, CLI exit behavior, and
-round-trip/unsupported behavior.
-
-`cargo-llvm-cov` on nightly LLVM branch instrumentation is the reproducible
-measurement tool; normal build, lint, and test jobs remain on stable. The
-checked-in reporting script runs all workspace targets/features, emits raw JSON
-plus a Markdown per-crate report, classifies only explicit test-only, generated,
-or intentionally untestable files, and can fail below 95% with `--enforce`. CI
-always publishes the exact report and LCOV/raw JSON artifacts. While a maintained
-crate is below 95%, the milestone report must list the exact measured gap, its
-uncovered behavior, the next test cases, and the blocker if one exists; snapshots
-are never changed merely to improve coverage.
-
-Once all maintained crates have met 95% consistently on Linux for two consecutive
-validated revisions, the coverage job becomes a required merge/release gate by
-running `coverage.py --enforce --target 95`. New source is ineligible for a broad
-coverage exclusion. Any generated or genuinely untestable file requires a
-file-specific rationale, owner, removal/reassessment date, and CI report entry.
-
-## 9. Agentic parallel work decomposition
-
-The work decomposes by contract owner, not by syntax area alone. One agent owns a
-contract write at a time:
-
-| Agent scope | Exclusive write ownership | Inputs/acceptance |
+| Session | Exclusive files after handoff | Prerequisite and result |
 | --- | --- | --- |
-| Model/contracts | `tsql-model`, `tsql-api` | approved ADR; downstream compile |
-| Lexer | lexer implementation and token corpus | frozen token/span contracts |
-| AST | parser node definitions and visitor additions | grammar decision record |
-| Statement parser A | one assigned statement family and tests | AST approval; no shared visitor edits |
-| Statement parser B | a disjoint statement family and tests | same frozen contracts |
-| Generator | assigned node serializers and golden expectations | frozen AST for those nodes |
-| Differential/provenance | normalizers, corpus/snapshot metadata, metrics | frozen snapshot contracts |
-| CI/performance | workflows, budgets, report schema | no grammar/model changes |
+| Contract owner | `tsql-model/src/lib.rs`, `tsql-api/src/lib.rs` | approved node/diagnostic/trait ADR; downstream compile |
+| Parser core | `tsql-engine/src/lib.rs`, `parser.rs`, dispatcher/recovery core | P0; exposes module dispatch and synchronization API |
+| Query parser | query/expression modules and tests outside the shared dispatcher | frozen AST for P2; never edits other grammar families |
+| DML parser | DML modules and tests | frozen DML AST and parser-core snapshot |
+| Procedural parser | procedural modules and tests | frozen procedural AST and parser-core snapshot |
+| DDL/security parser | DDL/security/utility modules and tests | frozen object AST and parser-core snapshot |
+| Generator owner per family | one generator module and tests | frozen AST for that family |
+| Fidelity owner | `tsql-differential/src/lib.rs`, fingerprint modules/tests | one fingerprint write; normalizer/semantic schema review |
+| Corpus owner | `tsql-differential/src/corpus.rs`, manifests, SQL, snapshots | one corpus revision/change set; all review/hash invariants |
+| CI/performance owner | workflows, scripts, benchmark files | no model/grammar edits; fixed report schemas |
+| Integration owner | mechanical rebases and conflict checks only | cannot make grammar decisions |
 
-Non-overlapping rule: agents may prepare patches for disjoint paths, but only the
-contract owner edits shared enums/traits; parser agents consume released
-snapshot revisions. Integration agent resolves only mechanical rebasing and never
-changes grammar decisions. Before merge, parallel patches pass shared
-contract-conformance tests and a declared conflict check for enum names, node
-IDs, diagnostic codes, dialect flags, and corpus IDs.
+Recommended concurrent lanes after P1:
 
-## 10. CI gates
+1. query expression + generator,
+2. DML + DML generator,
+3. procedural + procedural generator,
+4. DDL/security + DDL generator,
+5. corpus/provenance expansion,
+6. fuzz/performance/CI.
 
-Bootstrap PR gate (implemented):
+Parser lanes converge serially through the contract owner for enum/trait changes
+and through parser-core for dispatch. Generator lanes start after the
+corresponding AST contract is released.
+
+### Shared-file bottlenecks
+
+These paths must be declared in every session assignment:
+
+- `crates/tsql-model/src/lib.rs`: every AST, span, dialect, token, diagnostic
+  value addition.
+- `crates/tsql-api/src/lib.rs`: visitor/trait/request/result changes and
+  `walk_*` dispatch.
+- `crates/tsql-engine/src/lib.rs`: public implementation exports and composition.
+- `crates/tsql-engine/src/parser.rs`: current statement/Expression dispatch until
+  P1 splits this module; it is the principal grammar merge bottleneck.
+- `crates/tsql-engine/src/generator.rs`: current generator dispatch until
+  family-specific modules are introduced.
+- `crates/tsql-facade/src/lib.rs`: re-exports, constructors, and stage wiring.
+- `crates/tsql-differential/src/lib.rs`: normalized semantic schema and matching.
+- `crates/tsql-differential/src/corpus.rs`: corpus/import schema and inventory.
+- `conformance/manifest.json` and every fixture/snapshot index/hash: corpus
+  metadata changes are one serialized revision.
+- `Cargo.toml`, every crate manifest, and `Cargo.lock`: dependency or lint changes.
+- `.github/workflows/tsql-parser.yml` and `scripts/coverage.py`: gate/report
+  schema changes.
+- `README.md` and this `PLAN.md`: support claims and public instructions.
+- `.gitattributes` and `.gitignore`: fixture line-ending and generated-output
+  policy.
+
+Before parallel work merges, run a conflict check for enum variants, node IDs,
+diagnostic codes, keywords, dialect flags, profile IDs, corpus IDs, and
+fixture/snapshot paths.
+
+## 7. Corpus, normalization, and provenance
+
+The only public compatibility input is committed SQL plus normalized reviewed
+JSON. Each fixture records provenance class, dialect/profile, corpus/source
+hashes, expected acceptance, and license/privacy/IP review state. Frozen
+snapshots additionally record schema/profile, exact semantic AST, exact tokens
+and trivia, diagnostics and spans, canonical observation hash, normalizer
+revision, generation timestamp, and approval.
+
+Corpus buckets are fixed:
+
+- hand-authored boundary/regression;
+- documented public-reference-derived originals;
+- reviewed minimized compatibility mismatches;
+- approved external SQL-only imports;
+- adversarial Unicode, comment, delimiter, depth, and malformed recovery.
+
+No submitted file may contain implementation code/output, external test/class
+names, raw logs, customer/private data, credentials, absolute paths, or private
+project references. Export tooling remains outside this repository and submits
+SQL, neutral identity, dialect/profile/corpus metadata, hash, provenance
+classification, and review records only. A reviewer independently authors Rust
+expectations from grammar decisions or an approved normalized contract.
+
+Missing, malformed, stale, unapproved, duplicate, path-escaping, or hash-drifted
+data fails closed. Regeneration is never a public-CI escape hatch.
+
+## 8. Coverage and validation
+
+The reproducible coverage path is:
 
 ```bash
-cargo fmt --check
-cargo clippy --all-targets --all-features -- -D warnings
-cargo test --all-targets
+rustup toolchain install nightly --component llvm-tools-preview
+cargo install cargo-llvm-cov --locked
+python3 scripts/coverage.py
 ```
 
-Subsequent required gates:
+`coverage.py` runs all workspace targets/features and emits exact JSON, LCOV,
+and Markdown per-crate line/region/branch counts. Inline test code remains in
+its measured source file; only explicit integration-test trees and
+`*_tests.rs`/`parser_tests.rs` are classified as test-only. No production
+directory is broadly excluded.
 
-1. compile/test on pinned Linux and Windows stable toolchains with `Cargo.lock`;
-2. deny warnings, dependency advisories, undeclared unsafe code, and public
-   contract breakage without a version decision;
-3. run corpus, span, no-progress recovery, round-trip, visitor-completeness,
-   and idempotence suites;
-4. load only committed SQL/JSON compatibility fixtures, validate every manifest
-   hash and approval field, and compare normalized Rust results to frozen
-   expectations;
-5. measure exact per-crate line/region/branch coverage and publish raw/report
-   artifacts; enforce at least 95% for every maintained crate once stable;
-6. run short fuzz smoke with fixed time, then nightly extended fuzz;
-7. enforce support-matrix thresholds and reject denominator/corpus regressions;
-8. benchmark fixed large inputs and fail material regressions beyond a reviewed
-   baseline;
-9. block Learn provenance records that are stale, unreviewed, or missing mapping;
-10. block snapshot or fixture additions with external-project identifiers, raw
-   implementation references, missing reviews, or unverifiable hashes.
+The 95% threshold remains report-only until every maintained crate is at or
+above target for two validated revisions; then CI uses
+`coverage.py --enforce --target 95`. A below-target revision must name the exact
+gap, behavior uncovered, next cases, and any blocker. Coverage exclusions for
+generated or genuinely untestable files require file-specific rationale, owner,
+reassessment date, and report visibility.
 
-Failures are never hidden by snapshots: updates require a reviewed semantic diff,
-and baseline exceptions are construct-, dialect-, and tool-revision-specific.
+### Current audit baseline
+
+The local nightly LLVM measurement after the P0 foundation has 97 tests and the
+following production counts:
+
+| Crate | Lines | Regions | Branches | Immediate gap |
+| --- | ---: | ---: | ---: | --- |
+| `tsql-api` | 99.49% (196/197) | 99.08% (215/217) | 100.00% (6/6) | one visitor/default dispatch path |
+| `tsql-differential` | 91.51% (808/883) | 91.30% (777/851) | 94.79% (91/96) | all fingerprint variants and filesystem/error branches |
+| `tsql-engine` | 96.93% (725/748) | 95.88% (699/729) | 95.06% (154/162) | none below target |
+| `tsql-facade` | 100.00% (178/178) | 100.00% (171/171) | N/A | none |
+| `tsql-lexer` | 99.47% (565/568) | 99.33% (589/593) | 95.31% (122/128) | three boundary branches in scanner helpers |
+| `tsql-model` | 100.00% (133/133) | 100.00% (131/131) | 100.00% (2/2) | none |
+| `tsql-parser-cli` | 94.85% (92/97) | 91.87% (113/123) | 92.86% (13/14) | final generation/corpus error reporting paths |
+
+The next coverage work is P0 test hardening, not exclusion or a reduced
+denominator: exercise semantic fingerprints for every public expression/select
+shape, corpus filesystem failure branches, and the final CLI generation/corpus
+error-reporting paths.
+
+Required full validation:
+
+```bash
+cargo check --workspace --all-targets --all-features
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-targets --all-features
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
+cargo run -p tsql-parser-cli -- verify conformance/manifest.json
+python3 scripts/coverage.py
+```

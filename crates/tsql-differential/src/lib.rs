@@ -3,7 +3,10 @@ mod corpus;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tsql_api::{EngineError, LexOutput, ParseOutput};
-use tsql_model::{Dialect, Source, Statement};
+use tsql_model::{
+    Dialect, Expression, Identifier, Name, OrderByItem, SelectItem, SelectStatement, Source, Span,
+    Statement,
+};
 
 pub use corpus::{
     ApprovedFixtureImporter, Corpus, CorpusIndex, FixtureImportManifest, FixtureImporter,
@@ -11,7 +14,7 @@ pub use corpus::{
     VerificationReport,
 };
 
-pub const SNAPSHOT_SCHEMA_VERSION: u32 = 1;
+pub const SNAPSHOT_SCHEMA_VERSION: u32 = 2;
 pub const IMPORT_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -70,7 +73,207 @@ impl From<&tsql_model::Trivia> for TriviaFingerprint {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AstFingerprint {
-    pub statements: Vec<String>,
+    pub statements: Vec<StatementFingerprint>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpanFingerprint {
+    pub start: usize,
+    pub end: usize,
+}
+
+impl From<Span> for SpanFingerprint {
+    fn from(span: Span) -> Self {
+        Self {
+            start: span.start,
+            end: span.end,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdentifierFingerprint {
+    pub text: String,
+    pub span: SpanFingerprint,
+}
+
+impl From<&Identifier> for IdentifierFingerprint {
+    fn from(identifier: &Identifier) -> Self {
+        Self {
+            text: identifier.text.clone(),
+            span: identifier.span.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NameFingerprint {
+    pub parts: Vec<IdentifierFingerprint>,
+    pub span: SpanFingerprint,
+}
+
+impl From<&Name> for NameFingerprint {
+    fn from(name: &Name) -> Self {
+        Self {
+            parts: name.parts.iter().map(IdentifierFingerprint::from).collect(),
+            span: name.span.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ExpressionFingerprint {
+    Literal {
+        literal_kind: String,
+        text: String,
+        span: SpanFingerprint,
+    },
+    Name {
+        name: NameFingerprint,
+    },
+    Unary {
+        operator: String,
+        operand: Box<Self>,
+        span: SpanFingerprint,
+    },
+    Binary {
+        left: Box<Self>,
+        operator: String,
+        right: Box<Self>,
+        span: SpanFingerprint,
+    },
+    Parenthesized {
+        expression: Box<Self>,
+        span: SpanFingerprint,
+    },
+}
+
+impl From<&Expression> for ExpressionFingerprint {
+    fn from(expression: &Expression) -> Self {
+        match expression {
+            Expression::Literal(literal) => Self::Literal {
+                literal_kind: format!("{:?}", literal.kind),
+                text: literal.text.clone(),
+                span: literal.span.into(),
+            },
+            Expression::Name(name) => Self::Name { name: name.into() },
+            Expression::Unary {
+                operator,
+                operand,
+                span,
+            } => Self::Unary {
+                operator: format!("{operator:?}"),
+                operand: Box::new(operand.as_ref().into()),
+                span: (*span).into(),
+            },
+            Expression::Binary {
+                left,
+                operator,
+                right,
+                span,
+            } => Self::Binary {
+                left: Box::new(left.as_ref().into()),
+                operator: format!("{operator:?}"),
+                right: Box::new(right.as_ref().into()),
+                span: (*span).into(),
+            },
+            Expression::Parenthesized { expression, span } => Self::Parenthesized {
+                expression: Box::new(expression.as_ref().into()),
+                span: (*span).into(),
+            },
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SelectItemFingerprint {
+    pub expression: ExpressionFingerprint,
+    pub span: SpanFingerprint,
+}
+
+impl From<&SelectItem> for SelectItemFingerprint {
+    fn from(item: &SelectItem) -> Self {
+        Self {
+            expression: (&item.expression).into(),
+            span: item.span.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrderByItemFingerprint {
+    pub expression: ExpressionFingerprint,
+    pub span: SpanFingerprint,
+}
+
+impl From<&OrderByItem> for OrderByItemFingerprint {
+    fn from(item: &OrderByItem) -> Self {
+        Self {
+            expression: (&item.expression).into(),
+            span: item.span.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum StatementFingerprint {
+    Empty {
+        span: SpanFingerprint,
+    },
+    Unknown {
+        span: Option<SpanFingerprint>,
+    },
+    Select {
+        items: Vec<SelectItemFingerprint>,
+        from: Option<NameFingerprint>,
+        where_clause: Option<ExpressionFingerprint>,
+        order_by: Vec<OrderByItemFingerprint>,
+        span: SpanFingerprint,
+    },
+}
+
+impl From<&Statement> for StatementFingerprint {
+    fn from(statement: &Statement) -> Self {
+        match statement {
+            Statement::Empty { span } => Self::Empty {
+                span: (*span).into(),
+            },
+            Statement::Unknown { span } => Self::Unknown {
+                span: Some((*span).into()),
+            },
+            Statement::Select(statement) => Self::from(statement),
+        }
+    }
+}
+
+impl From<&SelectStatement> for StatementFingerprint {
+    fn from(statement: &SelectStatement) -> Self {
+        Self::Select {
+            items: statement
+                .items
+                .iter()
+                .map(SelectItemFingerprint::from)
+                .collect(),
+            from: statement.from.as_ref().map(NameFingerprint::from),
+            where_clause: statement
+                .where_clause
+                .as_ref()
+                .map(ExpressionFingerprint::from),
+            order_by: statement
+                .order_by
+                .iter()
+                .map(OrderByItemFingerprint::from)
+                .collect(),
+            span: statement.span.into(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -99,12 +302,7 @@ impl NormalizedObservation {
                     .script
                     .statements
                     .iter()
-                    .map(|statement| match statement {
-                        Statement::Empty { .. } => "empty",
-                        Statement::Unknown { .. } => "unknown",
-                        Statement::Select(_) => "select",
-                    })
-                    .map(str::to_owned)
+                    .map(StatementFingerprint::from)
                     .collect(),
             },
             tokens,
@@ -125,7 +323,7 @@ impl NormalizedObservation {
     pub fn from_lexical_failure(lexed: &LexOutput) -> Self {
         Self {
             ast: AstFingerprint {
-                statements: vec!["unknown".to_owned()],
+                statements: vec![StatementFingerprint::Unknown { span: None }],
             },
             tokens: lexed.tokens.iter().map(TokenFingerprint::from).collect(),
             diagnostics: lexed
@@ -426,7 +624,8 @@ mod tests {
         dialect_id, normalize_diagnostic_code, parse_dialect, sha256_hex, AstFingerprint,
         ComparisonCase, ComparisonOutcome, DiagnosticFingerprint, DifferentialHarness,
         FrozenSnapshot, MissingSnapshotStore, NormalizedObservation, ReviewMetadata, ReviewStatus,
-        SnapshotManifest, SnapshotStore, Subject, TokenFingerprint, SNAPSHOT_SCHEMA_VERSION,
+        SnapshotManifest, SnapshotStore, StatementFingerprint, Subject, TokenFingerprint,
+        SNAPSHOT_SCHEMA_VERSION,
     };
 
     fn dialect(version: SqlServerVersion) -> Dialect {
@@ -454,7 +653,13 @@ mod tests {
     fn observation() -> NormalizedObservation {
         NormalizedObservation {
             ast: AstFingerprint {
-                statements: vec!["select".to_owned()],
+                statements: vec![StatementFingerprint::Select {
+                    items: Vec::new(),
+                    from: None,
+                    where_clause: None,
+                    order_by: Vec::new(),
+                    span: Span::empty(0).into(),
+                }],
             },
             tokens: vec![TokenFingerprint {
                 kind: "Keyword".to_owned(),
@@ -562,7 +767,14 @@ mod tests {
         }];
 
         let normalized = NormalizedObservation::from_parse(&output, tokens);
-        assert_eq!(normalized.ast.statements, ["empty", "unknown", "select"]);
+        assert!(matches!(
+            normalized.ast.statements.as_slice(),
+            [
+                StatementFingerprint::Empty { .. },
+                StatementFingerprint::Unknown { .. },
+                StatementFingerprint::Select { .. }
+            ]
+        ));
         assert_eq!(
             normalized.diagnostics,
             [
@@ -605,7 +817,10 @@ mod tests {
         };
 
         let normalized = NormalizedObservation::from_lexical_failure(&lexed);
-        assert_eq!(normalized.ast.statements, ["unknown"]);
+        assert!(matches!(
+            normalized.ast.statements.as_slice(),
+            [StatementFingerprint::Unknown { span: None }]
+        ));
         assert_eq!(normalized.tokens[0].kind, "Unknown");
         assert_eq!(normalized.tokens[0].leading_trivia[0].kind, "Whitespace");
         assert_eq!(normalized.diagnostics[0].code, "LEX_BAD");
@@ -655,7 +870,8 @@ mod tests {
                 7 => invalid.manifest.dialect = "sqlserver-2022".to_owned(),
                 8 => invalid.manifest.source_sha256 = "wrong".to_owned(),
                 9 => {
-                    invalid.observation.ast.statements[0] = "changed".to_owned();
+                    invalid.observation.ast.statements[0] =
+                        StatementFingerprint::Unknown { span: None };
                 }
                 10 => invalid.manifest.review.status = ReviewStatus::Rejected,
                 _ => unreachable!(),
@@ -685,7 +901,7 @@ mod tests {
             .starts_with("MATCH "));
 
         let mut actual = expected.observation.clone();
-        actual.ast.statements[0] = "different".to_owned();
+        actual.ast.statements[0] = StatementFingerprint::Unknown { span: None };
         let mismatch =
             DifferentialHarness::new(StaticSubject(actual), StaticSnapshots(expected.clone()))
                 .compare(&case)

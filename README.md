@@ -15,6 +15,8 @@ parser that handles the first handwritten grammar slice:
 
 Syntax outside that slice returns an explicit unsupported error or a deterministic
 recovery diagnostic; it is never represented by a fabricated `Unknown` node.
+The handwritten generator emits this same current AST slice and the facade
+exposes parse and generation through replaceable public stages.
 
 ## Layout
 
@@ -22,14 +24,15 @@ recovery diagnostic; it is never represented by a fabricated `Unknown` node.
   dialects, and a minimal AST;
 - `tsql-api`: lexer, parser, generator, and visitor interfaces;
 - `tsql-lexer`: default UTF-8-safe lexer with exact source and trivia retention;
-- `tsql-engine`: plugin composition, explicit unsupported defaults, and the
-  handwritten Pratt parser;
+- `tsql-engine`: plugin composition, explicit unsupported implementations, and the
+  handwritten Pratt parser and generator;
 - `tsql-facade`: stable public facade and re-exports;
 - `tsql-differential`: normalized, versioned compatibility-snapshot contracts;
-- `tsql-parser-cli`: executable smoke flow for the unsupported default.
+- `tsql-parser-cli`: parse, generation, and reviewed-corpus commands.
 
-See [PLAN.md](PLAN.md) for the staged implementation, fidelity policy, provenance
-workflow, and CI gates.
+See [PLAN.md](PLAN.md) for the measured support matrix, finite completion
+backlog, dependency graph, parallel-session boundaries, provenance policy, and
+gates.
 
 ## Validate
 
@@ -62,11 +65,13 @@ Run the parser smoke flow from this workspace:
 
 ```bash
 cargo run -p tsql-parser-cli -- "SELECT 1;"
+cargo run -p tsql-parser-cli -- generate "SELECT (1 + 2) * 3;"
 ```
 
-It parses the supported `SELECT` slice and exits successfully. Syntax outside the
-slice still returns an explicit unsupported error; consumers can use
-`TsqlParser::with_plugins` to replace either stage.
+The parse command and generation command exit successfully for the supported
+`SELECT` slice. Syntax outside the slice still returns an explicit unsupported
+error; consumers can use `TsqlParser::with_plugins` or `with_stages` to replace
+the lexer, parser, and generator.
 
 Verify the committed, reviewed corpus independently of parser plugins:
 
@@ -85,7 +90,6 @@ LF by `.gitattributes` so byte spans and hashes are stable across checkouts.
 
 Library consumers can implement `Subject` for normalized parser comparisons or
 `FixtureImporter` for reviewed SQL-only package producers. Both boundaries
-operate on public Rust values and files only. `RoundTripSubject` defines the
-future AST round-trip, diagnostic-equivalence, and formatting-idempotence
-contract; the bootstrap marks generation unsupported rather than fabricating
-results.
+operate on public Rust values and files only. `RoundTripSubject` defines AST round-trip, diagnostic-equivalence, and
+formatting-idempotence. The default implementation now supports generation for
+the current AST slice and rejects every unsupported AST shape explicitly.

@@ -180,6 +180,7 @@ name = "tsql-engine"
 version = "0.1.0"
 dependencies = [
  "tsql-api",
+ "tsql-lexer",
  "tsql-model",
 ]
 

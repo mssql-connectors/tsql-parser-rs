@@ -9,5 +9,8 @@ license.workspace = true
 tsql-api = { path = "../tsql-api" }
 tsql-model = { path = "../tsql-model" }
 
+[dev-dependencies]
+tsql-lexer = { path = "../tsql-lexer" }
+
 [lints]
 workspace = true

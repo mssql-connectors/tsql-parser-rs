@@ -2,7 +2,8 @@ pub use tsql_api::{
     walk_script, AstVisitor, EngineError, Generator, LexOutput, Lexer, ParseOutput, Parser,
 };
 pub use tsql_engine::{
-    Engine, HandwrittenParser, UnsupportedGenerator, UnsupportedLexer, UnsupportedParser,
+    Engine, HandwrittenGenerator, HandwrittenParser, UnsupportedGenerator, UnsupportedLexer,
+    UnsupportedParser,
 };
 pub use tsql_lexer::TsqlLexer;
 pub use tsql_model::{
@@ -13,6 +14,7 @@ pub use tsql_model::{
 
 pub struct TsqlParser {
     engine: Engine,
+    generator: Box<dyn Generator>,
 }
 
 impl TsqlParser {
@@ -25,6 +27,19 @@ impl TsqlParser {
     pub fn with_plugins(lexer: Box<dyn Lexer>, parser: Box<dyn Parser>) -> Self {
         Self {
             engine: Engine::new(lexer, parser),
+            generator: Box::new(HandwrittenGenerator),
+        }
+    }
+
+    #[must_use]
+    pub fn with_stages(
+        lexer: Box<dyn Lexer>,
+        parser: Box<dyn Parser>,
+        generator: Box<dyn Generator>,
+    ) -> Self {
+        Self {
+            engine: Engine::new(lexer, parser),
+            generator,
         }
     }
 
@@ -32,6 +47,7 @@ impl TsqlParser {
     pub fn unsupported() -> Self {
         Self {
             engine: Engine::unsupported(),
+            generator: Box::new(UnsupportedGenerator),
         }
     }
 
@@ -39,6 +55,7 @@ impl TsqlParser {
     pub fn with_lexer(lexer: Box<dyn Lexer>) -> Self {
         Self {
             engine: Engine::new(lexer, Box::new(HandwrittenParser)),
+            generator: Box::new(HandwrittenGenerator),
         }
     }
 
@@ -46,15 +63,30 @@ impl TsqlParser {
     ///
     /// # Errors
     ///
-    /// Returns the first lexer or parser error. The default plugins deliberately
-    /// return an unsupported error.
+    /// Returns the first lexer or parser error. Unsupported syntax remains an
+    /// explicit error rather than a fabricated syntax tree.
     pub fn parse(&self, source: &Source, dialect: &Dialect) -> Result<ParseOutput, EngineError> {
         self.engine.parse(source, dialect)
+    }
+
+    /// Generates deterministic SQL for the public AST subset supported by the
+    /// default handwritten implementation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the AST contains unsupported or invalid syntax.
+    pub fn generate(&self, script: &Script, dialect: &Dialect) -> Result<String, EngineError> {
+        self.generator.generate(script, dialect)
     }
 
     #[must_use]
     pub fn stage_names(&self) -> (&str, &str) {
         self.engine.stage_names()
+    }
+
+    #[must_use]
+    pub fn generator_name(&self) -> &str {
+        self.generator.name()
     }
 }
 
@@ -68,7 +100,7 @@ impl Default for TsqlParser {
 mod tests {
     use super::{
         Dialect, HandwrittenParser, LexOutput, Lexer, Source, Span, SqlServerVersion, Token,
-        TokenKind, TsqlParser,
+        TokenKind, Trivia, TriviaKind, TsqlParser,
     };
     use crate::{EngineError, Statement};
 
@@ -92,7 +124,11 @@ mod tests {
                         kind: TokenKind::Number,
                         span: Span::new(7, 8).expect("number span is valid"),
                         text: "1".to_owned(),
-                        leading_trivia: Vec::new(),
+                        leading_trivia: vec![Trivia {
+                            kind: TriviaKind::Whitespace,
+                            span: Span::new(6, 7).expect("whitespace span is valid"),
+                            text: " ".to_owned(),
+                        }],
                     },
                     Token {
                         kind: TokenKind::Eof,
@@ -174,5 +210,66 @@ mod tests {
             [Statement::Select(_)]
         ));
         assert_eq!(parser.stage_names(), ("select-one", "handwritten-pratt"));
+    }
+
+    #[test]
+    fn default_facade_generates_parseable_idempotent_sql() {
+        let parser = TsqlParser::default();
+        let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
+        let first = parser
+            .parse(
+                &Source::new("facade", "query.sql", "SELECT (1 + 2) * 3;"),
+                &dialect,
+            )
+            .expect("parse");
+        let generated = parser.generate(&first.script, &dialect).expect("generate");
+        let second = parser
+            .parse(
+                &Source::new("facade", "generated.sql", generated.clone()),
+                &dialect,
+            )
+            .expect("reparse");
+
+        assert_eq!(
+            parser
+                .generate(&second.script, &dialect)
+                .expect("regenerate"),
+            generated
+        );
+        assert_eq!(parser.generator_name(), "handwritten-generator");
+    }
+
+    #[test]
+    fn unsupported_facade_does_not_claim_generation_support() {
+        let parser = TsqlParser::unsupported();
+        let error = parser
+            .generate(
+                &tsql_model::Script::empty(),
+                &Dialect::sql_server(SqlServerVersion::SqlServer2025),
+            )
+            .expect_err("unsupported facade must reject generation");
+
+        assert_eq!(error, EngineError::Unsupported("generator"));
+        assert_eq!(parser.generator_name(), "generator");
+    }
+
+    #[test]
+    fn facade_wires_an_explicit_generator_stage() {
+        let parser = TsqlParser::with_stages(
+            Box::new(SelectOneLexer),
+            Box::new(HandwrittenParser),
+            Box::new(crate::UnsupportedGenerator),
+        );
+        let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
+        let output = parser
+            .parse(&Source::new("facade", "query.sql", "SELECT 1"), &dialect)
+            .expect("custom lexer and parser should parse");
+
+        assert_eq!(
+            parser
+                .generate(&output.script, &dialect)
+                .expect_err("custom generator should remain replaceable"),
+            EngineError::Unsupported("generator")
+        );
     }
 }

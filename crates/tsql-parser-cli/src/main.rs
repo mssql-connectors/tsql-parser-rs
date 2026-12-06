@@ -16,13 +16,14 @@ fn main() -> ExitCode {
         [command, manifest] if command == "verify" => verify_corpus(manifest),
         [sql] => parse_sql(sql),
         [command, sql] if command == "parse" => parse_sql(sql),
+        [command, sql] if command == "generate" => generate_sql(sql),
         _ => usage(),
     }
 }
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage:\n  tsql-parser-cli <T-SQL>\n  tsql-parser-cli parse <T-SQL>\n  tsql-parser-cli verify <CORPUS-MANIFEST>"
+        "usage:\n  tsql-parser-cli <T-SQL>\n  tsql-parser-cli parse <T-SQL>\n  tsql-parser-cli generate <T-SQL>\n  tsql-parser-cli verify <CORPUS-MANIFEST>"
     );
     ExitCode::from(2)
 }
@@ -88,6 +89,38 @@ fn parse_sql(sql: &str) -> ExitCode {
         Ok(output) if output.diagnostics.is_empty() => {
             println!("parsed {} statement(s)", output.script.statements.len());
             ExitCode::SUCCESS
+        }
+
+        Ok(output) => {
+            for diagnostic in output.diagnostics {
+                eprintln!("{}: {}", diagnostic.code, diagnostic.message);
+            }
+            ExitCode::FAILURE
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn generate_sql(sql: &str) -> ExitCode {
+    let parser = TsqlParser::default();
+    let source = Source::new("cli", "stdin", sql);
+    let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
+
+    match parser.parse(&source, &dialect) {
+        Ok(output) if output.diagnostics.is_empty() => {
+            match parser.generate(&output.script, &dialect) {
+                Ok(generated) => {
+                    println!("{generated}");
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("{error}");
+                    ExitCode::FAILURE
+                }
+            }
         }
         Ok(output) => {
             for diagnostic in output.diagnostics {

@@ -1,27 +1,34 @@
 {
   "manifest": {
-    "schema_version": 1,
+    "schema_version": 2,
     "profile_id": "public-neutral-v1",
-    "profile_version": 1,
+    "profile_version": 2,
     "case_id": "unterminated-string",
     "dialect": "sqlserver-2025",
     "expected_acceptance": "rejected",
     "source_sha256": "990595b03e400d73db186d94d228755d3a67f8012acd16a660755a3d408a486b",
-    "observation_sha256": "c2ab02bca6df4df891b296e4f332da1af4ef63aeada6e2a823bf47fba2724f3d",
+    "observation_sha256": "014f1073583dddfb47d4e53010aefe30fad4ad24687d5786cc0ecc6d0bbda08a",
     "corpus_revision": "2026.12.1",
-    "normalizer_revision": "public-neutral-normalizer-v1",
+    "normalizer_revision": "public-neutral-normalizer-v2",
     "generated_at_utc": "2026-12-06T00:00:00Z",
     "review": {
       "status": "approved",
       "license_review_id": "public-license-review-v1",
       "privacy_review_id": "public-privacy-review-v1",
       "ip_review_id": "public-ip-review-v1",
-      "reviewers": ["repository-review"]
+      "reviewers": [
+        "repository-review"
+      ]
     }
   },
   "observation": {
     "ast": {
-      "statements": ["unknown"]
+      "statements": [
+        {
+          "kind": "unknown",
+          "span": null
+        }
+      ]
     },
     "tokens": [
       {
@@ -37,7 +44,12 @@
         "start": 7,
         "end": 14,
         "leading_trivia": [
-          {"kind": "Whitespace", "text": " ", "start": 6, "end": 7}
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 6,
+            "end": 7
+          }
         ]
       },
       {

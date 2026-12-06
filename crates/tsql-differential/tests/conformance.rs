@@ -176,7 +176,7 @@ fn unapproved_fixture_is_rejected() {
 fn normalization_drift_is_reported() {
     let corpus = TempCorpus::copy_committed();
     update_json(&corpus.snapshot("select-literal"), |value| {
-        value["observation"]["ast"]["statements"][0] = "select-with-drift".into();
+        value["observation"]["ast"]["statements"][0]["items"][0]["expression"]["text"] = "2".into();
     });
 
     expect_error_contains(Corpus::load(corpus.manifest()), "observation hash drift");
@@ -186,7 +186,7 @@ fn normalization_drift_is_reported() {
 fn snapshot_profile_drift_is_reported() {
     let corpus = TempCorpus::copy_committed();
     update_json(&corpus.snapshot("select-literal"), |value| {
-        value["manifest"]["profile_version"] = 2.into();
+        value["manifest"]["profile_version"] = 3.into();
     });
 
     expect_error_contains(
@@ -447,7 +447,7 @@ fn comparison_report_preserves_expected_and_actual_sides() {
         .to_comparison_case()
         .expect("validated fixture should convert");
     let mut actual = fixture.snapshot.observation.clone();
-    actual.ast.statements[0] = "different".to_owned();
+    actual.ast.statements[0] = tsql_differential::StatementFingerprint::Unknown { span: None };
     let outcome = DifferentialHarness::new(
         StaticSubject {
             observation: actual,
@@ -464,7 +464,7 @@ fn comparison_report_preserves_expected_and_actual_sides() {
     assert!(report.contains("--- expected"));
     assert!(report.contains("+++ actual"));
     assert!(report.contains("\"select\""));
-    assert!(report.contains("\"different\""));
+    assert!(report.contains("\"unknown\""));
 }
 
 struct UnsupportedRoundTrip;

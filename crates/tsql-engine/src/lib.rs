@@ -1,8 +1,10 @@
 use tsql_api::{EngineError, Generator, LexOutput, Lexer, ParseOutput, Parser};
 use tsql_model::{Dialect, Script, Source};
 
+mod generator;
 mod parser;
 
+pub use generator::HandwrittenGenerator;
 pub use parser::HandwrittenParser;
 
 pub struct Engine {

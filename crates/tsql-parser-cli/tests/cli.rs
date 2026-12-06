@@ -64,6 +64,28 @@ fn unsupported_syntax_fails_explicitly() {
 }
 
 #[test]
+fn generator_command_runs_the_complete_supported_pipeline() {
+    let output = cli()
+        .args(["generate", "SELECT (1 + 2) * 3;"])
+        .output()
+        .expect("run CLI");
+
+    assert!(output.status.success());
+    assert_eq!(text(&output.stdout), "SELECT (1 + 2) * 3\n");
+    assert_eq!(output.stderr.len(), 0);
+}
+
+#[test]
+fn generator_command_preserves_parse_and_diagnostic_failures() {
+    for sql in ["INSERT 1;", "SELECT , 1;"] {
+        let output = cli().args(["generate", sql]).output().expect("run CLI");
+
+        assert!(!output.status.success());
+        assert_ne!(output.stderr.len(), 0);
+    }
+}
+
+#[test]
 fn corpus_verification_executes_the_concrete_pipeline() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/manifest.json");
     let output = cli()
@@ -118,7 +140,8 @@ fn corpus_mismatch_is_reported_with_both_sides() {
     let mut snapshot: tsql_differential::FrozenSnapshot =
         serde_json::from_str(&fs::read_to_string(&snapshot_path).expect("read snapshot"))
             .expect("parse snapshot");
-    snapshot.observation.ast.statements[0] = "different".to_owned();
+    snapshot.observation.ast.statements[0] =
+        tsql_differential::StatementFingerprint::Unknown { span: None };
     snapshot.manifest.observation_sha256 = snapshot
         .observation
         .sha256()
