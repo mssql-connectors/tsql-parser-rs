@@ -349,7 +349,7 @@ enforcement revision is not claimed:
 | --- | ---: | ---: | ---: | --- |
 | `tsql-api` | 98.29% (1319/1342) | 97.75% (1479/1513) | 95.00% (152/160) | no target gap |
 | `tsql-differential` | 96.88% (1892/1953) | 96.21% (1472/1530) | 94.23% (98/104) | one final normalization branch |
-| `tsql-engine` | 96.49% (7337/7604) | 91.61% (7318/7988) | 92.57% (2405/2598) | rare generator and DDL option/recovery regions |
+| `tsql-engine` | 96.50% (7338/7604) | 91.65% (7321/7988) | 92.69% (2408/2598) | rare generator and DDL option/recovery regions |
 | `tsql-facade` | 100.00% (179/179) | 100.00% (173/173) | N/A | no target gap |
 | `tsql-lexer` | 99.48% (573/576) | 99.35% (608/612) | 97.62% (123/126) | no target gap |
 | `tsql-model` | 98.64% (291/295) | 98.60% (281/285) | 100.00% (2/2) | no target gap |

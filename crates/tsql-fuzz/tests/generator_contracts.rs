@@ -3,7 +3,8 @@ use std::path::Path;
 use tsql_differential::Corpus;
 use tsql_model::{
     CursorStatement, Declaration, Expression, FromSource, InValues, InsertSource, JoinCondition,
-    MergeAction, MergeMatchType, Name, SortDirection, TableConstraintKind,
+    Literal, LiteralKind, MergeAction, MergeMatchType, Name, SortDirection, TableConstraintKind,
+    WindowFrameBound, WindowFrameDirection,
 };
 use tsql_parser::{DdlObject, Script, Statement, TableElement, TsqlParser};
 
@@ -585,4 +586,115 @@ fn corpus_boolean_ast_variants_generate_canonically() {
         }
     }
     assert!(variants > 20);
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn expression_boolean_variants_generate_all_supported_forms() {
+    let dialect = tsql_parser::Dialect::sql_server(tsql_parser::SqlServerVersion::SqlServer2025);
+    let parser = TsqlParser::default();
+    for (sql, mutate) in [
+        (
+            "SELECT CASE 1 WHEN 1 THEN 2 ELSE 3 END",
+            &(|expression: &mut Expression| {
+                let Expression::Case {
+                    operand,
+                    else_result,
+                    ..
+                } = expression
+                else {
+                    panic!("expected CASE");
+                };
+                *operand = None;
+                *else_result = None;
+            }) as &dyn Fn(&mut Expression),
+        ),
+        (
+            "SELECT TRY_CONVERT(decimal(10, 2), value, 1)",
+            &(|expression: &mut Expression| {
+                let Expression::Cast(cast) = expression else {
+                    panic!("expected CAST");
+                };
+                cast.try_cast = false;
+                cast.convert = true;
+                cast.style = None;
+            }),
+        ),
+        (
+            "SELECT 1 IS NOT NULL, 1 IN (1), 1 BETWEEN 0 AND 2, 1 LIKE 'x%' ESCAPE '!'",
+            &(|expression: &mut Expression| {
+                match expression {
+                    Expression::Is { not, .. }
+                    | Expression::In { not, .. }
+                    | Expression::Between { not, .. }
+                    | Expression::Like { not, .. } => *not = !*not,
+                    _ => panic!("expected predicate"),
+                }
+                if let Expression::Like { escape, .. } = expression {
+                    *escape = None;
+                }
+            }),
+        ),
+        (
+            "SELECT NOT EXISTS (SELECT 1)",
+            &(|expression: &mut Expression| {
+                let expression = if let Expression::Unary { operand, .. } = expression {
+                    operand.as_mut()
+                } else {
+                    expression
+                };
+                let Expression::Exists { not, .. } = expression else {
+                    panic!("expected EXISTS");
+                };
+                *not = !*not;
+            }),
+        ),
+        (
+            "SELECT f(DISTINCT 1)",
+            &(|expression: &mut Expression| {
+                let Expression::Function(function) = expression else {
+                    panic!("expected function");
+                };
+                function.distinct = false;
+                function.all = true;
+            }),
+        ),
+        (
+            "SELECT SUM(value) OVER (ORDER BY id ROWS 2 PRECEDING)",
+            &(|expression: &mut Expression| {
+                let Expression::Function(function) = expression else {
+                    panic!("expected function");
+                };
+                let frame = function
+                    .over
+                    .as_mut()
+                    .expect("window exists")
+                    .rows
+                    .as_mut()
+                    .expect("frame exists");
+                let span = frame.span;
+                frame.start = WindowFrameBound::Offset {
+                    expression: Box::new(Expression::Literal(Literal {
+                        kind: LiteralKind::Number,
+                        text: "3".to_owned(),
+                        span,
+                    })),
+                    direction: WindowFrameDirection::Following,
+                    span,
+                };
+                frame.end = Some(WindowFrameBound::CurrentRow { span });
+            }),
+        ),
+    ] {
+        let mut script = parse(sql);
+        let Statement::Select(select) = &mut script.batches[0].statements[0] else {
+            panic!("expected SELECT");
+        };
+        for item in &mut select.items {
+            mutate(&mut item.expression);
+        }
+        parser
+            .generate(&script, &dialect)
+            .expect("expression boolean variant generates");
+    }
 }
