@@ -10,6 +10,14 @@ use super::ParserState;
 
 impl ParserState<'_> {
     pub(super) fn parse_select(&mut self) -> Result<SelectStatement, EngineError> {
+        self.parse_select_internal(true)
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn parse_select_internal(
+        &mut self,
+        include_query_tail: bool,
+    ) -> Result<SelectStatement, EngineError> {
         let start = self.current().span.start;
         let with_clause = self.parse_with_clause()?;
         let select = self.take_keyword("SELECT").unwrap_or_else(|| {
@@ -81,14 +89,21 @@ impl ParserState<'_> {
             });
         }
 
-        let mut order_by = Vec::new();
-        if self.take_keyword("ORDER").is_some() {
-            let _ = self.expect_keyword("BY");
-            self.parse_order_by_list(&mut order_by)?;
-        }
-        let offset_fetch = self.parse_offset_fetch()?;
-        let for_clause = self.parse_for_clause();
-        let option = self.parse_option_clause()?;
+        let (order_by, offset_fetch, for_clause, option) = if include_query_tail {
+            let mut order_by = Vec::new();
+            if self.take_keyword("ORDER").is_some() {
+                let _ = self.expect_keyword("BY");
+                self.parse_order_by_list(&mut order_by)?;
+            }
+            (
+                order_by,
+                self.parse_offset_fetch()?,
+                self.parse_for_clause(),
+                self.parse_option_clause()?,
+            )
+        } else {
+            (Vec::new(), None, None, Vec::new())
+        };
         let end = self.query_end(select.span.end);
         Ok(SelectStatement {
             with_clause,
@@ -159,7 +174,7 @@ impl ParserState<'_> {
     }
 
     fn parse_set_operand(&mut self) -> Result<SelectStatement, EngineError> {
-        self.parse_select()
+        self.parse_select_internal(false)
     }
 
     fn take_set_operator(&mut self) -> Option<(tsql_model::Token, SetOperator)> {
@@ -246,7 +261,14 @@ impl ParserState<'_> {
     }
 
     fn parse_from_source(&mut self) -> Result<FromSource, EngineError> {
-        let mut source = if self.take_punctuation("(").is_some() {
+        let mut source = self.parse_from_factor()?;
+        source = self.parse_source_joins(source)?;
+        source = self.parse_pivot(source)?;
+        Ok(source)
+    }
+
+    fn parse_from_factor(&mut self) -> Result<FromSource, EngineError> {
+        let source = if self.take_punctuation("(").is_some() {
             if self.at_keyword("SELECT") || self.at_keyword("WITH") {
                 let open = self.previous_span();
                 let query = self.parse_select()?;
@@ -308,8 +330,6 @@ impl ParserState<'_> {
             }
         };
 
-        source = self.parse_source_joins(source)?;
-        source = self.parse_pivot(source)?;
         Ok(source)
     }
 
@@ -325,7 +345,7 @@ impl ParserState<'_> {
                 None
             };
             if let Some(apply_type) = apply_type {
-                let right = Box::new(self.parse_from_source()?);
+                let right = Box::new(self.parse_from_factor()?);
                 let span = Span::new(left.span().start, right.span().end)
                     .expect("APPLY tokens preserve order");
                 left = FromSource::Apply {
@@ -363,7 +383,7 @@ impl ParserState<'_> {
             let Some(join_type) = join_type else {
                 break;
             };
-            let right = Box::new(self.parse_from_source()?);
+            let right = Box::new(self.parse_from_factor()?);
             let condition = if self.take_keyword("ON").is_some() {
                 self.parse_expression(0)?.map(JoinCondition::On)
             } else if self.take_keyword("USING").is_some() {
