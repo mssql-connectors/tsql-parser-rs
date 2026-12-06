@@ -1,15 +1,15 @@
 {
   "manifest": {
-    "schema_version": 4,
+    "schema_version": 5,
     "profile_id": "public-neutral-v1",
-    "profile_version": 4,
+    "profile_version": 5,
     "case_id": "insert-table-variable",
     "dialect": "sqlserver-2025",
     "expected_acceptance": "accepted",
     "source_sha256": "6b64d9a0ab032fc8ef23845caa2fd3def7d7eb7723e6f17b2819b8987e0fd5d4",
     "observation_sha256": "32111db219db4605766fd52f86c1192bd39151cb6bfbcf10d398559c3d9a4bcc",
-    "corpus_revision": "2026.12.3",
-    "normalizer_revision": "public-neutral-normalizer-v4",
+    "corpus_revision": "2026.12.4",
+    "normalizer_revision": "public-neutral-normalizer-v5",
     "generated_at_utc": "2026-12-06T00:00:00Z",
     "review": {
       "status": "approved",

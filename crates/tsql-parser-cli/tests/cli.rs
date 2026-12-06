@@ -53,7 +53,10 @@ fn default_pipeline_parses_supported_select_expression() {
 
 #[test]
 fn unsupported_syntax_fails_explicitly() {
-    let output = cli().arg("UPDATE t SET a = 1;").output().expect("run CLI");
+    let output = cli()
+        .arg("CREATE TABLE t(a int);")
+        .output()
+        .expect("run CLI");
 
     assert!(!output.status.success());
     assert!(
@@ -202,7 +205,7 @@ fn corpus_mismatch_is_reported_with_both_sides() {
 #[test]
 fn concrete_subject_errors_are_reported_per_fixture() {
     let root = copied_corpus();
-    let sql = "UPDATE t SET a = 1;\n";
+    let sql = "CREATE TABLE t(a int);\n";
     fs::write(root.join("sql/select-literal.sql"), sql).expect("replace SQL");
     let hash = sha256_hex(sql.as_bytes());
 

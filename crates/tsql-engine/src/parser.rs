@@ -1,6 +1,7 @@
 use tsql_api::{EngineError, LexOutput, ParseOutput, Parser};
 use tsql_model::{Diagnostic, Dialect, Source, Span, Token, TokenKind};
 
+mod dml;
 mod expression;
 mod framing;
 mod insert;

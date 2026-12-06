@@ -393,8 +393,8 @@ fn reports_unconsumed_input_deterministically() {
 #[test]
 fn unsupported_statement_returns_an_explicit_error() {
     let error = parse(
-        "UPDATE t",
-        &[("UPDATE", TokenKind::Keyword), ("t", TokenKind::Identifier)],
+        "CREATE t",
+        &[("CREATE", TokenKind::Keyword), ("t", TokenKind::Identifier)],
     )
     .expect_err("statement outside the milestone must not become an AST node");
 
@@ -1036,6 +1036,8 @@ fn recovers_into_semicolon_and_go_delimited_statements() {
         .map(|statement| match statement {
             Statement::Select(_) => "select",
             Statement::Insert(_) => "insert",
+            Statement::Update(_) => "update",
+            Statement::Delete(_) => "delete",
             Statement::Empty { .. } => "empty",
             Statement::Error { .. } => "error",
             Statement::Unknown { .. } => "unknown",

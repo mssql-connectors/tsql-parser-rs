@@ -2,12 +2,12 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use tsql_model::{
-    Alias, Batch, CommonTableExpression, DataType, Diagnostic, Dialect, ExecuteArgument,
-    ExecuteSource, Expression, FromSource, FunctionCall, GoSeparator, Identifier, InValues,
-    InsertSource, InsertStatement, InsertValueRow, JoinCondition, Literal, Name, OffsetFetch,
-    OrderByItem, OutputClause, OutputTarget, QueryOption, Script, SelectItem, SelectStatement,
-    SetOperand, Source, Statement, Token, TopClause, WindowFrame, WindowFrameBound,
-    WindowSpecification, WithClause,
+    Alias, Assignment, Batch, CommonTableExpression, DataType, DeleteStatement, Diagnostic,
+    Dialect, DmlTarget, ExecuteArgument, ExecuteSource, Expression, FromSource, FunctionCall,
+    GoSeparator, Identifier, InValues, InsertSource, InsertStatement, InsertValueRow,
+    JoinCondition, Literal, Name, OffsetFetch, OrderByItem, OutputClause, OutputTarget,
+    QueryOption, Script, SelectItem, SelectStatement, SetOperand, Source, Statement, Token,
+    TopClause, UpdateStatement, WindowFrame, WindowFrameBound, WindowSpecification, WithClause,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -97,6 +97,14 @@ pub trait AstVisitor {
 
     fn visit_insert_statement(&mut self, _statement: &InsertStatement) {}
 
+    fn visit_update_statement(&mut self, _statement: &UpdateStatement) {}
+
+    fn visit_delete_statement(&mut self, _statement: &DeleteStatement) {}
+
+    fn visit_dml_target(&mut self, _target: &DmlTarget) {}
+
+    fn visit_assignment(&mut self, _assignment: &Assignment) {}
+
     fn visit_output_clause(&mut self, _clause: &OutputClause) {}
 
     fn visit_output_target(&mut self, _target: &OutputTarget) {}
@@ -167,6 +175,8 @@ fn walk_batch(visitor: &mut dyn AstVisitor, batch: &Batch) {
             Statement::Unknown { .. } => visitor.visit_unknown_statement(statement),
             Statement::Select(select) => walk_select_statement(visitor, select),
             Statement::Insert(insert) => walk_insert_statement(visitor, insert),
+            Statement::Update(update) => walk_update_statement(visitor, update),
+            Statement::Delete(delete) => walk_delete_statement(visitor, delete),
         }
     }
     if let Some(separator) = &batch.separator {
@@ -227,6 +237,88 @@ fn walk_insert_statement(visitor: &mut dyn AstVisitor, statement: &InsertStateme
                 walk_expression(visitor, &argument.value);
             }
         }
+    }
+    for option in &statement.option {
+        walk_query_option(visitor, option);
+    }
+}
+
+fn walk_dml_target(visitor: &mut dyn AstVisitor, target: &DmlTarget) {
+    visitor.visit_dml_target(target);
+    walk_name(visitor, &target.name);
+    if let Some(alias) = &target.alias {
+        walk_alias(visitor, alias);
+    }
+    for hint in &target.hints {
+        walk_query_option(visitor, hint);
+    }
+}
+
+fn walk_output_clause(visitor: &mut dyn AstVisitor, output: &OutputClause) {
+    visitor.visit_output_clause(output);
+    for item in &output.items {
+        visitor.visit_select_item(item);
+        walk_expression(visitor, &item.expression);
+        if let Some(alias) = &item.alias {
+            walk_alias(visitor, alias);
+        }
+    }
+    if let Some(target) = &output.into {
+        visitor.visit_output_target(target);
+        walk_name(visitor, &target.name);
+        for column in &target.columns {
+            visitor.visit_identifier(column);
+        }
+    }
+}
+
+fn walk_update_statement(visitor: &mut dyn AstVisitor, statement: &UpdateStatement) {
+    visitor.visit_update_statement(statement);
+    if let Some(with_clause) = &statement.with_clause {
+        walk_with_clause(visitor, with_clause);
+    }
+    if let Some(top) = &statement.top {
+        visitor.visit_top_clause(top);
+        walk_expression(visitor, &top.expression);
+    }
+    walk_dml_target(visitor, &statement.target);
+    for assignment in &statement.assignments {
+        visitor.visit_assignment(assignment);
+        walk_name(visitor, &assignment.target);
+        walk_expression(visitor, &assignment.value);
+    }
+    if let Some(output) = &statement.output {
+        walk_output_clause(visitor, output);
+    }
+    for from in &statement.from {
+        walk_from_source(visitor, from);
+    }
+    if let Some(predicate) = &statement.where_clause {
+        walk_expression(visitor, predicate);
+    }
+    for option in &statement.option {
+        walk_query_option(visitor, option);
+    }
+}
+
+fn walk_delete_statement(visitor: &mut dyn AstVisitor, statement: &DeleteStatement) {
+    visitor.visit_delete_statement(statement);
+    if let Some(with_clause) = &statement.with_clause {
+        walk_with_clause(visitor, with_clause);
+    }
+    if let Some(top) = &statement.top {
+        visitor.visit_top_clause(top);
+        walk_expression(visitor, &top.expression);
+    }
+    walk_dml_target(visitor, &statement.target);
+    if let Some(output) = &statement.output {
+        walk_output_clause(visitor, output);
+    }
+    for from in &statement.from {
+        walk_from_source(visitor, from);
+    }
+    if let Some(predicate) = &statement.where_clause {
+        walk_expression(visitor, predicate);
     }
     for option in &statement.option {
         walk_query_option(visitor, option);

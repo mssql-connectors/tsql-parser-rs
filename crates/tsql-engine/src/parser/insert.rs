@@ -37,10 +37,11 @@ impl ParserState<'_> {
             return Ok(self.recover_statement(start));
         };
         let option = self.parse_option_clause()?;
-        let end = option.last().map_or_else(
-            || source.span().end.max(self.previous_span().end),
-            |query_option| query_option.span.end,
-        );
+        let end = if option.is_empty() {
+            source.span().end.max(self.previous_span().end)
+        } else {
+            self.previous_span().end
+        };
         Ok(Statement::Insert(InsertStatement {
             with_clause,
             top,
@@ -90,7 +91,7 @@ impl ParserState<'_> {
         columns
     }
 
-    fn parse_output_clause(&mut self) -> Result<Option<OutputClause>, EngineError> {
+    pub(super) fn parse_output_clause(&mut self) -> Result<Option<OutputClause>, EngineError> {
         let Some(output) = self.take_keyword("OUTPUT") else {
             return Ok(None);
         };
@@ -98,6 +99,9 @@ impl ParserState<'_> {
         while !self.at_end()
             && !self.at_keyword("INTO")
             && !self.starts_insert_source()
+            && !self.at_keyword("FROM")
+            && !self.at_keyword("WHERE")
+            && !self.at_keyword("WHEN")
             && !self.at_punctuation(";")
             && !self.is_go_separator()
         {

@@ -1,9 +1,10 @@
 use tsql_api::{EngineError, Generator};
 use tsql_model::{
-    Alias, Batch, BinaryOperator, Dialect, Expression, ForMode, FromSource, FunctionCall, InValues,
-    InsertSource, InsertStatement, JoinCondition, JoinType, Literal, Name, OutputClause,
-    PivotOperator, QueryOption, Script, SelectModifier, SelectStatement, SetOperator, Statement,
-    UnaryOperator, WindowFrameBound, WindowFrameDirection, WindowFrameUnit, WindowSpecification,
+    Alias, Assignment, AssignmentOperator, Batch, BinaryOperator, DeleteStatement, Dialect,
+    DmlTarget, Expression, ForMode, FromSource, FunctionCall, InValues, InsertSource,
+    InsertStatement, JoinCondition, JoinType, Literal, Name, OutputClause, PivotOperator,
+    QueryOption, Script, SelectModifier, SelectStatement, SetOperator, Statement, UnaryOperator,
+    UpdateStatement, WindowFrameBound, WindowFrameDirection, WindowFrameUnit, WindowSpecification,
     WithClause,
 };
 
@@ -35,11 +36,21 @@ fn render_batch(batch: &Batch) -> Result<String, EngineError> {
         let rendered = match statement {
             Statement::Select(select) => render_select(select)?,
             Statement::Insert(insert) => render_insert(insert)?,
+            Statement::Update(update) => render_update(update)?,
+            Statement::Delete(delete) => render_delete(delete)?,
             Statement::Empty { .. } => ";".to_owned(),
             Statement::Error { .. } => return Err(EngineError::Unsupported("error statement")),
             Statement::Unknown { .. } => return Err(EngineError::Unsupported("unknown statement")),
         };
-        if !output.is_empty() && matches!(statement, Statement::Select(_) | Statement::Insert(_)) {
+        if !output.is_empty()
+            && matches!(
+                statement,
+                Statement::Select(_)
+                    | Statement::Insert(_)
+                    | Statement::Update(_)
+                    | Statement::Delete(_)
+            )
+        {
             output.push('\n');
         }
         output.push_str(&rendered);
@@ -260,6 +271,159 @@ fn render_insert(statement: &InsertStatement) -> Result<String, EngineError> {
         output.push(')');
     }
     Ok(output)
+}
+
+fn render_update(statement: &UpdateStatement) -> Result<String, EngineError> {
+    if statement.assignments.is_empty() {
+        return Err(EngineError::InvalidInput(
+            "UPDATE requires at least one assignment".to_owned(),
+        ));
+    }
+    if statement.top.as_ref().is_some_and(|top| top.with_ties) {
+        return Err(EngineError::InvalidInput(
+            "UPDATE TOP does not support WITH TIES".to_owned(),
+        ));
+    }
+    let mut output = String::new();
+    if let Some(with_clause) = &statement.with_clause {
+        output.push_str(&render_with_clause(with_clause)?);
+    }
+    output.push_str("UPDATE ");
+    render_top(statement.top.as_ref(), &mut output)?;
+    output.push_str(&render_dml_target(&statement.target)?);
+    output.push_str(" SET ");
+    render_assignments(&statement.assignments, &mut output)?;
+    if let Some(output_clause) = &statement.output {
+        output.push(' ');
+        output.push_str(&render_output_clause(output_clause)?);
+    }
+    render_dml_tail(
+        &mut output,
+        &statement.from,
+        statement.where_clause.as_ref(),
+        &statement.option,
+    )?;
+    Ok(output)
+}
+
+fn render_delete(statement: &DeleteStatement) -> Result<String, EngineError> {
+    if statement.top.as_ref().is_some_and(|top| top.with_ties) {
+        return Err(EngineError::InvalidInput(
+            "DELETE TOP does not support WITH TIES".to_owned(),
+        ));
+    }
+    let mut output = String::new();
+    if let Some(with_clause) = &statement.with_clause {
+        output.push_str(&render_with_clause(with_clause)?);
+    }
+    output.push_str("DELETE ");
+    render_top(statement.top.as_ref(), &mut output)?;
+    output.push_str("FROM ");
+    output.push_str(&render_dml_target(&statement.target)?);
+    if let Some(output_clause) = &statement.output {
+        output.push(' ');
+        output.push_str(&render_output_clause(output_clause)?);
+    }
+    render_dml_tail(
+        &mut output,
+        &statement.from,
+        statement.where_clause.as_ref(),
+        &statement.option,
+    )?;
+    Ok(output)
+}
+
+fn render_top(top: Option<&tsql_model::TopClause>, output: &mut String) -> Result<(), EngineError> {
+    if let Some(top) = top {
+        output.push_str("TOP (");
+        output.push_str(&render_expression(&top.expression, 0)?);
+        output.push(')');
+        if top.percent {
+            output.push_str(" PERCENT");
+        }
+        output.push(' ');
+    }
+    Ok(())
+}
+
+fn render_dml_target(target: &DmlTarget) -> Result<String, EngineError> {
+    let mut output = render_name(&target.name)?;
+    if let Some(alias) = &target.alias {
+        output.push(' ');
+        output.push_str(&render_alias(alias)?);
+    }
+    if !target.hints.is_empty() {
+        output.push_str(" WITH (");
+        for (index, hint) in target.hints.iter().enumerate() {
+            if index != 0 {
+                output.push_str(", ");
+            }
+            output.push_str(&render_query_option(hint)?);
+        }
+        output.push(')');
+    }
+    Ok(output)
+}
+
+fn render_assignments(assignments: &[Assignment], output: &mut String) -> Result<(), EngineError> {
+    for (index, assignment) in assignments.iter().enumerate() {
+        if index != 0 {
+            output.push_str(", ");
+        }
+        output.push_str(&render_assignment(assignment)?);
+    }
+    Ok(())
+}
+
+fn render_assignment(assignment: &Assignment) -> Result<String, EngineError> {
+    Ok(format!(
+        "{} {} {}",
+        render_name(&assignment.target)?,
+        match assignment.operator {
+            AssignmentOperator::Set => "=",
+            AssignmentOperator::Add => "+=",
+            AssignmentOperator::Subtract => "-=",
+            AssignmentOperator::Multiply => "*=",
+            AssignmentOperator::Divide => "/=",
+            AssignmentOperator::Modulo => "%=",
+            AssignmentOperator::BitwiseAnd => "&=",
+            AssignmentOperator::BitwiseOr => "|=",
+            AssignmentOperator::BitwiseXor => "^=",
+        },
+        render_expression(&assignment.value, 0)?
+    ))
+}
+
+fn render_dml_tail(
+    output: &mut String,
+    from: &[FromSource],
+    where_clause: Option<&Expression>,
+    option: &[QueryOption],
+) -> Result<(), EngineError> {
+    if !from.is_empty() {
+        output.push_str(" FROM ");
+        for (index, source) in from.iter().enumerate() {
+            if index != 0 {
+                output.push_str(", ");
+            }
+            output.push_str(&render_from_source(source)?);
+        }
+    }
+    if let Some(predicate) = where_clause {
+        output.push_str(" WHERE ");
+        output.push_str(&render_expression(predicate, 0)?);
+    }
+    if !option.is_empty() {
+        output.push_str(" OPTION (");
+        for (index, hint) in option.iter().enumerate() {
+            if index != 0 {
+                output.push_str(", ");
+            }
+            output.push_str(&render_query_option(hint)?);
+        }
+        output.push(')');
+    }
+    Ok(())
 }
 
 fn render_output_clause(output_clause: &OutputClause) -> Result<String, EngineError> {

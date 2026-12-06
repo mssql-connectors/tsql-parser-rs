@@ -290,7 +290,7 @@ impl ParserState<'_> {
         })
     }
 
-    fn parse_from_sources(&mut self) -> Result<Vec<FromSource>, EngineError> {
+    pub(super) fn parse_from_sources(&mut self) -> Result<Vec<FromSource>, EngineError> {
         let mut sources = Vec::new();
         loop {
             sources.push(self.parse_from_source()?);
@@ -505,7 +505,7 @@ impl ParserState<'_> {
         Ok(source)
     }
 
-    fn parse_table_hints(&mut self) -> Result<Vec<QueryOption>, EngineError> {
+    pub(super) fn parse_table_hints(&mut self) -> Result<Vec<QueryOption>, EngineError> {
         let mut hints = Vec::new();
         if self.at_keyword("WITH") && self.peek_punctuation(1, "(") {
             self.advance();
@@ -521,7 +521,7 @@ impl ParserState<'_> {
         Ok(hints)
     }
 
-    fn optional_from_alias(&mut self) -> Option<Alias> {
+    pub(super) fn optional_from_alias(&mut self) -> Option<Alias> {
         let explicit = self.take_keyword("AS").is_some();
         if !explicit && !self.at_identifier() {
             return None;

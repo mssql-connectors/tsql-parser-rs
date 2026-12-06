@@ -19,13 +19,18 @@ parser that handles the complete query/expression slice:
 - `INSERT` targets and optional column lists, `TOP`, CTEs, single/multi-row
   `VALUES`, `DEFAULT VALUES`, SELECT and EXEC sources, `OUTPUT`/`OUTPUT INTO`,
   and statement-level `OPTION`.
+- `UPDATE` and `DELETE` targets, aliases and table hints, `TOP`, CTEs, joins and
+  derived/function query sources, UPDATE assignments (including compound forms
+  and `DEFAULT`), `OUTPUT`/`OUTPUT INTO`, `WHERE`, and statement-level `OPTION`.
 
-The public `parser-query-insert-v1` profile also handles multiple script
+The public `parser-query-insert-update-delete-v1` profile also handles multiple script
 batches, explicit semicolon/empty boundaries, and line-leading case-insensitive
 `GO` separators. `GO` accepts an optional positive decimal repeat count; `GO` in
 comments, strings, identifiers, or non-leading line positions is ordinary input.
 Malformed supported framing produces ordered diagnostics and recoverable error
-nodes, while unsupported statement families fail explicitly. The INSERT EXEC slice
+nodes, while unsupported statement families fail explicitly. Cursor `CURRENT OF`
+forms remain explicitly unsupported because cursor lifecycle grammar is a
+separate milestone. The INSERT EXEC slice
 accepts a named procedure plus comma-delimited expressions or named variable
 arguments; dynamic command strings and the broader standalone EXEC grammar remain
 unsupported.

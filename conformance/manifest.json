@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "corpus_id": "original-public-v1",
-  "corpus_revision": "2026.12.3",
+  "corpus_revision": "2026.12.4",
   "fixtures": [
     "fixtures/comment-leading.json",
     "fixtures/insert-default-values.json",

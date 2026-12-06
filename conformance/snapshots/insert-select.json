@@ -1,15 +1,15 @@
 {
   "manifest": {
-    "schema_version": 4,
+    "schema_version": 5,
     "profile_id": "public-neutral-v1",
-    "profile_version": 4,
+    "profile_version": 5,
     "case_id": "insert-select",
     "dialect": "sqlserver-2025",
     "expected_acceptance": "accepted",
     "source_sha256": "509c6cea8d762c7020d96f4b4ffc777e8a134266a1f734eefb2b7741e9eda0ce",
     "observation_sha256": "bd2caa63af5c53d451de71981c83fce14fd6661531f94c60598b890d4df342f7",
-    "corpus_revision": "2026.12.3",
-    "normalizer_revision": "public-neutral-normalizer-v4",
+    "corpus_revision": "2026.12.4",
+    "normalizer_revision": "public-neutral-normalizer-v5",
     "generated_at_utc": "2026-12-06T00:00:00Z",
     "review": {
       "status": "approved",

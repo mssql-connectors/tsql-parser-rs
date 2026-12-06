@@ -191,6 +191,8 @@ pub enum Statement {
     },
     Select(SelectStatement),
     Insert(InsertStatement),
+    Update(UpdateStatement),
+    Delete(DeleteStatement),
 }
 
 impl Statement {
@@ -200,6 +202,8 @@ impl Statement {
             Self::Empty { span } | Self::Error { span, .. } | Self::Unknown { span } => *span,
             Self::Select(select) => select.span,
             Self::Insert(insert) => insert.span,
+            Self::Update(update) => update.span,
+            Self::Delete(delete) => delete.span,
         }
     }
 }
@@ -210,6 +214,7 @@ pub enum LiteralKind {
     Binary,
     String,
     Null,
+    Default,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -531,6 +536,60 @@ pub struct InsertStatement {
     pub source: InsertSource,
     pub option: Vec<QueryOption>,
     pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UpdateStatement {
+    pub with_clause: Option<WithClause>,
+    pub top: Option<TopClause>,
+    pub target: DmlTarget,
+    pub assignments: Vec<Assignment>,
+    pub output: Option<OutputClause>,
+    pub from: Vec<FromSource>,
+    pub where_clause: Option<Expression>,
+    pub option: Vec<QueryOption>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeleteStatement {
+    pub with_clause: Option<WithClause>,
+    pub top: Option<TopClause>,
+    pub target: DmlTarget,
+    pub output: Option<OutputClause>,
+    pub from: Vec<FromSource>,
+    pub where_clause: Option<Expression>,
+    pub option: Vec<QueryOption>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DmlTarget {
+    pub name: Name,
+    pub alias: Option<Alias>,
+    pub hints: Vec<QueryOption>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Assignment {
+    pub target: Name,
+    pub operator: AssignmentOperator,
+    pub value: Expression,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AssignmentOperator {
+    Set,
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Modulo,
+    BitwiseAnd,
+    BitwiseOr,
+    BitwiseXor,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

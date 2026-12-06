@@ -78,7 +78,7 @@ for operators, functions and
 casts, predicates and subqueries, windows, CTE/set operations, joins/APPLY,
 PIVOT/UNPIVOT, projections/grouping, query tails, and malformed recovery.
 
-The current parser-support profile is `parser-query-insert-v1`, layered on
+The current parser-support profile is `parser-query-insert-update-delete-v1`, layered on
 `parser-core-batching-v1`. It freezes:
 
 - `Script -> Batch -> Statement` as the public ownership model;
@@ -91,7 +91,8 @@ The current parser-support profile is `parser-query-insert-v1`, layered on
 - the complete query/expression AST and the declared INSERT/VALUES/OUTPUT slice,
   with table/query/JSON/XML options and every other statement family returning
   an explicit error; and
-- schema 4 semantic conformance observations for all public query and INSERT nodes.
+- schema 5 semantic conformance observations for all public query, INSERT, UPDATE,
+  and DELETE nodes.
 
 | Family | SQL Server 2022 | SQL Server 2025 | Completion criterion |
 | --- | --- | --- | --- |
@@ -113,7 +114,8 @@ The current parser-support profile is `parser-query-insert-v1`, layered on
 | CTE/window/analytic query forms | implemented | implemented | nonrecursive CTEs, window clauses, analytic calls, ordering frames |
 | Variables/assignments | unsupported | unsupported | local/global variables, `DECLARE`, `SET`, `SELECT` assignment, compound assignment |
 | DML: INSERT/VALUES/OUTPUT | implemented | implemented | targets/column lists, `TOP`, CTEs, single/multi-row/default values, SELECT and comma-delimited EXEC sources, OUTPUT/OUTPUT INTO, query options, spans/recovery/generation/round trip |
-| DML: UPDATE/DELETE/MERGE | unsupported | unsupported | join targets, assignments, DELETE/UPDATE forms, MERGE actions and remaining DML options |
+| DML: UPDATE/DELETE | implemented | implemented | join targets, assignments, DELETE/UPDATE forms, hints, OUTPUT, options, recovery, generation, visitor and round trip |
+| DML: MERGE | unsupported | unsupported | target/source, ON predicate, WHEN clauses, actions, OUTPUT, options and required terminator |
 | DDL/schema/program objects | unsupported | unsupported | database/schema/table/view/index/sequence/synonym/type constraints and object options |
 | Security/permissions | unsupported | unsupported | principals, roles, `GRANT`/`DENY`/`REVOKE`, application/role/database principals |
 | Transactions/concurrency | unsupported | unsupported | transaction/savepoint families, locking/concurrency table/query options |

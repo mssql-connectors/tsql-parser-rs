@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tsql_api::{EngineError, LexOutput, ParseOutput};
 use tsql_model::{
-    Batch, Dialect, ExecuteSource, Expression, FromSource, GoSeparator, Identifier, InValues,
-    InsertSource, InsertStatement, Name, OrderByItem, SelectItem, SelectStatement, Source, Span,
-    Statement,
+    Assignment, Batch, DeleteStatement, Dialect, DmlTarget, ExecuteSource, Expression, FromSource,
+    GoSeparator, Identifier, InValues, InsertSource, InsertStatement, Name, OrderByItem,
+    SelectItem, SelectStatement, Source, Span, Statement, UpdateStatement,
 };
 
 pub use corpus::{
@@ -15,7 +15,7 @@ pub use corpus::{
     VerificationReport,
 };
 
-pub const SNAPSHOT_SCHEMA_VERSION: u32 = 4;
+pub const SNAPSHOT_SCHEMA_VERSION: u32 = 5;
 pub const IMPORT_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -842,6 +842,39 @@ pub enum StatementFingerprint {
         option: Vec<QueryOptionFingerprint>,
         span: SpanFingerprint,
     },
+    Update {
+        #[serde(default)]
+        with_clause: Option<WithFingerprint>,
+        #[serde(default)]
+        top: Option<TopFingerprint>,
+        target: DmlTargetFingerprint,
+        assignments: Vec<AssignmentFingerprint>,
+        #[serde(default)]
+        output: Option<OutputClauseFingerprint>,
+        #[serde(default, deserialize_with = "nullable_vec")]
+        from: Vec<FromSourceFingerprint>,
+        #[serde(default)]
+        where_clause: Option<ExpressionFingerprint>,
+        #[serde(default)]
+        option: Vec<QueryOptionFingerprint>,
+        span: SpanFingerprint,
+    },
+    Delete {
+        #[serde(default)]
+        with_clause: Option<WithFingerprint>,
+        #[serde(default)]
+        top: Option<TopFingerprint>,
+        target: DmlTargetFingerprint,
+        #[serde(default)]
+        output: Option<OutputClauseFingerprint>,
+        #[serde(default, deserialize_with = "nullable_vec")]
+        from: Vec<FromSourceFingerprint>,
+        #[serde(default)]
+        where_clause: Option<ExpressionFingerprint>,
+        #[serde(default)]
+        option: Vec<QueryOptionFingerprint>,
+        span: SpanFingerprint,
+    },
 }
 
 fn nullable_vec<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
@@ -872,6 +905,8 @@ impl From<&Statement> for StatementFingerprint {
             },
             Statement::Select(statement) => Self::from(statement),
             Statement::Insert(statement) => Self::from(statement),
+            Statement::Update(statement) => Self::from(statement),
+            Statement::Delete(statement) => Self::from(statement),
         }
     }
 }
@@ -950,6 +985,107 @@ impl From<&InsertStatement> for StatementFingerprint {
                 .map(QueryOptionFingerprint::from)
                 .collect(),
             span: statement.span.into(),
+        }
+    }
+}
+
+impl From<&UpdateStatement> for StatementFingerprint {
+    fn from(statement: &UpdateStatement) -> Self {
+        Self::Update {
+            with_clause: statement.with_clause.as_ref().map(WithFingerprint::from),
+            top: statement.top.as_ref().map(TopFingerprint::from),
+            target: (&statement.target).into(),
+            assignments: statement
+                .assignments
+                .iter()
+                .map(AssignmentFingerprint::from)
+                .collect(),
+            output: statement.output.as_ref().map(OutputClauseFingerprint::from),
+            from: statement
+                .from
+                .iter()
+                .map(FromSourceFingerprint::from)
+                .collect(),
+            where_clause: statement
+                .where_clause
+                .as_ref()
+                .map(ExpressionFingerprint::from),
+            option: statement
+                .option
+                .iter()
+                .map(QueryOptionFingerprint::from)
+                .collect(),
+            span: statement.span.into(),
+        }
+    }
+}
+
+impl From<&DeleteStatement> for StatementFingerprint {
+    fn from(statement: &DeleteStatement) -> Self {
+        Self::Delete {
+            with_clause: statement.with_clause.as_ref().map(WithFingerprint::from),
+            top: statement.top.as_ref().map(TopFingerprint::from),
+            target: (&statement.target).into(),
+            output: statement.output.as_ref().map(OutputClauseFingerprint::from),
+            from: statement
+                .from
+                .iter()
+                .map(FromSourceFingerprint::from)
+                .collect(),
+            where_clause: statement
+                .where_clause
+                .as_ref()
+                .map(ExpressionFingerprint::from),
+            option: statement
+                .option
+                .iter()
+                .map(QueryOptionFingerprint::from)
+                .collect(),
+            span: statement.span.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DmlTargetFingerprint {
+    pub name: NameFingerprint,
+    pub alias: Option<AliasFingerprint>,
+    pub hints: Vec<QueryOptionFingerprint>,
+    pub span: SpanFingerprint,
+}
+
+impl From<&DmlTarget> for DmlTargetFingerprint {
+    fn from(target: &DmlTarget) -> Self {
+        Self {
+            name: (&target.name).into(),
+            alias: target.alias.as_ref().map(AliasFingerprint::from),
+            hints: target
+                .hints
+                .iter()
+                .map(QueryOptionFingerprint::from)
+                .collect(),
+            span: target.span.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssignmentFingerprint {
+    pub target: NameFingerprint,
+    pub operator: String,
+    pub value: ExpressionFingerprint,
+    pub span: SpanFingerprint,
+}
+
+impl From<&Assignment> for AssignmentFingerprint {
+    fn from(assignment: &Assignment) -> Self {
+        Self {
+            target: (&assignment.target).into(),
+            operator: format!("{:?}", assignment.operator),
+            value: (&assignment.value).into(),
+            span: assignment.span.into(),
         }
     }
 }
