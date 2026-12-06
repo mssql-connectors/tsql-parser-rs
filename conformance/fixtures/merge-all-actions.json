@@ -1,0 +1,22 @@
+{
+  "case_id": "merge-all-actions",
+  "corpus_revision": "2026.12.5",
+  "dialect": "sqlserver-2025",
+  "expected_acceptance": "accepted",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 5,
+  "provenance_classification": "hand_authored",
+  "review": {
+    "ip_review_id": "public-ip-review-v1",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "reviewers": [
+      "repository-review"
+    ],
+    "status": "approved"
+  },
+  "schema_version": 1,
+  "snapshot_file": "snapshots/merge-all-actions.json",
+  "source_sha256": "64a8ca3486fcb76b999c3f251300193501e0cbb5bd656600865599277ade5364",
+  "sql_file": "sql/merge-all-actions.sql"
+}

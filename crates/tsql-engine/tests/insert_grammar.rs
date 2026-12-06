@@ -264,11 +264,7 @@ fn malformed_insert_input_diagnoses_and_recovers() {
 
 #[test]
 fn unrelated_and_dynamic_statements_remain_explicitly_unsupported() {
-    let source = Source::new(
-        "insert-unsupported",
-        "insert.sql",
-        "MERGE t USING s ON 1=1;",
-    );
+    let source = Source::new("insert-unsupported", "insert.sql", "CREATE TABLE t(a int);");
     let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
     let lexed = TsqlLexer.lex(&source, &dialect).expect("source lexes");
     assert_eq!(

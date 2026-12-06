@@ -2,7 +2,9 @@ use tsql_api::{walk_script, AstVisitor, Generator, Lexer, Parser};
 use tsql_differential::StatementFingerprint;
 use tsql_engine::{HandwrittenGenerator, HandwrittenParser};
 use tsql_lexer::TsqlLexer;
-use tsql_model::{AssignmentOperator, Dialect, Source, SqlServerVersion, Statement};
+use tsql_model::{
+    AssignmentOperator, Dialect, MergeAction, MergeMatchType, Source, SqlServerVersion, Statement,
+};
 
 fn parse(
     sql: &str,
@@ -227,4 +229,191 @@ fn malformed_and_unsupported_dml_forms_diagnose_and_recover() {
         assert!(!diagnostics.is_empty(), "{sql}");
         assert!(!script.batches.is_empty(), "{sql}");
     }
+}
+
+#[test]
+fn parses_all_merge_match_types_actions_output_and_options() {
+    let sql = "WITH source AS (SELECT id, value FROM dbo.staging) \
+               MERGE TOP (25) PERCENT INTO dbo.target AS t WITH (HOLDLOCK) \
+               USING (VALUES (1, 'one'), (2, 'two')) AS s(id, value) \
+               ON t.id = s.id \
+               WHEN MATCHED AND s.value <> t.value THEN \
+                   UPDATE SET t.value = s.value, t.revision += 1 \
+               WHEN NOT MATCHED BY TARGET THEN \
+                   INSERT(id, value) VALUES(s.id, s.value) \
+               WHEN NOT MATCHED BY SOURCE AND t.retired = 1 THEN DELETE \
+               OUTPUT $action, deleted.id, inserted.id INTO audit(action, old_id, new_id) \
+               OPTION (MAXDOP 1);";
+    let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025);
+    assert_eq!(diagnostics, []);
+    let Statement::Merge(statement) = &script.batches[0].statements[0] else {
+        panic!("expected MERGE");
+    };
+    assert_eq!(statement.when_clauses.len(), 3);
+    assert_eq!(
+        statement.when_clauses[0].match_type,
+        MergeMatchType::Matched
+    );
+    assert!(matches!(
+        statement.when_clauses[0].action,
+        MergeAction::Update { ref assignments, .. } if assignments.len() == 2
+    ));
+    assert_eq!(
+        statement.when_clauses[1].match_type,
+        MergeMatchType::NotMatchedByTarget
+    );
+    assert!(matches!(
+        statement.when_clauses[1].action,
+        MergeAction::Insert { ref columns, ref values, .. } if columns.len() == 2 && values.len() == 2
+    ));
+    assert_eq!(
+        statement.when_clauses[2].match_type,
+        MergeMatchType::NotMatchedBySource
+    );
+    assert!(matches!(
+        statement.when_clauses[2].action,
+        MergeAction::Delete { .. }
+    ));
+    assert_eq!(statement.output.as_ref().expect("OUTPUT").items.len(), 3);
+    assert_eq!(statement.option.len(), 1);
+    assert_eq!(
+        &sql[statement.span.start..statement.span.end],
+        sql.trim_end_matches(';')
+    );
+}
+
+#[test]
+fn merge_supports_named_query_and_join_sources_in_both_profiles() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for sql in [
+            "MERGE t USING s ON t.id = s.id WHEN MATCHED THEN UPDATE SET t.a = s.a;",
+            "MERGE INTO t USING (SELECT id, a FROM s WHERE ready = 1) AS q ON t.id = q.id WHEN NOT MATCHED THEN INSERT(id, a) VALUES(q.id, q.a);",
+            "MERGE t USING dbo.s AS s JOIN dbo.lookup AS l ON s.kind = l.kind ON t.id = s.id WHEN MATCHED THEN DELETE;",
+            "MERGE t USING (VALUES (1, 2), (3, 4)) AS s(a, b) ON t.id = s.a WHEN NOT MATCHED BY TARGET THEN INSERT(a, b) VALUES(s.a, DEFAULT);",
+        ] {
+            let (_, diagnostics) = parse(sql, version);
+            assert_eq!(diagnostics, [], "{version:?}: {sql}");
+        }
+    }
+
+    for sql in [
+        "MERGE INTO dbo.t AS t USING dbo.s AS s ON t.id = s.id WHEN MATCHED THEN UPDATE SET t.a = s.a;",
+        "WITH q AS (SELECT id, a FROM dbo.s) MERGE t USING q ON t.id = q.id WHEN NOT MATCHED THEN INSERT(id, a) VALUES(q.id, q.a);",
+        "MERGE t USING (VALUES (1, 'x')) AS s(id, name) ON t.id = s.id WHEN MATCHED THEN DELETE WHEN NOT MATCHED BY TARGET THEN INSERT(id, name) VALUES(s.id, s.name) OUTPUT $action, inserted.id;",
+        "MERGE t USING (SELECT id FROM dbo.s) AS s ON t.id = s.id WHEN NOT MATCHED BY SOURCE THEN UPDATE SET t.active = 0 OPTION (RECOMPILE);",
+    ] {
+        assert_round_trip(sql);
+    }
+}
+
+#[derive(Default)]
+struct MergeVisitor {
+    merges: usize,
+    whens: usize,
+    actions: usize,
+    assignments: usize,
+    rows: usize,
+}
+
+impl AstVisitor for MergeVisitor {
+    fn visit_merge_statement(&mut self, _statement: &tsql_model::MergeStatement) {
+        self.merges += 1;
+    }
+
+    fn visit_merge_when_clause(&mut self, _clause: &tsql_model::MergeWhenClause) {
+        self.whens += 1;
+    }
+
+    fn visit_merge_action(&mut self, _action: &MergeAction) {
+        self.actions += 1;
+    }
+
+    fn visit_assignment(&mut self, _assignment: &tsql_model::Assignment) {
+        self.assignments += 1;
+    }
+
+    fn visit_insert_value_row(&mut self, _row: &tsql_model::InsertValueRow) {
+        self.rows += 1;
+    }
+}
+
+#[test]
+fn visitor_reaches_merge_clauses_actions_and_values_once() {
+    let (script, diagnostics) = parse(
+        "MERGE t USING (VALUES (1), (2)) AS s(id) ON t.id = s.id \
+         WHEN MATCHED THEN UPDATE SET t.a = 1 \
+         WHEN NOT MATCHED THEN INSERT(id) VALUES(s.id);",
+        SqlServerVersion::SqlServer2025,
+    );
+    assert_eq!(diagnostics, []);
+    let mut visitor = MergeVisitor::default();
+    walk_script(&mut visitor, &script);
+    assert_eq!(visitor.merges, 1);
+    assert_eq!(visitor.whens, 2);
+    assert_eq!(visitor.actions, 2);
+    assert_eq!(visitor.assignments, 1);
+    assert_eq!(visitor.rows, 2);
+}
+
+#[test]
+fn malformed_merge_input_has_deterministic_diagnostics() {
+    for sql in [
+        "MERGE",
+        "MERGE t USING s ON 1 = 1;",
+        "MERGE t USING s ON 1 = 1 WHEN MATCHED THEN SELECT;",
+        "MERGE t USING s ON 1 = 1 WHEN MATCHED THEN INSERT(a) VALUES(1);",
+        "MERGE t USING s ON 1 = 1 WHEN NOT MATCHED THEN DELETE;",
+        "MERGE TOP (1) WITH TIES t USING s ON 1 = 1 WHEN MATCHED THEN DELETE;",
+        "MERGE t USING s ON 1 = 1 WHEN MATCHED THEN DELETE",
+    ] {
+        let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025);
+        assert!(!diagnostics.is_empty(), "{sql}");
+        assert!(!script.batches.is_empty(), "{sql}");
+    }
+
+    let (_, diagnostics) = parse(
+        "MERGE t USING s ON 1 = 1 WHEN NOT MATCHED BY TARGET THEN DELETE;",
+        SqlServerVersion::SqlServer2025,
+    );
+    assert!(diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == "PARSER_INVALID_MERGE_ACTION"));
+    let (_, diagnostics) = parse(
+        "MERGE t USING s ON 1 = 1 WHEN MATCHED THEN DELETE",
+        SqlServerVersion::SqlServer2025,
+    );
+    assert!(diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == "PARSER_MERGE_SEMICOLON_REQUIRED"));
+}
+
+#[test]
+fn generator_rejects_invalid_merge_shapes_explicitly() {
+    let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
+    let (mut empty, diagnostics) = parse(
+        "MERGE t USING s ON t.id = s.id WHEN MATCHED THEN DELETE;",
+        SqlServerVersion::SqlServer2025,
+    );
+    assert_eq!(diagnostics, []);
+    let Statement::Merge(statement) = &mut empty.batches[0].statements[0] else {
+        panic!("expected MERGE");
+    };
+    statement.when_clauses.clear();
+    assert!(HandwrittenGenerator.generate(&empty, &dialect).is_err());
+
+    let (mut invalid_action, diagnostics) = parse(
+        "MERGE t USING s ON t.id = s.id WHEN NOT MATCHED THEN INSERT(id) VALUES(s.id);",
+        SqlServerVersion::SqlServer2025,
+    );
+    assert_eq!(diagnostics, []);
+    let Statement::Merge(statement) = &mut invalid_action.batches[0].statements[0] else {
+        panic!("expected MERGE");
+    };
+    statement.when_clauses[0].match_type = MergeMatchType::Matched;
+    assert!(HandwrittenGenerator
+        .generate(&invalid_action, &dialect)
+        .is_err());
 }

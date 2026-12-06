@@ -1,0 +1,507 @@
+{
+  "manifest": {
+    "case_id": "update-malformed-recovery",
+    "corpus_revision": "2026.12.5",
+    "dialect": "sqlserver-2025",
+    "expected_acceptance": "rejected",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "normalizer_revision": "public-neutral-normalizer-v5",
+    "observation_sha256": "bc827442e0d45f5fc2c0d6535dbd0153dc3e3806e07e07ed6f1afd6cc269da45",
+    "profile_id": "public-neutral-v1",
+    "profile_version": 5,
+    "review": {
+      "ip_review_id": "public-ip-review-v1",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "reviewers": [
+        "repository-review"
+      ],
+      "status": "approved"
+    },
+    "schema_version": 5,
+    "source_sha256": "c59b36f40e6fce270cbdf3372005155aab083ffabdb1fde8ea8f3225544480e4"
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "separator": null,
+          "span": {
+            "end": 66,
+            "start": 0
+          },
+          "statements": [
+            {
+              "assignments": [
+                {
+                  "operator": "Set",
+                  "span": {
+                    "end": 27,
+                    "start": 22
+                  },
+                  "target": {
+                    "parts": [
+                      {
+                        "span": {
+                          "end": 23,
+                          "start": 22
+                        },
+                        "text": "a"
+                      }
+                    ],
+                    "span": {
+                      "end": 23,
+                      "start": 22
+                    }
+                  },
+                  "value": {
+                    "kind": "literal",
+                    "literal_kind": "Number",
+                    "span": {
+                      "end": 27,
+                      "start": 26
+                    },
+                    "text": "1"
+                  }
+                }
+              ],
+              "from": [],
+              "kind": "update",
+              "option": [],
+              "output": null,
+              "span": {
+                "end": 28,
+                "start": 0
+              },
+              "target": {
+                "alias": null,
+                "hints": [],
+                "name": {
+                  "parts": [
+                    {
+                      "span": {
+                        "end": 10,
+                        "start": 7
+                      },
+                      "text": "dbo"
+                    },
+                    {
+                      "span": {
+                        "end": 17,
+                        "start": 11
+                      },
+                      "text": "target"
+                    }
+                  ],
+                  "span": {
+                    "end": 17,
+                    "start": 7
+                  }
+                },
+                "span": {
+                  "end": 17,
+                  "start": 7
+                }
+              },
+              "top": null,
+              "where_clause": null,
+              "with_clause": null
+            },
+            {
+              "code": "PARSER_RECOVERED_ERROR",
+              "kind": "error",
+              "message": "statement syntax is malformed or outside the current support profile",
+              "span": {
+                "end": 35,
+                "start": 28
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "end": 36,
+                "start": 35
+              }
+            },
+            {
+              "assignments": [
+                {
+                  "operator": "Set",
+                  "span": {
+                    "end": 64,
+                    "start": 59
+                  },
+                  "target": {
+                    "parts": [
+                      {
+                        "span": {
+                          "end": 60,
+                          "start": 59
+                        },
+                        "text": "c"
+                      }
+                    ],
+                    "span": {
+                      "end": 60,
+                      "start": 59
+                    }
+                  },
+                  "value": {
+                    "kind": "literal",
+                    "literal_kind": "Number",
+                    "span": {
+                      "end": 64,
+                      "start": 63
+                    },
+                    "text": "3"
+                  }
+                }
+              ],
+              "from": [],
+              "kind": "update",
+              "option": [],
+              "output": null,
+              "span": {
+                "end": 64,
+                "start": 37
+              },
+              "target": {
+                "alias": null,
+                "hints": [],
+                "name": {
+                  "parts": [
+                    {
+                      "span": {
+                        "end": 47,
+                        "start": 44
+                      },
+                      "text": "dbo"
+                    },
+                    {
+                      "span": {
+                        "end": 54,
+                        "start": 48
+                      },
+                      "text": "target"
+                    }
+                  ],
+                  "span": {
+                    "end": 54,
+                    "start": 44
+                  }
+                },
+                "span": {
+                  "end": 54,
+                  "start": 44
+                }
+              },
+              "top": null,
+              "where_clause": null,
+              "with_clause": null
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "end": 65,
+                "start": 64
+              }
+            }
+          ]
+        }
+      ],
+      "span": {
+        "end": 66,
+        "start": 0
+      }
+    },
+    "diagnostics": [
+      {
+        "code": "PARSER_EXPECTED_TOKEN",
+        "end": 29,
+        "severity": "Error",
+        "start": 28
+      },
+      {
+        "code": "PARSER_RECOVERED_ERROR",
+        "end": 35,
+        "severity": "Error",
+        "start": 28
+      }
+    ],
+    "tokens": [
+      {
+        "end": 6,
+        "kind": "Keyword",
+        "leading_trivia": [],
+        "start": 0,
+        "text": "UPDATE"
+      },
+      {
+        "end": 10,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 7,
+            "kind": "Whitespace",
+            "start": 6,
+            "text": " "
+          }
+        ],
+        "start": 7,
+        "text": "dbo"
+      },
+      {
+        "end": 11,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 10,
+        "text": "."
+      },
+      {
+        "end": 17,
+        "kind": "Identifier",
+        "leading_trivia": [],
+        "start": 11,
+        "text": "target"
+      },
+      {
+        "end": 21,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 18,
+            "kind": "Whitespace",
+            "start": 17,
+            "text": " "
+          }
+        ],
+        "start": 18,
+        "text": "SET"
+      },
+      {
+        "end": 23,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 22,
+            "kind": "Whitespace",
+            "start": 21,
+            "text": " "
+          }
+        ],
+        "start": 22,
+        "text": "a"
+      },
+      {
+        "end": 25,
+        "kind": "Operator",
+        "leading_trivia": [
+          {
+            "end": 24,
+            "kind": "Whitespace",
+            "start": 23,
+            "text": " "
+          }
+        ],
+        "start": 24,
+        "text": "="
+      },
+      {
+        "end": 27,
+        "kind": "Number",
+        "leading_trivia": [
+          {
+            "end": 26,
+            "kind": "Whitespace",
+            "start": 25,
+            "text": " "
+          }
+        ],
+        "start": 26,
+        "text": "1"
+      },
+      {
+        "end": 28,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 27,
+        "text": ","
+      },
+      {
+        "end": 29,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 28,
+        "text": ","
+      },
+      {
+        "end": 31,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 30,
+            "kind": "Whitespace",
+            "start": 29,
+            "text": " "
+          }
+        ],
+        "start": 30,
+        "text": "b"
+      },
+      {
+        "end": 33,
+        "kind": "Operator",
+        "leading_trivia": [
+          {
+            "end": 32,
+            "kind": "Whitespace",
+            "start": 31,
+            "text": " "
+          }
+        ],
+        "start": 32,
+        "text": "="
+      },
+      {
+        "end": 35,
+        "kind": "Number",
+        "leading_trivia": [
+          {
+            "end": 34,
+            "kind": "Whitespace",
+            "start": 33,
+            "text": " "
+          }
+        ],
+        "start": 34,
+        "text": "2"
+      },
+      {
+        "end": 36,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 35,
+        "text": ";"
+      },
+      {
+        "end": 43,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 37,
+            "kind": "Newline",
+            "start": 36,
+            "text": "\n"
+          }
+        ],
+        "start": 37,
+        "text": "UPDATE"
+      },
+      {
+        "end": 47,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 44,
+            "kind": "Whitespace",
+            "start": 43,
+            "text": " "
+          }
+        ],
+        "start": 44,
+        "text": "dbo"
+      },
+      {
+        "end": 48,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 47,
+        "text": "."
+      },
+      {
+        "end": 54,
+        "kind": "Identifier",
+        "leading_trivia": [],
+        "start": 48,
+        "text": "target"
+      },
+      {
+        "end": 58,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 55,
+            "kind": "Whitespace",
+            "start": 54,
+            "text": " "
+          }
+        ],
+        "start": 55,
+        "text": "SET"
+      },
+      {
+        "end": 60,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 59,
+            "kind": "Whitespace",
+            "start": 58,
+            "text": " "
+          }
+        ],
+        "start": 59,
+        "text": "c"
+      },
+      {
+        "end": 62,
+        "kind": "Operator",
+        "leading_trivia": [
+          {
+            "end": 61,
+            "kind": "Whitespace",
+            "start": 60,
+            "text": " "
+          }
+        ],
+        "start": 61,
+        "text": "="
+      },
+      {
+        "end": 64,
+        "kind": "Number",
+        "leading_trivia": [
+          {
+            "end": 63,
+            "kind": "Whitespace",
+            "start": 62,
+            "text": " "
+          }
+        ],
+        "start": 63,
+        "text": "3"
+      },
+      {
+        "end": 65,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 64,
+        "text": ";"
+      },
+      {
+        "end": 66,
+        "kind": "Eof",
+        "leading_trivia": [
+          {
+            "end": 66,
+            "kind": "Newline",
+            "start": 65,
+            "text": "\n"
+          }
+        ],
+        "start": 66,
+        "text": ""
+      }
+    ]
+  }
+}

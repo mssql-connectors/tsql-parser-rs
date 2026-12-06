@@ -69,7 +69,7 @@ impl ParserState<'_> {
         self.parse_name(description)
     }
 
-    fn parse_column_list(&mut self) -> Vec<Identifier> {
+    pub(super) fn parse_column_list(&mut self) -> Vec<Identifier> {
         let mut columns = Vec::new();
         if self.take_punctuation("(").is_none() {
             return columns;
@@ -204,36 +204,9 @@ impl ParserState<'_> {
                 span: Span::new(start, values.span.end).expect("DEFAULT VALUES is ordered"),
             }));
         }
-        if let Some(values) = self.take_keyword("VALUES") {
-            let mut rows = Vec::new();
-            loop {
-                let open = self.expect_punctuation("(");
-                let mut row_values = Vec::new();
-                self.parse_expression_list(&mut row_values)?;
-                let close = self.expect_punctuation(")");
-                let Some(open) = open else {
-                    break;
-                };
-                let end = close
-                    .as_ref()
-                    .map_or(self.previous_span().end, |token| token.span.end);
-                if row_values.is_empty() {
-                    self.expected_expression(close.map_or(self.current().span, |token| token.span));
-                }
-                rows.push(InsertValueRow {
-                    values: row_values,
-                    span: Span::new(open.span.start, end)
-                        .expect("INSERT value row tokens preserve order"),
-                });
-                if self.take_punctuation(",").is_none() {
-                    break;
-                }
-            }
-            let end = rows.last().map_or(values.span.end, |row| row.span.end);
-            return Ok(Some(InsertSource::Values {
-                rows,
-                span: Span::new(values.span.start, end).expect("VALUES tokens preserve order"),
-            }));
+        if self.at_keyword("VALUES") {
+            let (rows, span) = self.parse_values_source()?;
+            return Ok(Some(InsertSource::Values { rows, span }));
         }
         if self.at_keyword("SELECT") {
             return self
@@ -246,6 +219,48 @@ impl ParserState<'_> {
                 .map(|execute| Some(InsertSource::Execute(execute)));
         }
         Ok(None)
+    }
+
+    pub(super) fn parse_values_source(
+        &mut self,
+    ) -> Result<(Vec<InsertValueRow>, Span), EngineError> {
+        let values = self
+            .expect_keyword("VALUES")
+            .expect("VALUES source is checked before parsing");
+        let mut rows = Vec::new();
+        loop {
+            let open = self.expect_punctuation("(");
+            let mut row_values = Vec::new();
+            while let Some(value) = self.parse_dml_value_expression()? {
+                row_values.push(value);
+                if self.take_punctuation(",").is_none() {
+                    break;
+                }
+            }
+            let close = self.expect_punctuation(")");
+            let Some(open) = open else {
+                break;
+            };
+            let end = close
+                .as_ref()
+                .map_or(self.previous_span().end, |token| token.span.end);
+            if row_values.is_empty() {
+                self.expected_expression(close.map_or(self.current().span, |token| token.span));
+            }
+            rows.push(InsertValueRow {
+                values: row_values,
+                span: Span::new(open.span.start, end)
+                    .expect("INSERT value row tokens preserve order"),
+            });
+            if self.take_punctuation(",").is_none() {
+                break;
+            }
+        }
+        let end = rows.last().map_or(values.span.end, |row| row.span.end);
+        Ok((
+            rows,
+            Span::new(values.span.start, end).expect("VALUES tokens preserve source order"),
+        ))
     }
 
     fn parse_execute_source(&mut self) -> Result<ExecuteSource, EngineError> {

@@ -97,6 +97,9 @@ fn committed_corpus_loads_in_case_order() {
         case_ids,
         [
             "comment-leading",
+            "delete-cte-hints",
+            "delete-current-of-unsupported",
+            "delete-join-output",
             "insert-default-values",
             "insert-exec-source",
             "insert-output",
@@ -107,6 +110,11 @@ fn committed_corpus_loads_in_case_order() {
             "insert-values-malformed",
             "insert-values-multi",
             "insert-values-single",
+            "merge-all-actions",
+            "merge-derived-source",
+            "merge-malformed-action",
+            "merge-missing-terminator",
+            "merge-values-source",
             "query-cte-sets",
             "query-functions-case-cast",
             "query-joins-apply",
@@ -119,9 +127,12 @@ fn committed_corpus_loads_in_case_order() {
             "query-window-functions",
             "select-literal",
             "unterminated-string",
+            "update-assignments",
+            "update-comments-trivia",
+            "update-malformed-recovery",
         ]
     );
-    assert_eq!(loaded.verification_report().fixture_count, 23);
+    assert_eq!(loaded.verification_report().fixture_count, 34);
 }
 
 #[test]

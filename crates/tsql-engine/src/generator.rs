@@ -2,10 +2,10 @@ use tsql_api::{EngineError, Generator};
 use tsql_model::{
     Alias, Assignment, AssignmentOperator, Batch, BinaryOperator, DeleteStatement, Dialect,
     DmlTarget, Expression, ForMode, FromSource, FunctionCall, InValues, InsertSource,
-    InsertStatement, JoinCondition, JoinType, Literal, Name, OutputClause, PivotOperator,
-    QueryOption, Script, SelectModifier, SelectStatement, SetOperator, Statement, UnaryOperator,
-    UpdateStatement, WindowFrameBound, WindowFrameDirection, WindowFrameUnit, WindowSpecification,
-    WithClause,
+    InsertStatement, JoinCondition, JoinType, Literal, MergeAction, MergeMatchType, MergeStatement,
+    Name, OutputClause, PivotOperator, QueryOption, Script, SelectModifier, SelectStatement,
+    SetOperator, Statement, UnaryOperator, UpdateStatement, WindowFrameBound, WindowFrameDirection,
+    WindowFrameUnit, WindowSpecification, WithClause,
 };
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -38,6 +38,7 @@ fn render_batch(batch: &Batch) -> Result<String, EngineError> {
             Statement::Insert(insert) => render_insert(insert)?,
             Statement::Update(update) => render_update(update)?,
             Statement::Delete(delete) => render_delete(delete)?,
+            Statement::Merge(merge) => render_merge(merge)?,
             Statement::Empty { .. } => ";".to_owned(),
             Statement::Error { .. } => return Err(EngineError::Unsupported("error statement")),
             Statement::Unknown { .. } => return Err(EngineError::Unsupported("unknown statement")),
@@ -49,6 +50,7 @@ fn render_batch(batch: &Batch) -> Result<String, EngineError> {
                     | Statement::Insert(_)
                     | Statement::Update(_)
                     | Statement::Delete(_)
+                    | Statement::Merge(_)
             )
         {
             output.push('\n');
@@ -333,6 +335,115 @@ fn render_delete(statement: &DeleteStatement) -> Result<String, EngineError> {
     Ok(output)
 }
 
+fn render_merge(statement: &MergeStatement) -> Result<String, EngineError> {
+    if statement.when_clauses.is_empty() {
+        return Err(EngineError::InvalidInput(
+            "MERGE requires at least one WHEN clause".to_owned(),
+        ));
+    }
+    if statement.top.as_ref().is_some_and(|top| top.with_ties) {
+        return Err(EngineError::InvalidInput(
+            "MERGE TOP does not support WITH TIES".to_owned(),
+        ));
+    }
+    let mut output = String::new();
+    if let Some(with_clause) = &statement.with_clause {
+        output.push_str(&render_with_clause(with_clause)?);
+    }
+    output.push_str("MERGE ");
+    render_top(statement.top.as_ref(), &mut output)?;
+    output.push_str("INTO ");
+    output.push_str(&render_dml_target(&statement.target)?);
+    output.push_str(" USING ");
+    output.push_str(&render_from_source(&statement.source)?);
+    output.push_str(" ON ");
+    output.push_str(&render_expression(&statement.on, 0)?);
+    for when in &statement.when_clauses {
+        output.push_str(match when.match_type {
+            MergeMatchType::Matched => " WHEN MATCHED",
+            MergeMatchType::NotMatchedByTarget => " WHEN NOT MATCHED BY TARGET",
+            MergeMatchType::NotMatchedBySource => " WHEN NOT MATCHED BY SOURCE",
+        });
+        if let Some(condition) = &when.condition {
+            output.push_str(" AND ");
+            output.push_str(&render_expression(condition, 0)?);
+        }
+        output.push_str(" THEN ");
+        render_merge_action(&when.action, when.match_type, &mut output)?;
+    }
+    if let Some(output_clause) = &statement.output {
+        output.push(' ');
+        output.push_str(&render_output_clause(output_clause)?);
+    }
+    if !statement.option.is_empty() {
+        output.push_str(" OPTION (");
+        for (index, option) in statement.option.iter().enumerate() {
+            if index != 0 {
+                output.push_str(", ");
+            }
+            output.push_str(&render_query_option(option)?);
+        }
+        output.push(')');
+    }
+    Ok(output)
+}
+
+fn render_merge_action(
+    action: &MergeAction,
+    match_type: MergeMatchType,
+    output: &mut String,
+) -> Result<(), EngineError> {
+    match action {
+        MergeAction::Update { assignments, .. } => {
+            if assignments.is_empty() || matches!(match_type, MergeMatchType::NotMatchedByTarget) {
+                return Err(EngineError::InvalidInput(
+                    "invalid MERGE UPDATE action".to_owned(),
+                ));
+            }
+            output.push_str("UPDATE SET ");
+            render_assignments(assignments, output)?;
+        }
+        MergeAction::Insert {
+            columns, values, ..
+        } => {
+            if values.is_empty() || !matches!(match_type, MergeMatchType::NotMatchedByTarget) {
+                return Err(EngineError::InvalidInput(
+                    "invalid MERGE INSERT action".to_owned(),
+                ));
+            }
+            output.push_str("INSERT");
+            if !columns.is_empty() {
+                output.push('(');
+                output.push_str(
+                    &columns
+                        .iter()
+                        .map(|column| column.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                );
+                output.push(')');
+            }
+            output.push_str(" VALUES (");
+            for (index, value) in values.iter().enumerate() {
+                if index != 0 {
+                    output.push_str(", ");
+                }
+                output.push_str(&render_expression(value, 0)?);
+            }
+            output.push(')');
+        }
+        MergeAction::Delete { .. } => {
+            if matches!(match_type, MergeMatchType::NotMatchedByTarget) {
+                return Err(EngineError::InvalidInput(
+                    "invalid MERGE DELETE action".to_owned(),
+                ));
+            }
+            output.push_str("DELETE");
+        }
+    }
+    Ok(())
+}
+
 fn render_top(top: Option<&tsql_model::TopClause>, output: &mut String) -> Result<(), EngineError> {
     if let Some(top) = top {
         output.push_str("TOP (");
@@ -606,6 +717,52 @@ fn render_from_source(source: &FromSource) -> Result<String, EngineError> {
             if let Some(alias) = alias {
                 output.push(' ');
                 output.push_str(&render_alias(alias)?);
+            }
+            output
+        }
+        FromSource::Values {
+            rows,
+            alias,
+            columns,
+            ..
+        } => {
+            if rows.is_empty() {
+                return Err(EngineError::InvalidInput(
+                    "VALUES source requires at least one row".to_owned(),
+                ));
+            }
+            let mut output = String::from("(");
+            output.push_str("VALUES ");
+            for (row_index, row) in rows.iter().enumerate() {
+                if row_index != 0 {
+                    output.push_str(", ");
+                }
+                if row.values.is_empty() {
+                    return Err(EngineError::InvalidInput(
+                        "VALUES source row requires at least one expression".to_owned(),
+                    ));
+                }
+                output.push('(');
+                for (index, value) in row.values.iter().enumerate() {
+                    if index != 0 {
+                        output.push_str(", ");
+                    }
+                    output.push_str(&render_expression(value, 0)?);
+                }
+                output.push(')');
+            }
+            output.push_str(") ");
+            output.push_str(&render_alias(alias)?);
+            if !columns.is_empty() {
+                output.push('(');
+                output.push_str(
+                    &columns
+                        .iter()
+                        .map(|column| column.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                );
+                output.push(')');
             }
             output
         }

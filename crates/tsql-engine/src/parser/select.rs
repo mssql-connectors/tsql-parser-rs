@@ -301,7 +301,7 @@ impl ParserState<'_> {
         Ok(sources)
     }
 
-    fn parse_from_source(&mut self) -> Result<FromSource, EngineError> {
+    pub(super) fn parse_from_source(&mut self) -> Result<FromSource, EngineError> {
         let mut source = self.parse_from_factor()?;
         source = self.parse_source_joins(source)?;
         source = self.parse_pivot(source)?;
@@ -324,6 +324,21 @@ impl ParserState<'_> {
                     alias,
                     columns,
                     span: Span::new(open.start, end).expect("derived source tokens preserve order"),
+                }
+            } else if self.at_keyword("VALUES") {
+                let open = self.previous_span();
+                let (rows, _) = self.parse_values_source()?;
+                let _ = self.expect_punctuation(")");
+                let alias = self.required_alias();
+                let columns = self.parse_alias_columns();
+                let end = columns
+                    .last()
+                    .map_or(alias.span.end, |column| column.span.end);
+                FromSource::Values {
+                    rows,
+                    alias,
+                    columns,
+                    span: Span::new(open.start, end).expect("VALUES source tokens preserve order"),
                 }
             } else {
                 let _open = self.previous_span();

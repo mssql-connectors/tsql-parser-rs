@@ -5,9 +5,10 @@ use tsql_model::{
     Alias, Assignment, Batch, CommonTableExpression, DataType, DeleteStatement, Diagnostic,
     Dialect, DmlTarget, ExecuteArgument, ExecuteSource, Expression, FromSource, FunctionCall,
     GoSeparator, Identifier, InValues, InsertSource, InsertStatement, InsertValueRow,
-    JoinCondition, Literal, Name, OffsetFetch, OrderByItem, OutputClause, OutputTarget,
-    QueryOption, Script, SelectItem, SelectStatement, SetOperand, Source, Statement, Token,
-    TopClause, UpdateStatement, WindowFrame, WindowFrameBound, WindowSpecification, WithClause,
+    JoinCondition, Literal, MergeAction, MergeStatement, MergeWhenClause, Name, OffsetFetch,
+    OrderByItem, OutputClause, OutputTarget, QueryOption, Script, SelectItem, SelectStatement,
+    SetOperand, Source, Statement, Token, TopClause, UpdateStatement, WindowFrame,
+    WindowFrameBound, WindowSpecification, WithClause,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -101,6 +102,12 @@ pub trait AstVisitor {
 
     fn visit_delete_statement(&mut self, _statement: &DeleteStatement) {}
 
+    fn visit_merge_statement(&mut self, _statement: &MergeStatement) {}
+
+    fn visit_merge_when_clause(&mut self, _clause: &MergeWhenClause) {}
+
+    fn visit_merge_action(&mut self, _action: &MergeAction) {}
+
     fn visit_dml_target(&mut self, _target: &DmlTarget) {}
 
     fn visit_assignment(&mut self, _assignment: &Assignment) {}
@@ -177,6 +184,7 @@ fn walk_batch(visitor: &mut dyn AstVisitor, batch: &Batch) {
             Statement::Insert(insert) => walk_insert_statement(visitor, insert),
             Statement::Update(update) => walk_update_statement(visitor, update),
             Statement::Delete(delete) => walk_delete_statement(visitor, delete),
+            Statement::Merge(merge) => walk_merge_statement(visitor, merge),
         }
     }
     if let Some(separator) = &batch.separator {
@@ -325,6 +333,53 @@ fn walk_delete_statement(visitor: &mut dyn AstVisitor, statement: &DeleteStateme
     }
 }
 
+fn walk_merge_statement(visitor: &mut dyn AstVisitor, statement: &MergeStatement) {
+    visitor.visit_merge_statement(statement);
+    if let Some(with_clause) = &statement.with_clause {
+        walk_with_clause(visitor, with_clause);
+    }
+    if let Some(top) = &statement.top {
+        visitor.visit_top_clause(top);
+        walk_expression(visitor, &top.expression);
+    }
+    walk_dml_target(visitor, &statement.target);
+    walk_from_source(visitor, &statement.source);
+    walk_expression(visitor, &statement.on);
+    for clause in &statement.when_clauses {
+        visitor.visit_merge_when_clause(clause);
+        if let Some(condition) = &clause.condition {
+            walk_expression(visitor, condition);
+        }
+        visitor.visit_merge_action(&clause.action);
+        match &clause.action {
+            MergeAction::Update { assignments, .. } => {
+                for assignment in assignments {
+                    visitor.visit_assignment(assignment);
+                    walk_name(visitor, &assignment.target);
+                    walk_expression(visitor, &assignment.value);
+                }
+            }
+            MergeAction::Insert {
+                columns, values, ..
+            } => {
+                for column in columns {
+                    visitor.visit_identifier(column);
+                }
+                for value in values {
+                    walk_expression(visitor, value);
+                }
+            }
+            MergeAction::Delete { .. } => {}
+        }
+    }
+    if let Some(output) = &statement.output {
+        walk_output_clause(visitor, output);
+    }
+    for option in &statement.option {
+        walk_query_option(visitor, option);
+    }
+}
+
 fn walk_with_clause(visitor: &mut dyn AstVisitor, with_clause: &WithClause) {
     visitor.visit_with_clause(with_clause);
     for cte in &with_clause.ctes {
@@ -430,6 +485,23 @@ fn walk_from_source(visitor: &mut dyn AstVisitor, source: &FromSource) {
             walk_function(visitor, function);
             if let Some(alias) = alias {
                 walk_alias(visitor, alias);
+            }
+        }
+        FromSource::Values {
+            rows,
+            alias,
+            columns,
+            ..
+        } => {
+            for row in rows {
+                visitor.visit_insert_value_row(row);
+                for value in &row.values {
+                    walk_expression(visitor, value);
+                }
+            }
+            walk_alias(visitor, alias);
+            for column in columns {
+                visitor.visit_identifier(column);
             }
         }
         FromSource::Join {

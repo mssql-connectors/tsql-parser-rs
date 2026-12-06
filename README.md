@@ -22,8 +22,12 @@ parser that handles the complete query/expression slice:
 - `UPDATE` and `DELETE` targets, aliases and table hints, `TOP`, CTEs, joins and
   derived/function query sources, UPDATE assignments (including compound forms
   and `DEFAULT`), `OUTPUT`/`OUTPUT INTO`, `WHERE`, and statement-level `OPTION`.
+- `MERGE` targets and named, joined, SELECT, function, or `VALUES` sources,
+  conditional `WHEN MATCHED`, `WHEN NOT MATCHED [BY TARGET]`, and
+  `WHEN NOT MATCHED BY SOURCE` clauses, supported UPDATE/INSERT/DELETE actions,
+  OUTPUT, query options, and required statement terminators.
 
-The public `parser-query-insert-update-delete-v1` profile also handles multiple script
+The public `parser-query-dml-v1` profile also handles multiple script
 batches, explicit semicolon/empty boundaries, and line-leading case-insensitive
 `GO` separators. `GO` accepts an optional positive decimal repeat count; `GO` in
 comments, strings, identifiers, or non-leading line positions is ordinary input.
@@ -102,7 +106,7 @@ Verify the committed, reviewed corpus independently of parser plugins:
 cargo run -p tsql-parser-cli -- verify conformance/manifest.json
 ```
 
-The 23-fixture query/INSERT corpus loader is deterministic and fails closed on malformed or unknown JSON,
+The DML/query corpus loader is deterministic and fails closed on malformed or unknown JSON,
 unsafe paths, schema/profile mismatches, duplicate cases, source or observation
 hash drift, and missing license/privacy/IP approval. Each manifest identifies
 the original or approved provenance class, dialect, expected acceptance, content

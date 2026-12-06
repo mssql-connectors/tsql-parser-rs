@@ -312,7 +312,7 @@ impl<'a> Scanner<'a> {
             return TokenKind::Identifier;
         }
 
-        if current == '@' {
+        if matches!(current, '@' | '$') {
             self.scan_variable();
             return TokenKind::Variable;
         }
@@ -633,6 +633,16 @@ mod tests {
             source.len(),
             "token and trivia projections must retain all source bytes"
         );
+    }
+
+    #[test]
+    fn lexes_merge_action_pseudocolumns_as_variables() {
+        let output = lex("$action, $PARTITION.t");
+        assert_eq!(output.tokens[0].kind, TokenKind::Variable);
+        assert_eq!(output.tokens[0].text, "$action");
+        assert_eq!(output.tokens[2].kind, TokenKind::Variable);
+        assert_eq!(output.tokens[2].text, "$PARTITION");
+        assert_eq!(output.diagnostics, []);
     }
 
     #[test]

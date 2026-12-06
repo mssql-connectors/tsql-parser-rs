@@ -1,0 +1,22 @@
+{
+  "case_id": "merge-values-source",
+  "corpus_revision": "2026.12.5",
+  "dialect": "sqlserver-2022",
+  "expected_acceptance": "accepted",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 5,
+  "provenance_classification": "hand_authored",
+  "review": {
+    "ip_review_id": "public-ip-review-v1",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "reviewers": [
+      "repository-review"
+    ],
+    "status": "approved"
+  },
+  "schema_version": 1,
+  "snapshot_file": "snapshots/merge-values-source.json",
+  "source_sha256": "b40c7caca51eb6d78c20c4a2ed3dc701cb51648cb4eb124bd245b613df71206e",
+  "sql_file": "sql/merge-values-source.sql"
+}

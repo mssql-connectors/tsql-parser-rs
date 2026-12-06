@@ -66,6 +66,9 @@ impl ParserState<'_> {
         if self.at_keyword("DELETE") {
             return self.parse_delete_statement(None);
         }
+        if self.at_keyword("MERGE") {
+            return self.parse_merge_statement(None);
+        }
         if self.at_keyword("WITH") {
             let with_clause = self.parse_with_clause()?;
             if self.at_keyword("SELECT") {
@@ -82,14 +85,17 @@ impl ParserState<'_> {
             if self.at_keyword("DELETE") {
                 return self.parse_delete_statement(with_clause);
             }
+            if self.at_keyword("MERGE") {
+                return self.parse_merge_statement(with_clause);
+            }
             self.expected_token(
-                "SELECT, INSERT, UPDATE, or DELETE after WITH clause",
+                "SELECT, INSERT, UPDATE, DELETE, or MERGE after WITH clause",
                 self.current().span,
             );
             return Ok(self.recover_statement(self.current().span.start));
         }
         if [
-            "MERGE", "CREATE", "ALTER", "DROP", "EXEC", "EXECUTE", "DECLARE", "SET", "BEGIN",
+            "CREATE", "ALTER", "DROP", "EXEC", "EXECUTE", "DECLARE", "SET", "BEGIN",
         ]
         .iter()
         .any(|keyword| self.at_keyword(keyword))
@@ -126,6 +132,7 @@ impl ParserState<'_> {
             && !self.at_keyword("INSERT")
             && !self.at_keyword("UPDATE")
             && !self.at_keyword("DELETE")
+            && !self.at_keyword("MERGE")
         {
             self.advance();
         }

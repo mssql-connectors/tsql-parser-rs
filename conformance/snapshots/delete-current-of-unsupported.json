@@ -1,0 +1,244 @@
+{
+  "manifest": {
+    "case_id": "delete-current-of-unsupported",
+    "corpus_revision": "2026.12.5",
+    "dialect": "sqlserver-2025",
+    "expected_acceptance": "rejected",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "normalizer_revision": "public-neutral-normalizer-v5",
+    "observation_sha256": "2b9e26d8f1fb3fa6e672ae7244c824cb9f720503b471e7df992e2d296646fd89",
+    "profile_id": "public-neutral-v1",
+    "profile_version": 5,
+    "review": {
+      "ip_review_id": "public-ip-review-v1",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "reviewers": [
+        "repository-review"
+      ],
+      "status": "approved"
+    },
+    "schema_version": 5,
+    "source_sha256": "8f92c471692e9e4edd6ef54f38cf7026af73cf0f60aa69e16fb1f92731ded62f"
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "separator": null,
+          "span": {
+            "end": 52,
+            "start": 0
+          },
+          "statements": [
+            {
+              "from": [],
+              "kind": "delete",
+              "option": [],
+              "output": null,
+              "span": {
+                "end": 35,
+                "start": 0
+              },
+              "target": {
+                "alias": null,
+                "hints": [],
+                "name": {
+                  "parts": [
+                    {
+                      "span": {
+                        "end": 15,
+                        "start": 12
+                      },
+                      "text": "dbo"
+                    },
+                    {
+                      "span": {
+                        "end": 21,
+                        "start": 16
+                      },
+                      "text": "items"
+                    }
+                  ],
+                  "span": {
+                    "end": 21,
+                    "start": 12
+                  }
+                },
+                "span": {
+                  "end": 21,
+                  "start": 12
+                }
+              },
+              "top": null,
+              "where_clause": null,
+              "with_clause": null
+            },
+            {
+              "code": "PARSER_RECOVERED_ERROR",
+              "kind": "error",
+              "message": "statement syntax is malformed or outside the current support profile",
+              "span": {
+                "end": 50,
+                "start": 36
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "end": 51,
+                "start": 50
+              }
+            }
+          ]
+        }
+      ],
+      "span": {
+        "end": 52,
+        "start": 0
+      }
+    },
+    "diagnostics": [
+      {
+        "code": "PARSER_EXPECTED_EXPRESSION",
+        "end": 35,
+        "severity": "Error",
+        "start": 28
+      },
+      {
+        "code": "PARSER_RECOVERED_ERROR",
+        "end": 50,
+        "severity": "Error",
+        "start": 36
+      }
+    ],
+    "tokens": [
+      {
+        "end": 6,
+        "kind": "Keyword",
+        "leading_trivia": [],
+        "start": 0,
+        "text": "DELETE"
+      },
+      {
+        "end": 11,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 7,
+            "kind": "Whitespace",
+            "start": 6,
+            "text": " "
+          }
+        ],
+        "start": 7,
+        "text": "FROM"
+      },
+      {
+        "end": 15,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 12,
+            "kind": "Whitespace",
+            "start": 11,
+            "text": " "
+          }
+        ],
+        "start": 12,
+        "text": "dbo"
+      },
+      {
+        "end": 16,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 15,
+        "text": "."
+      },
+      {
+        "end": 21,
+        "kind": "Identifier",
+        "leading_trivia": [],
+        "start": 16,
+        "text": "items"
+      },
+      {
+        "end": 27,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 22,
+            "kind": "Newline",
+            "start": 21,
+            "text": "\n"
+          }
+        ],
+        "start": 22,
+        "text": "WHERE"
+      },
+      {
+        "end": 35,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 28,
+            "kind": "Whitespace",
+            "start": 27,
+            "text": " "
+          }
+        ],
+        "start": 28,
+        "text": "CURRENT"
+      },
+      {
+        "end": 38,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 36,
+            "kind": "Whitespace",
+            "start": 35,
+            "text": " "
+          }
+        ],
+        "start": 36,
+        "text": "OF"
+      },
+      {
+        "end": 50,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 39,
+            "kind": "Whitespace",
+            "start": 38,
+            "text": " "
+          }
+        ],
+        "start": 39,
+        "text": "item_cursor"
+      },
+      {
+        "end": 51,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 50,
+        "text": ";"
+      },
+      {
+        "end": 52,
+        "kind": "Eof",
+        "leading_trivia": [
+          {
+            "end": 52,
+            "kind": "Newline",
+            "start": 51,
+            "text": "\n"
+          }
+        ],
+        "start": 52,
+        "text": ""
+      }
+    ]
+  }
+}

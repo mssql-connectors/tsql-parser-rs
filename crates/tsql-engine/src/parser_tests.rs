@@ -1038,6 +1038,7 @@ fn recovers_into_semicolon_and_go_delimited_statements() {
             Statement::Insert(_) => "insert",
             Statement::Update(_) => "update",
             Statement::Delete(_) => "delete",
+            Statement::Merge(_) => "merge",
             Statement::Empty { .. } => "empty",
             Statement::Error { .. } => "error",
             Statement::Unknown { .. } => "unknown",

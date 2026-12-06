@@ -1,0 +1,862 @@
+{
+  "manifest": {
+    "case_id": "delete-cte-hints",
+    "corpus_revision": "2026.12.5",
+    "dialect": "sqlserver-2022",
+    "expected_acceptance": "accepted",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "normalizer_revision": "public-neutral-normalizer-v5",
+    "observation_sha256": "2feb337f50ab3fd72d9d4908bd44709a358a214e03f3fcac9902ee282dbc27c3",
+    "profile_id": "public-neutral-v1",
+    "profile_version": 5,
+    "review": {
+      "ip_review_id": "public-ip-review-v1",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "reviewers": [
+        "repository-review"
+      ],
+      "status": "approved"
+    },
+    "schema_version": 5,
+    "source_sha256": "1c7e4058453e9cd6b3a16d6895879061bd827270a210eb7dbfcefb328773ff33"
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "separator": null,
+          "span": {
+            "end": 169,
+            "start": 0
+          },
+          "statements": [
+            {
+              "from": [
+                {
+                  "condition": {
+                    "expression": {
+                      "kind": "binary",
+                      "left": {
+                        "kind": "name",
+                        "name": {
+                          "parts": [
+                            {
+                              "span": {
+                                "end": 149,
+                                "start": 145
+                              },
+                              "text": "item"
+                            },
+                            {
+                              "span": {
+                                "end": 152,
+                                "start": 150
+                              },
+                              "text": "id"
+                            }
+                          ],
+                          "span": {
+                            "end": 152,
+                            "start": 145
+                          }
+                        }
+                      },
+                      "operator": "Equal",
+                      "right": {
+                        "kind": "name",
+                        "name": {
+                          "parts": [
+                            {
+                              "span": {
+                                "end": 164,
+                                "start": 155
+                              },
+                              "text": "removable"
+                            },
+                            {
+                              "span": {
+                                "end": 167,
+                                "start": 165
+                              },
+                              "text": "id"
+                            }
+                          ],
+                          "span": {
+                            "end": 167,
+                            "start": 155
+                          }
+                        }
+                      },
+                      "span": {
+                        "end": 167,
+                        "start": 145
+                      }
+                    },
+                    "kind": "on"
+                  },
+                  "join_type": "Inner",
+                  "kind": "join",
+                  "left": {
+                    "alias": {
+                      "explicit": true,
+                      "name": {
+                        "span": {
+                          "end": 126,
+                          "start": 122
+                        },
+                        "text": "item"
+                      },
+                      "span": {
+                        "end": 126,
+                        "start": 119
+                      }
+                    },
+                    "hints": [],
+                    "kind": "named",
+                    "name": {
+                      "parts": [
+                        {
+                          "span": {
+                            "end": 112,
+                            "start": 109
+                          },
+                          "text": "dbo"
+                        },
+                        {
+                          "span": {
+                            "end": 118,
+                            "start": 113
+                          },
+                          "text": "items"
+                        }
+                      ],
+                      "span": {
+                        "end": 118,
+                        "start": 109
+                      }
+                    },
+                    "span": {
+                      "end": 126,
+                      "start": 122
+                    }
+                  },
+                  "right": {
+                    "alias": null,
+                    "hints": [],
+                    "kind": "named",
+                    "name": {
+                      "parts": [
+                        {
+                          "span": {
+                            "end": 141,
+                            "start": 132
+                          },
+                          "text": "removable"
+                        }
+                      ],
+                      "span": {
+                        "end": 141,
+                        "start": 132
+                      }
+                    },
+                    "span": {
+                      "end": 141,
+                      "start": 132
+                    }
+                  },
+                  "span": {
+                    "end": 167,
+                    "start": 122
+                  }
+                }
+              ],
+              "kind": "delete",
+              "option": [],
+              "output": null,
+              "span": {
+                "end": 167,
+                "start": 0
+              },
+              "target": {
+                "alias": null,
+                "hints": [
+                  {
+                    "arguments": [],
+                    "parenthesized": false,
+                    "span": {
+                      "end": 102,
+                      "start": 94
+                    },
+                    "words": [
+                      {
+                        "span": {
+                          "end": 102,
+                          "start": 94
+                        },
+                        "text": "READPAST"
+                      }
+                    ]
+                  }
+                ],
+                "name": {
+                  "parts": [
+                    {
+                      "span": {
+                        "end": 81,
+                        "start": 78
+                      },
+                      "text": "dbo"
+                    },
+                    {
+                      "span": {
+                        "end": 87,
+                        "start": 82
+                      },
+                      "text": "items"
+                    }
+                  ],
+                  "span": {
+                    "end": 87,
+                    "start": 78
+                  }
+                },
+                "span": {
+                  "end": 102,
+                  "start": 78
+                }
+              },
+              "top": null,
+              "where_clause": null,
+              "with_clause": {
+                "ctes": [
+                  {
+                    "columns": [],
+                    "name": {
+                      "span": {
+                        "end": 14,
+                        "start": 5
+                      },
+                      "text": "removable"
+                    },
+                    "query": {
+                      "for_clause": null,
+                      "from": [
+                        {
+                          "alias": null,
+                          "hints": [],
+                          "kind": "named",
+                          "name": {
+                            "parts": [
+                              {
+                                "span": {
+                                  "end": 37,
+                                  "start": 34
+                                },
+                                "text": "dbo"
+                              },
+                              {
+                                "span": {
+                                  "end": 48,
+                                  "start": 38
+                                },
+                                "text": "candidates"
+                              }
+                            ],
+                            "span": {
+                              "end": 48,
+                              "start": 34
+                            }
+                          },
+                          "span": {
+                            "end": 48,
+                            "start": 38
+                          }
+                        }
+                      ],
+                      "group_by": [],
+                      "having": null,
+                      "into": null,
+                      "items": [
+                        {
+                          "alias": null,
+                          "expression": {
+                            "kind": "name",
+                            "name": {
+                              "parts": [
+                                {
+                                  "span": {
+                                    "end": 28,
+                                    "start": 26
+                                  },
+                                  "text": "id"
+                                }
+                              ],
+                              "span": {
+                                "end": 28,
+                                "start": 26
+                              }
+                            }
+                          },
+                          "span": {
+                            "end": 28,
+                            "start": 26
+                          }
+                        }
+                      ],
+                      "kind": "select",
+                      "modifier": null,
+                      "offset_fetch": null,
+                      "option": [],
+                      "order_by": [],
+                      "set_operands": [],
+                      "span": {
+                        "end": 64,
+                        "start": 19
+                      },
+                      "top": null,
+                      "where_clause": {
+                        "kind": "binary",
+                        "left": {
+                          "kind": "name",
+                          "name": {
+                            "parts": [
+                              {
+                                "span": {
+                                  "end": 60,
+                                  "start": 55
+                                },
+                                "text": "score"
+                              }
+                            ],
+                            "span": {
+                              "end": 60,
+                              "start": 55
+                            }
+                          }
+                        },
+                        "operator": "Less",
+                        "right": {
+                          "kind": "literal",
+                          "literal_kind": "Number",
+                          "span": {
+                            "end": 64,
+                            "start": 63
+                          },
+                          "text": "0"
+                        },
+                        "span": {
+                          "end": 64,
+                          "start": 55
+                        }
+                      },
+                      "with_clause": null
+                    },
+                    "span": {
+                      "end": 65,
+                      "start": 5
+                    }
+                  }
+                ],
+                "span": {
+                  "end": 65,
+                  "start": 0
+                }
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "end": 168,
+                "start": 167
+              }
+            }
+          ]
+        }
+      ],
+      "span": {
+        "end": 169,
+        "start": 0
+      }
+    },
+    "diagnostics": [],
+    "tokens": [
+      {
+        "end": 4,
+        "kind": "Keyword",
+        "leading_trivia": [],
+        "start": 0,
+        "text": "WITH"
+      },
+      {
+        "end": 14,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 5,
+            "kind": "Whitespace",
+            "start": 4,
+            "text": " "
+          }
+        ],
+        "start": 5,
+        "text": "removable"
+      },
+      {
+        "end": 17,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 15,
+            "kind": "Whitespace",
+            "start": 14,
+            "text": " "
+          }
+        ],
+        "start": 15,
+        "text": "AS"
+      },
+      {
+        "end": 19,
+        "kind": "Punctuation",
+        "leading_trivia": [
+          {
+            "end": 18,
+            "kind": "Whitespace",
+            "start": 17,
+            "text": " "
+          }
+        ],
+        "start": 18,
+        "text": "("
+      },
+      {
+        "end": 25,
+        "kind": "Keyword",
+        "leading_trivia": [],
+        "start": 19,
+        "text": "SELECT"
+      },
+      {
+        "end": 28,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 26,
+            "kind": "Whitespace",
+            "start": 25,
+            "text": " "
+          }
+        ],
+        "start": 26,
+        "text": "id"
+      },
+      {
+        "end": 33,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 29,
+            "kind": "Whitespace",
+            "start": 28,
+            "text": " "
+          }
+        ],
+        "start": 29,
+        "text": "FROM"
+      },
+      {
+        "end": 37,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 34,
+            "kind": "Whitespace",
+            "start": 33,
+            "text": " "
+          }
+        ],
+        "start": 34,
+        "text": "dbo"
+      },
+      {
+        "end": 38,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 37,
+        "text": "."
+      },
+      {
+        "end": 48,
+        "kind": "Identifier",
+        "leading_trivia": [],
+        "start": 38,
+        "text": "candidates"
+      },
+      {
+        "end": 54,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 49,
+            "kind": "Whitespace",
+            "start": 48,
+            "text": " "
+          }
+        ],
+        "start": 49,
+        "text": "WHERE"
+      },
+      {
+        "end": 60,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 55,
+            "kind": "Whitespace",
+            "start": 54,
+            "text": " "
+          }
+        ],
+        "start": 55,
+        "text": "score"
+      },
+      {
+        "end": 62,
+        "kind": "Operator",
+        "leading_trivia": [
+          {
+            "end": 61,
+            "kind": "Whitespace",
+            "start": 60,
+            "text": " "
+          }
+        ],
+        "start": 61,
+        "text": "<"
+      },
+      {
+        "end": 64,
+        "kind": "Number",
+        "leading_trivia": [
+          {
+            "end": 63,
+            "kind": "Whitespace",
+            "start": 62,
+            "text": " "
+          }
+        ],
+        "start": 63,
+        "text": "0"
+      },
+      {
+        "end": 65,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 64,
+        "text": ")"
+      },
+      {
+        "end": 72,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 66,
+            "kind": "Newline",
+            "start": 65,
+            "text": "\n"
+          }
+        ],
+        "start": 66,
+        "text": "DELETE"
+      },
+      {
+        "end": 77,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 73,
+            "kind": "Whitespace",
+            "start": 72,
+            "text": " "
+          }
+        ],
+        "start": 73,
+        "text": "FROM"
+      },
+      {
+        "end": 81,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 78,
+            "kind": "Whitespace",
+            "start": 77,
+            "text": " "
+          }
+        ],
+        "start": 78,
+        "text": "dbo"
+      },
+      {
+        "end": 82,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 81,
+        "text": "."
+      },
+      {
+        "end": 87,
+        "kind": "Identifier",
+        "leading_trivia": [],
+        "start": 82,
+        "text": "items"
+      },
+      {
+        "end": 92,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 88,
+            "kind": "Whitespace",
+            "start": 87,
+            "text": " "
+          }
+        ],
+        "start": 88,
+        "text": "WITH"
+      },
+      {
+        "end": 94,
+        "kind": "Punctuation",
+        "leading_trivia": [
+          {
+            "end": 93,
+            "kind": "Whitespace",
+            "start": 92,
+            "text": " "
+          }
+        ],
+        "start": 93,
+        "text": "("
+      },
+      {
+        "end": 102,
+        "kind": "Identifier",
+        "leading_trivia": [],
+        "start": 94,
+        "text": "READPAST"
+      },
+      {
+        "end": 103,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 102,
+        "text": ")"
+      },
+      {
+        "end": 108,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 104,
+            "kind": "Newline",
+            "start": 103,
+            "text": "\n"
+          }
+        ],
+        "start": 104,
+        "text": "FROM"
+      },
+      {
+        "end": 112,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 109,
+            "kind": "Whitespace",
+            "start": 108,
+            "text": " "
+          }
+        ],
+        "start": 109,
+        "text": "dbo"
+      },
+      {
+        "end": 113,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 112,
+        "text": "."
+      },
+      {
+        "end": 118,
+        "kind": "Identifier",
+        "leading_trivia": [],
+        "start": 113,
+        "text": "items"
+      },
+      {
+        "end": 121,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 119,
+            "kind": "Whitespace",
+            "start": 118,
+            "text": " "
+          }
+        ],
+        "start": 119,
+        "text": "AS"
+      },
+      {
+        "end": 126,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 122,
+            "kind": "Whitespace",
+            "start": 121,
+            "text": " "
+          }
+        ],
+        "start": 122,
+        "text": "item"
+      },
+      {
+        "end": 131,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 127,
+            "kind": "Newline",
+            "start": 126,
+            "text": "\n"
+          }
+        ],
+        "start": 127,
+        "text": "JOIN"
+      },
+      {
+        "end": 141,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 132,
+            "kind": "Whitespace",
+            "start": 131,
+            "text": " "
+          }
+        ],
+        "start": 132,
+        "text": "removable"
+      },
+      {
+        "end": 144,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 142,
+            "kind": "Whitespace",
+            "start": 141,
+            "text": " "
+          }
+        ],
+        "start": 142,
+        "text": "ON"
+      },
+      {
+        "end": 149,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 145,
+            "kind": "Whitespace",
+            "start": 144,
+            "text": " "
+          }
+        ],
+        "start": 145,
+        "text": "item"
+      },
+      {
+        "end": 150,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 149,
+        "text": "."
+      },
+      {
+        "end": 152,
+        "kind": "Identifier",
+        "leading_trivia": [],
+        "start": 150,
+        "text": "id"
+      },
+      {
+        "end": 154,
+        "kind": "Operator",
+        "leading_trivia": [
+          {
+            "end": 153,
+            "kind": "Whitespace",
+            "start": 152,
+            "text": " "
+          }
+        ],
+        "start": 153,
+        "text": "="
+      },
+      {
+        "end": 164,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 155,
+            "kind": "Whitespace",
+            "start": 154,
+            "text": " "
+          }
+        ],
+        "start": 155,
+        "text": "removable"
+      },
+      {
+        "end": 165,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 164,
+        "text": "."
+      },
+      {
+        "end": 167,
+        "kind": "Identifier",
+        "leading_trivia": [],
+        "start": 165,
+        "text": "id"
+      },
+      {
+        "end": 168,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 167,
+        "text": ";"
+      },
+      {
+        "end": 169,
+        "kind": "Eof",
+        "leading_trivia": [
+          {
+            "end": 169,
+            "kind": "Newline",
+            "start": 168,
+            "text": "\n"
+          }
+        ],
+        "start": 169,
+        "text": ""
+      }
+    ]
+  }
+}

@@ -1,9 +1,12 @@
 {
   "schema_version": 1,
   "corpus_id": "original-public-v1",
-  "corpus_revision": "2026.12.4",
+  "corpus_revision": "2026.12.5",
   "fixtures": [
     "fixtures/comment-leading.json",
+    "fixtures/delete-cte-hints.json",
+    "fixtures/delete-current-of-unsupported.json",
+    "fixtures/delete-join-output.json",
     "fixtures/insert-default-values.json",
     "fixtures/insert-exec-source.json",
     "fixtures/insert-output-into.json",
@@ -14,6 +17,11 @@
     "fixtures/insert-values-malformed.json",
     "fixtures/insert-values-multi.json",
     "fixtures/insert-values-single.json",
+    "fixtures/merge-all-actions.json",
+    "fixtures/merge-derived-source.json",
+    "fixtures/merge-malformed-action.json",
+    "fixtures/merge-missing-terminator.json",
+    "fixtures/merge-values-source.json",
     "fixtures/query-cte-sets.json",
     "fixtures/query-functions-case-cast.json",
     "fixtures/query-joins-apply.json",
@@ -25,6 +33,9 @@
     "fixtures/query-projection-tails.json",
     "fixtures/query-window-functions.json",
     "fixtures/select-literal.json",
-    "fixtures/unterminated-string.json"
+    "fixtures/unterminated-string.json",
+    "fixtures/update-assignments.json",
+    "fixtures/update-comments-trivia.json",
+    "fixtures/update-malformed-recovery.json"
   ]
 }

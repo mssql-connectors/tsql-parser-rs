@@ -1,0 +1,22 @@
+{
+  "case_id": "merge-malformed-action",
+  "corpus_revision": "2026.12.5",
+  "dialect": "sqlserver-2025",
+  "expected_acceptance": "rejected",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 5,
+  "provenance_classification": "hand_authored",
+  "review": {
+    "ip_review_id": "public-ip-review-v1",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "reviewers": [
+      "repository-review"
+    ],
+    "status": "approved"
+  },
+  "schema_version": 1,
+  "snapshot_file": "snapshots/merge-malformed-action.json",
+  "source_sha256": "4f96b4e023e5afb05627d357b6c7ac5094d5388d6773e65b3f4365b9dc1e95f8",
+  "sql_file": "sql/merge-malformed-action.sql"
+}

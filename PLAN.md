@@ -72,13 +72,13 @@ Status terms:
   denominator.
 - `unsupported`: explicit error/diagnostic; no fabricated AST.
 
-The committed corpus has 23 reviewed fixtures for SQL Server 2025. It covers the
-frozen framing cases, 10 INSERT/VALUES/OUTPUT cases, plus original query fixtures
-for operators, functions and
+The committed corpus has 34 reviewed fixtures across SQL Server 2022 and 2025.
+It covers the frozen framing cases, INSERT/VALUES/OUTPUT, UPDATE/DELETE/MERGE
+including invalid forms and recovery, plus original query fixtures for operators, functions and
 casts, predicates and subqueries, windows, CTE/set operations, joins/APPLY,
 PIVOT/UNPIVOT, projections/grouping, query tails, and malformed recovery.
 
-The current parser-support profile is `parser-query-insert-update-delete-v1`, layered on
+The current parser-support profile is `parser-query-dml-v1`, layered on
 `parser-core-batching-v1`. It freezes:
 
 - `Script -> Batch -> Statement` as the public ownership model;
@@ -91,8 +91,7 @@ The current parser-support profile is `parser-query-insert-update-delete-v1`, la
 - the complete query/expression AST and the declared INSERT/VALUES/OUTPUT slice,
   with table/query/JSON/XML options and every other statement family returning
   an explicit error; and
-- schema 5 semantic conformance observations for all public query, INSERT, UPDATE,
-  and DELETE nodes.
+- schema 5 semantic conformance observations for all public query and DML nodes.
 
 | Family | SQL Server 2022 | SQL Server 2025 | Completion criterion |
 | --- | --- | --- | --- |
@@ -115,7 +114,7 @@ The current parser-support profile is `parser-query-insert-update-delete-v1`, la
 | Variables/assignments | unsupported | unsupported | local/global variables, `DECLARE`, `SET`, `SELECT` assignment, compound assignment |
 | DML: INSERT/VALUES/OUTPUT | implemented | implemented | targets/column lists, `TOP`, CTEs, single/multi-row/default values, SELECT and comma-delimited EXEC sources, OUTPUT/OUTPUT INTO, query options, spans/recovery/generation/round trip |
 | DML: UPDATE/DELETE | implemented | implemented | join targets, assignments, DELETE/UPDATE forms, hints, OUTPUT, options, recovery, generation, visitor and round trip |
-| DML: MERGE | unsupported | unsupported | target/source, ON predicate, WHEN clauses, actions, OUTPUT, options and required terminator |
+| DML: MERGE | implemented | implemented | target/source, ON predicate, conditional WHEN clauses, valid action/category pairs, VALUES sources, OUTPUT, options, terminator diagnostics, generation and round trip |
 | DDL/schema/program objects | unsupported | unsupported | database/schema/table/view/index/sequence/synonym/type constraints and object options |
 | Security/permissions | unsupported | unsupported | principals, roles, `GRANT`/`DENY`/`REVOKE`, application/role/database principals |
 | Transactions/concurrency | unsupported | unsupported | transaction/savepoint families, locking/concurrency table/query options |
@@ -182,8 +181,8 @@ P2/P3/P4/P5/P9 ---------------------> P10 full fidelity/support declaration
 | P2A | SELECT projections and table/query sources | P1 | complete: aliases, wildcard, joins, derived/query/function sources, hints, subqueries and corpus pass |
 | P2B | Expression/predicate/type/function grammar | P1 | complete: expression family, precedence/associativity, calls/casts/predicates/`CASE` pass |
 | P2C | CTE/window/group/set query grammar | P2A/P2B | complete: CTE, grouping, windows, set operations and nested queries pass |
-| P3A | INSERT/VALUES/OUTPUT | P1/P2B | complete: insert forms, values, target/source/CTE/output, generation and 10 reviewed corpus cases pass; broader shared EXECUTE grammar is tracked by #6 |
-| P3B | UPDATE/DELETE/MERGE/OUTPUT | P1/P2B | all DML forms, join targets, hints and output actions pass |
+| P3A | INSERT/VALUES/OUTPUT | P1/P2B | complete: insert forms, values, target/source/CTE/output, generation and reviewed corpus cases pass; broader shared EXECUTE grammar is tracked by #6 |
+| P3B | UPDATE/DELETE/MERGE/OUTPUT | P1/P2B | complete: join/query targets, assignments, MERGE actions, hints, output, terminators, recovery and generation pass |
 | P4A | Variables, assignments and control flow | P1/P2B | declaration/set/select assignment, blocks, branches, loops and labels pass |
 | P4B | TRY/CATCH, errors, transactions and dynamic execution | P4A | transaction/savepoint, errors, EXECUTE and deterministic recovery pass |
 | P4C | Cursors and utility control constructs | P4A | cursor lifecycle/options and `WAITFOR`/return/print families pass |
@@ -314,21 +313,21 @@ gap, behavior uncovered, next cases, and any blocker. Coverage exclusions for
 generated or genuinely untestable files require file-specific rationale, owner,
 reassessment date, and report visibility.
 
-### Current query baseline
+### Current query and DML baseline
 
-The nightly LLVM measurement for the current parser profile has 127 passing tests. It is
-reported without exclusions; the remaining query recovery branches are tracked
+The nightly LLVM measurement for the current parser profile has 138 passing tests. It is
+reported without exclusions; the remaining recovery branches are tracked
 by #4 before the 95% gate is enforced, and the full shared EXECUTE grammar is
 tracked separately by #6:
 
 | Crate | Lines | Regions | Branches | Immediate gap |
 | --- | ---: | ---: | ---: | --- |
-| `tsql-api` | 95.49% (487/510) | 94.15% (595/632) | 87.93% (51/58) | visitor/dispatch branch cases |
-| `tsql-differential` | 95.14% (1506/1583) | 94.73% (1241/1310) | 94.12% (96/102) | #4 |
-| `tsql-engine` | 93.73% (2841/3031) | 89.34% (2892/3237) | 85.06% (740/870) | #4 and INSERT/EXEC recovery branches |
+| `tsql-api` | 91.13% (575/631) | 88.35% (705/798) | 75.00% (66/88) | DML visitor and dispatch branch cases |
+| `tsql-differential` | 95.67% (1636/1710) | 95.11% (1302/1369) | 94.12% (96/102) | #4 |
+| `tsql-engine` | 92.08% (3475/3774) | 87.50% (3493/3992) | 82.97% (916/1104) | #4 and DML recovery branches |
 | `tsql-facade` | 100.00% (179/179) | 100.00% (173/173) | N/A | no target gap |
-| `tsql-lexer` | 99.47% (565/568) | 99.33% (589/593) | 95.31% (122/128) | three boundary branches in scanner helpers |
-| `tsql-model` | 100.00% (187/187) | 100.00% (184/184) | 100.00% (2/2) | no target gap |
+| `tsql-lexer` | 99.48% (573/576) | 99.35% (608/612) | 95.24% (120/126) | scanner boundary branches |
+| `tsql-model` | 98.45% (191/194) | 98.43% (188/191) | 100.00% (2/2) | DML action span branches |
 | `tsql-parser-cli` | 97.26% (142/146) | 95.56% (172/180) | 100.00% (14/14) | no target gap |
 
 The P0 differential/CLI hardening gap remains closed without exclusions. Query

@@ -7,7 +7,7 @@
   "dialect": "sqlserver-2025",
   "profile_id": "public-neutral-v1",
   "profile_version": 5,
-  "corpus_revision": "2026.12.4",
+  "corpus_revision": "2026.12.5",
   "source_sha256": "84c8df0981a6b9ecf7607b1a02bd39919997c0c63ebf8cd6f800d95e5b523ec9",
   "expected_acceptance": "accepted",
   "review": {

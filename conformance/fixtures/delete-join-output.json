@@ -1,0 +1,22 @@
+{
+  "case_id": "delete-join-output",
+  "corpus_revision": "2026.12.5",
+  "dialect": "sqlserver-2025",
+  "expected_acceptance": "accepted",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 5,
+  "provenance_classification": "hand_authored",
+  "review": {
+    "ip_review_id": "public-ip-review-v1",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "reviewers": [
+      "repository-review"
+    ],
+    "status": "approved"
+  },
+  "schema_version": 1,
+  "snapshot_file": "snapshots/delete-join-output.json",
+  "source_sha256": "dc6f3f60add43e2b15bc04e83c9d54517eff42a291aae0ac8468d327dacd9141",
+  "sql_file": "sql/delete-join-output.sql"
+}

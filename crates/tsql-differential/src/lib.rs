@@ -225,6 +225,12 @@ pub enum FromSourceFingerprint {
         alias: Option<AliasFingerprint>,
         span: SpanFingerprint,
     },
+    Values {
+        rows: Vec<InsertValueRowFingerprint>,
+        alias: AliasFingerprint,
+        columns: Vec<IdentifierFingerprint>,
+        span: SpanFingerprint,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -315,6 +321,17 @@ impl From<&FromSource> for FromSourceFingerprint {
                 value: value.into(),
                 columns: columns.iter().map(ExpressionFingerprint::from).collect(),
                 alias: alias.as_ref().map(AliasFingerprint::from),
+                span: (*span).into(),
+            },
+            FromSource::Values {
+                rows,
+                alias,
+                columns,
+                span,
+            } => Self::Values {
+                rows: rows.iter().map(InsertValueRowFingerprint::from).collect(),
+                alias: alias.into(),
+                columns: columns.iter().map(IdentifierFingerprint::from).collect(),
                 span: (*span).into(),
             },
         }
@@ -875,6 +892,21 @@ pub enum StatementFingerprint {
         option: Vec<QueryOptionFingerprint>,
         span: SpanFingerprint,
     },
+    Merge {
+        #[serde(default)]
+        with_clause: Option<WithFingerprint>,
+        #[serde(default)]
+        top: Option<TopFingerprint>,
+        target: DmlTargetFingerprint,
+        source: FromSourceFingerprint,
+        on: ExpressionFingerprint,
+        when_clauses: Vec<MergeWhenClauseFingerprint>,
+        #[serde(default)]
+        output: Option<OutputClauseFingerprint>,
+        #[serde(default)]
+        option: Vec<QueryOptionFingerprint>,
+        span: SpanFingerprint,
+    },
 }
 
 fn nullable_vec<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
@@ -907,6 +939,7 @@ impl From<&Statement> for StatementFingerprint {
             Statement::Insert(statement) => Self::from(statement),
             Statement::Update(statement) => Self::from(statement),
             Statement::Delete(statement) => Self::from(statement),
+            Statement::Merge(statement) => Self::from(statement),
         }
     }
 }
@@ -1042,6 +1075,93 @@ impl From<&DeleteStatement> for StatementFingerprint {
                 .map(QueryOptionFingerprint::from)
                 .collect(),
             span: statement.span.into(),
+        }
+    }
+}
+
+impl From<&tsql_model::MergeStatement> for StatementFingerprint {
+    fn from(statement: &tsql_model::MergeStatement) -> Self {
+        Self::Merge {
+            with_clause: statement.with_clause.as_ref().map(WithFingerprint::from),
+            top: statement.top.as_ref().map(TopFingerprint::from),
+            target: (&statement.target).into(),
+            source: (&statement.source).into(),
+            on: (&statement.on).into(),
+            when_clauses: statement
+                .when_clauses
+                .iter()
+                .map(MergeWhenClauseFingerprint::from)
+                .collect(),
+            output: statement.output.as_ref().map(OutputClauseFingerprint::from),
+            option: statement
+                .option
+                .iter()
+                .map(QueryOptionFingerprint::from)
+                .collect(),
+            span: statement.span.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct MergeWhenClauseFingerprint {
+    pub match_type: String,
+    pub condition: Option<ExpressionFingerprint>,
+    pub action: MergeActionFingerprint,
+    pub span: SpanFingerprint,
+}
+
+impl From<&tsql_model::MergeWhenClause> for MergeWhenClauseFingerprint {
+    fn from(clause: &tsql_model::MergeWhenClause) -> Self {
+        Self {
+            match_type: format!("{:?}", clause.match_type),
+            condition: clause.condition.as_ref().map(ExpressionFingerprint::from),
+            action: (&clause.action).into(),
+            span: clause.span.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MergeActionFingerprint {
+    Update {
+        assignments: Vec<AssignmentFingerprint>,
+        span: SpanFingerprint,
+    },
+    Insert {
+        columns: Vec<IdentifierFingerprint>,
+        values: Vec<ExpressionFingerprint>,
+        span: SpanFingerprint,
+    },
+    Delete {
+        span: SpanFingerprint,
+    },
+}
+
+impl From<&tsql_model::MergeAction> for MergeActionFingerprint {
+    fn from(action: &tsql_model::MergeAction) -> Self {
+        match action {
+            tsql_model::MergeAction::Update { assignments, span } => Self::Update {
+                assignments: assignments
+                    .iter()
+                    .map(AssignmentFingerprint::from)
+                    .collect(),
+                span: (*span).into(),
+            },
+            tsql_model::MergeAction::Insert {
+                columns,
+                values,
+                span,
+            } => Self::Insert {
+                columns: columns.iter().map(IdentifierFingerprint::from).collect(),
+                values: values.iter().map(ExpressionFingerprint::from).collect(),
+                span: (*span).into(),
+            },
+            tsql_model::MergeAction::Delete { span } => Self::Delete {
+                span: (*span).into(),
+            },
         }
     }
 }

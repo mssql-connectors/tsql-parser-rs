@@ -143,7 +143,10 @@ impl ParserState<'_> {
         }))
     }
 
-    fn parse_dml_target(&mut self, description: &str) -> Result<Option<DmlTarget>, EngineError> {
+    pub(super) fn parse_dml_target(
+        &mut self,
+        description: &str,
+    ) -> Result<Option<DmlTarget>, EngineError> {
         let name = if self.current().kind == TokenKind::Variable {
             let token = self.advance();
             Name {
@@ -173,13 +176,13 @@ impl ParserState<'_> {
         }))
     }
 
-    fn parse_assignments(&mut self) -> Result<Vec<Assignment>, EngineError> {
+    pub(super) fn parse_assignments(&mut self) -> Result<Vec<Assignment>, EngineError> {
         let mut assignments = Vec::new();
         while let Some(target) = self.parse_assignment_target() {
             let Some(operator) = self.parse_assignment_operator() else {
                 break;
             };
-            let Some(value) = self.parse_assignment_value()? else {
+            let Some(value) = self.parse_dml_value_expression()? else {
                 self.synchronize_after_dml_expression();
                 break;
             };
@@ -211,7 +214,7 @@ impl ParserState<'_> {
         self.parse_name("assignment target")
     }
 
-    fn parse_assignment_value(&mut self) -> Result<Option<Expression>, EngineError> {
+    pub(super) fn parse_dml_value_expression(&mut self) -> Result<Option<Expression>, EngineError> {
         if self.at_keyword("DEFAULT") {
             let token = self.advance();
             return Ok(Some(Expression::Literal(Literal {

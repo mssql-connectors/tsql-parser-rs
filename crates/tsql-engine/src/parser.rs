@@ -5,6 +5,7 @@ mod dml;
 mod expression;
 mod framing;
 mod insert;
+mod merge;
 mod select;
 mod validation;
 
@@ -132,6 +133,13 @@ impl<'a> ParserState<'a> {
 
     pub(super) fn take_keyword(&mut self, keyword: &str) -> Option<Token> {
         self.at_keyword(keyword).then(|| self.advance())
+    }
+
+    pub(super) fn take_word(&mut self, word: &str) -> Option<Token> {
+        ((self.current().kind == TokenKind::Keyword
+            || self.current().kind == TokenKind::Identifier)
+            && self.current().text.eq_ignore_ascii_case(word))
+        .then(|| self.advance())
     }
 
     pub(super) fn expect_keyword(&mut self, keyword: &str) -> Option<Token> {

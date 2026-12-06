@@ -8,7 +8,7 @@
     "expected_acceptance": "accepted",
     "source_sha256": "322f81d674c614df46f2f28ae026fbdda939ba6a66dbeb5e094091c61c128621",
     "observation_sha256": "a4ec4a509552b3a7647896402db4d71fc41df75fc043cd80129752769fbbdddb",
-    "corpus_revision": "2026.12.4",
+    "corpus_revision": "2026.12.5",
     "normalizer_revision": "public-neutral-normalizer-v5",
     "generated_at_utc": "2026-12-06T00:00:00Z",
     "review": {

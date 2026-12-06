@@ -193,6 +193,7 @@ pub enum Statement {
     Insert(InsertStatement),
     Update(UpdateStatement),
     Delete(DeleteStatement),
+    Merge(MergeStatement),
 }
 
 impl Statement {
@@ -204,6 +205,7 @@ impl Statement {
             Self::Insert(insert) => insert.span,
             Self::Update(update) => update.span,
             Self::Delete(delete) => delete.span,
+            Self::Merge(merge) => merge.span,
         }
     }
 }
@@ -564,6 +566,60 @@ pub struct DeleteStatement {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(clippy::large_enum_variant)]
+pub struct MergeStatement {
+    pub with_clause: Option<WithClause>,
+    pub top: Option<TopClause>,
+    pub target: DmlTarget,
+    pub source: FromSource,
+    pub on: Expression,
+    pub when_clauses: Vec<MergeWhenClause>,
+    pub output: Option<OutputClause>,
+    pub option: Vec<QueryOption>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MergeWhenClause {
+    pub match_type: MergeMatchType,
+    pub condition: Option<Expression>,
+    pub action: MergeAction,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MergeMatchType {
+    Matched,
+    NotMatchedByTarget,
+    NotMatchedBySource,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum MergeAction {
+    Update {
+        assignments: Vec<Assignment>,
+        span: Span,
+    },
+    Insert {
+        columns: Vec<Identifier>,
+        values: Vec<Expression>,
+        span: Span,
+    },
+    Delete {
+        span: Span,
+    },
+}
+
+impl MergeAction {
+    #[must_use]
+    pub const fn span(&self) -> Span {
+        match self {
+            Self::Update { span, .. } | Self::Insert { span, .. } | Self::Delete { span } => *span,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DmlTarget {
     pub name: Name,
     pub alias: Option<Alias>,
@@ -694,6 +750,12 @@ pub enum FromSource {
         alias: Option<Alias>,
         span: Span,
     },
+    Values {
+        rows: Vec<InsertValueRow>,
+        alias: Alias,
+        columns: Vec<Identifier>,
+        span: Span,
+    },
 }
 
 impl FromSource {
@@ -705,7 +767,8 @@ impl FromSource {
             | Self::Function { span, .. }
             | Self::Join { span, .. }
             | Self::Apply { span, .. }
-            | Self::Pivot { span, .. } => *span,
+            | Self::Pivot { span, .. }
+            | Self::Values { span, .. } => *span,
         }
     }
 }
