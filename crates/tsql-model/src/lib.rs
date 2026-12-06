@@ -93,6 +93,7 @@ pub enum TokenKind {
     Identifier,
     Keyword,
     Number,
+    BinaryLiteral,
     StringLiteral,
     Operator,
     Punctuation,
@@ -181,6 +182,7 @@ impl Statement {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LiteralKind {
     Number,
+    Binary,
     String,
     Null,
 }

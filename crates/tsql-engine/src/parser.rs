@@ -246,6 +246,14 @@ impl<'a> ParserState<'a> {
                 span: token.span,
             })));
         }
+        if token.kind == TokenKind::BinaryLiteral {
+            self.advance();
+            return Ok(Some(Expression::Literal(Literal {
+                kind: LiteralKind::Binary,
+                text: token.text,
+                span: token.span,
+            })));
+        }
         if token.kind == TokenKind::StringLiteral {
             self.advance();
             return Ok(Some(Expression::Literal(Literal {

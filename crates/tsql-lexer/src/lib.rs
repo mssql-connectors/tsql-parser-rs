@@ -292,8 +292,13 @@ impl<'a> Scanner<'a> {
         if current.is_ascii_digit()
             || (current == '.' && self.next().is_some_and(|ch| ch.is_ascii_digit()))
         {
+            let kind = if self.starts_with("0x") || self.starts_with("0X") {
+                TokenKind::BinaryLiteral
+            } else {
+                TokenKind::Number
+            };
             self.scan_number();
-            return TokenKind::Number;
+            return kind;
         }
 
         if let Some(kind) = self.scan_operator_or_punctuation() {
@@ -565,7 +570,7 @@ mod tests {
             TokenKind::Punctuation,
             TokenKind::Number,
             TokenKind::Punctuation,
-            TokenKind::Number,
+            TokenKind::BinaryLiteral,
             TokenKind::Punctuation,
             TokenKind::Identifier,
             TokenKind::Punctuation,

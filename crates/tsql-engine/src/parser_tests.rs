@@ -234,6 +234,21 @@ fn parses_literals_names_and_select_clauses() {
 }
 
 #[test]
+fn parses_binary_literals_without_numeric_conversion() {
+    let output = parse("SELECT 0xCAFE", &[
+        ("SELECT", TokenKind::Keyword),
+        ("0xCAFE", TokenKind::BinaryLiteral),
+    ])
+    .expect("binary literal syntax should parse");
+
+    assert!(matches!(
+        &select(&output).items[0].expression,
+        Expression::Literal(literal)
+            if literal.kind == LiteralKind::Binary && literal.text == "0xCAFE"
+    ));
+}
+
+#[test]
 fn preserves_exact_node_spans() {
     let output = parse(
         "SELECT (a + 1)",
