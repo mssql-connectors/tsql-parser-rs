@@ -336,6 +336,7 @@ impl ParserState<'_> {
         Ok(source)
     }
 
+    #[allow(clippy::too_many_lines)]
     fn parse_from_factor(&mut self) -> Result<FromSource, EngineError> {
         let source = if self.take_punctuation("(").is_some() {
             if self.at_keyword("SELECT") || self.at_keyword("WITH") {
@@ -386,14 +387,39 @@ impl ParserState<'_> {
                 let Expression::Function(function) = expression else {
                     unreachable!("parse_function returns a function")
                 };
+                let mut schema = Vec::new();
+                if function.name.parts.last().is_some_and(|part| {
+                    part.text.eq_ignore_ascii_case("OPENJSON")
+                        || part.text.eq_ignore_ascii_case("OPENXML")
+                }) && self.take_keyword("WITH").is_some()
+                {
+                    let _ = self.expect_punctuation("(");
+                    while !self.at_punctuation(")") && !self.at_end() {
+                        if let Some(column) = self.parse_column_definition()? {
+                            schema.push(column);
+                        } else {
+                            self.synchronize_parenthesized_item();
+                        }
+                        if self.take_punctuation(",").is_none() {
+                            break;
+                        }
+                    }
+                    let _ = self.expect_punctuation(")");
+                }
                 let alias = self.optional_from_alias();
-                let end = alias
-                    .as_ref()
-                    .map_or(function.span.end, |alias| alias.span.end);
+                let end = alias.as_ref().map_or_else(
+                    || {
+                        schema
+                            .last()
+                            .map_or(function.span.end, |column| column.span.end)
+                    },
+                    |alias| alias.span.end,
+                );
                 let function_start = function.span.start;
                 FromSource::Function {
                     function,
                     alias,
+                    schema,
                     span: Span::new(function_start, end)
                         .expect("function source tokens preserve order"),
                 }
@@ -869,6 +895,21 @@ impl ParserState<'_> {
             if self.current().kind == TokenKind::Operator && self.current().text == "*" {
                 self.position = self.position.saturating_sub(1);
                 break;
+            }
+            if self.current().kind == TokenKind::Variable && self.current().text.starts_with('$') {
+                let token = self.advance();
+                parts.push(tsql_model::Identifier {
+                    text: token.text,
+                    span: token.span,
+                });
+                if self.take_punctuation(".").is_none() {
+                    break;
+                }
+                if self.current().kind != TokenKind::Identifier {
+                    self.expected_token("identifier after `.`", self.current().span);
+                    break;
+                }
+                continue;
             }
             if self.current().kind != TokenKind::Identifier {
                 self.expected_token("identifier after `.`", self.current().span);

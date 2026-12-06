@@ -331,18 +331,15 @@ fn malformed_procedural_clauses_diagnose_and_recover() {
 }
 
 #[test]
-fn unsupported_set_options_and_waitfor_receive_are_explicit() {
-    let source = Source::new("unsupported", "unsupported.sql", "SET ANSI_NULLS ON");
-    let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
-    let lexed = TsqlLexer.lex(&source, &dialect).expect("source lexes");
-    let error = HandwrittenParser
-        .parse(&source, &dialect, lexed)
-        .expect_err("SET option remains explicitly unsupported");
-    assert_eq!(
-        tsql_api::EngineError::Unsupported("SET option syntax"),
-        error
-    );
+fn session_set_support_and_waitfor_receive_are_explicit() {
+    let (script, diagnostics) = parse("SET ANSI_NULLS ON", SqlServerVersion::SqlServer2025);
+    assert_eq!(diagnostics, []);
+    assert!(matches!(
+        script.batches[0].statements[0],
+        tsql_model::Statement::Specialized(_)
+    ));
 
+    let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
     let source = Source::new("unsupported", "unsupported.sql", "WAITFOR (RECEIVE 1)");
     let lexed = TsqlLexer.lex(&source, &dialect).expect("source lexes");
     let error = HandwrittenParser

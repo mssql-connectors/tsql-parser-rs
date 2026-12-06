@@ -429,7 +429,9 @@ impl ParserState<'_> {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn parse_column_definition(&mut self) -> Result<Option<ColumnDefinition>, EngineError> {
+    pub(super) fn parse_column_definition(
+        &mut self,
+    ) -> Result<Option<ColumnDefinition>, EngineError> {
         let Some(name) = self.take_identifier() else {
             return Ok(None);
         };
@@ -464,6 +466,59 @@ impl ParserState<'_> {
                 options.push(self.option_from_previous("SPARSE")?);
             } else if self.take_word("PERSISTED").is_some() {
                 options.push(self.option_from_previous("PERSISTED")?);
+            } else if self.at_word("PATH") {
+                let start = self.current().span.start;
+                let word = self.advance();
+                let value = self.parse_expression(0)?;
+                options.push(DdlOption {
+                    words: vec![Identifier {
+                        text: word.text,
+                        span: word.span,
+                    }],
+                    value,
+                    enabled: None,
+                    preceded_by_comma: false,
+                    parenthesized: false,
+                    nested: Vec::new(),
+                    span: Span::new(start, self.previous_span().end)
+                        .expect("column PATH tokens preserve order"),
+                });
+            } else if self.current().kind == tsql_model::TokenKind::StringLiteral {
+                let value = self.parse_expression(0)?;
+                let span = value.as_ref().expect("string expression exists").span();
+                options.push(DdlOption {
+                    words: vec![Identifier {
+                        text: "PATH".to_owned(),
+                        span: Span::empty(span.start),
+                    }],
+                    value,
+                    enabled: None,
+                    preceded_by_comma: false,
+                    parenthesized: false,
+                    nested: Vec::new(),
+                    span,
+                });
+            } else if self.at_keyword("AS") && self.peek_word(1, "JSON") {
+                let start = self.advance().span.start;
+                let json = self.advance();
+                options.push(DdlOption {
+                    words: vec![
+                        Identifier {
+                            text: "AS".to_owned(),
+                            span: Span::new(start, json.span.start).unwrap_or(json.span),
+                        },
+                        Identifier {
+                            text: json.text,
+                            span: json.span,
+                        },
+                    ],
+                    value: None,
+                    enabled: None,
+                    preceded_by_comma: false,
+                    parenthesized: false,
+                    nested: Vec::new(),
+                    span: Span::new(start, json.span.end).expect("AS JSON tokens preserve order"),
+                });
             } else if self.at_word("GENERATED") {
                 let start = self.current().span.start;
                 let mut words = Vec::new();
@@ -693,6 +748,23 @@ impl ParserState<'_> {
                 span: Span::new(start, self.previous_span().end)
                     .expect("default constraint tokens preserve order"),
                 kind: TableConstraintKind::Default { expression, column },
+            }));
+        }
+        if self.take_word("CONNECTION").is_some() && !inline {
+            let _ = self.expect_punctuation("(");
+            let Some(from) = self.parse_ddl_name("edge connection source node") else {
+                return Ok(None);
+            };
+            let _ = self.expect_keyword("TO");
+            let Some(to) = self.parse_ddl_name("edge connection target node") else {
+                return Ok(None);
+            };
+            let _ = self.expect_punctuation(")");
+            return Ok(Some(TableConstraint {
+                name,
+                span: Span::new(start, self.previous_span().end)
+                    .expect("edge connection tokens preserve order"),
+                kind: TableConstraintKind::Connection { from, to },
             }));
         }
         if name.is_some() {
@@ -1440,7 +1512,33 @@ impl ParserState<'_> {
             || self.at_word("TEXTIMAGE_ON")
             || self.at_word("FILESTREAM_ON")
             || self.at_keyword("WITH")
+            || self.at_keyword("AS")
         {
+            if self.at_keyword("AS") && (self.peek_word(1, "NODE") || self.peek_word(1, "EDGE")) {
+                let start = self.advance().span.start;
+                let graph_kind = self.advance();
+                options.push(DdlOption {
+                    words: vec![
+                        Identifier {
+                            text: "AS".to_owned(),
+                            span: Span::new(start, graph_kind.span.start)
+                                .unwrap_or(graph_kind.span),
+                        },
+                        Identifier {
+                            text: graph_kind.text,
+                            span: graph_kind.span,
+                        },
+                    ],
+                    value: None,
+                    enabled: None,
+                    preceded_by_comma: false,
+                    parenthesized: false,
+                    nested: Vec::new(),
+                    span: Span::new(start, self.previous_span().end)
+                        .expect("graph table tokens preserve order"),
+                });
+                continue;
+            }
             if self.at_keyword("WITH") {
                 options.extend(self.parse_parenthesized_ddl_options()?);
             } else {
@@ -1795,7 +1893,7 @@ impl ParserState<'_> {
         Ok(values)
     }
 
-    fn parse_ddl_name(&mut self, description: &str) -> Option<Name> {
+    pub(super) fn parse_ddl_name(&mut self, description: &str) -> Option<Name> {
         if self.at_keyword("IF") && self.peek_keyword(1, "EXISTS") {
             self.advance();
             self.advance();
@@ -1835,7 +1933,7 @@ impl ParserState<'_> {
         self.current().kind == tsql_model::TokenKind::Keyword
     }
 
-    fn at_word(&self, word: &str) -> bool {
+    pub(super) fn at_word(&self, word: &str) -> bool {
         let token = self.current();
         matches!(
             token.kind,
@@ -1869,7 +1967,7 @@ impl ParserState<'_> {
             .any(|word| self.at_keyword(word))
     }
 
-    fn synchronize_parenthesized_item(&mut self) {
+    pub(super) fn synchronize_parenthesized_item(&mut self) {
         while !self.at_end()
             && !self.at_punctuation(",")
             && !self.at_punctuation(")")

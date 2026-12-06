@@ -201,6 +201,8 @@ pub enum FromSourceFingerprint {
     Function {
         function: FunctionFingerprint,
         alias: Option<AliasFingerprint>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        schema: Vec<String>,
         span: SpanFingerprint,
     },
     Join {
@@ -269,10 +271,12 @@ impl From<&FromSource> for FromSourceFingerprint {
             FromSource::Function {
                 function,
                 alias,
+                schema,
                 span,
             } => Self::Function {
                 function: function.into(),
                 alias: alias.as_ref().map(AliasFingerprint::from),
+                schema: schema.iter().map(debug_without_spans).collect(),
                 span: (*span).into(),
             },
             FromSource::Join {
@@ -429,6 +433,10 @@ pub enum ExpressionFingerprint {
         query: Box<StatementFingerprint>,
         span: SpanFingerprint,
     },
+    Match {
+        tokens: Vec<SpecializedTokenFingerprint>,
+        span: SpanFingerprint,
+    },
 }
 
 impl From<&Expression> for ExpressionFingerprint {
@@ -576,6 +584,17 @@ impl From<&Expression> for ExpressionFingerprint {
                 query: Box::new(StatementFingerprint::from(query.as_ref())),
                 span: (*span).into(),
             },
+            Expression::Match { tokens, span } => Self::Match {
+                tokens: tokens
+                    .iter()
+                    .map(|token| SpecializedTokenFingerprint {
+                        token_kind: format!("{:?}", token.kind),
+                        text: token.text.clone(),
+                        span: token.span.into(),
+                    })
+                    .collect(),
+                span: (*span).into(),
+            },
         }
     }
 }
@@ -603,7 +622,7 @@ impl From<&tsql_model::CastExpression> for CastFingerprint {
     fn from(cast: &tsql_model::CastExpression) -> Self {
         Self {
             expression: Box::new(cast.expression.as_ref().into()),
-            data_type: (&cast.data_type).into(),
+            data_type: cast.data_type.as_ref().into(),
             try_cast: cast.try_cast,
             style: cast
                 .style
@@ -620,6 +639,8 @@ impl From<&tsql_model::CastExpression> for CastFingerprint {
 pub struct DataTypeFingerprint {
     pub name: NameFingerprint,
     pub arguments: Vec<ExpressionFingerprint>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modifiers: Vec<NameFingerprint>,
     pub span: SpanFingerprint,
 }
 
@@ -631,6 +652,11 @@ impl From<&tsql_model::DataType> for DataTypeFingerprint {
                 .arguments
                 .iter()
                 .map(ExpressionFingerprint::from)
+                .collect(),
+            modifiers: data_type
+                .modifiers
+                .iter()
+                .map(NameFingerprint::from)
                 .collect(),
             span: data_type.span.into(),
         }
@@ -665,6 +691,8 @@ pub struct FunctionFingerprint {
     pub all: bool,
     pub distinct: bool,
     pub over: Option<WindowFingerprint>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub specialized_tokens: Vec<SpecializedTokenFingerprint>,
     pub span: SpanFingerprint,
 }
 
@@ -679,7 +707,16 @@ impl From<&tsql_model::FunctionCall> for FunctionFingerprint {
                 .collect(),
             all: function.all,
             distinct: function.distinct,
-            over: function.over.as_ref().map(WindowFingerprint::from),
+            over: function.over.as_deref().map(WindowFingerprint::from),
+            specialized_tokens: function
+                .specialized_tokens
+                .iter()
+                .map(|token| SpecializedTokenFingerprint {
+                    token_kind: format!("{:?}", token.kind),
+                    text: token.text.clone(),
+                    span: token.span.into(),
+                })
+                .collect(),
             span: function.span.into(),
         }
     }
@@ -1013,6 +1050,19 @@ pub enum StatementFingerprint {
         as_principal: Option<NameFingerprint>,
         span: SpanFingerprint,
     },
+    Specialized {
+        specialized_kind: String,
+        tokens: Vec<SpecializedTokenFingerprint>,
+        span: SpanFingerprint,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpecializedTokenFingerprint {
+    pub token_kind: String,
+    pub text: String,
+    pub span: SpanFingerprint,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -1264,12 +1314,26 @@ impl From<&Statement> for StatementFingerprint {
                 as_principal: statement.as_principal.as_ref().map(NameFingerprint::from),
                 span: statement.span.into(),
             },
+            Statement::Specialized(statement) => Self::Specialized {
+                specialized_kind: format!("{:?}", statement.kind),
+                tokens: statement
+                    .tokens
+                    .iter()
+                    .map(|token| SpecializedTokenFingerprint {
+                        token_kind: format!("{:?}", token.kind),
+                        text: token.text.clone(),
+                        span: token.span.into(),
+                    })
+                    .collect(),
+                span: statement.span.into(),
+            },
         }
     }
 }
 
 fn debug_without_spans(value: &impl std::fmt::Debug) -> String {
     let mut output = format!("{value:?}");
+    output = output.replace("modifiers: [], ", "");
     while let Some(start) = output.find("span: Span {") {
         let Some(close) = output[start..].find('}') else {
             break;

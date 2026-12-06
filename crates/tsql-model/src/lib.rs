@@ -218,6 +218,7 @@ pub enum Statement {
     Cursor(CursorStatement),
     Ddl(DdlStatement),
     Permission(PermissionStatement),
+    Specialized(SpecializedStatement),
 }
 
 impl Statement {
@@ -252,6 +253,7 @@ impl Statement {
             Self::Cursor(statement) => statement.span(),
             Self::Ddl(statement) => statement.span,
             Self::Permission(statement) => statement.span,
+            Self::Specialized(statement) => statement.span,
         }
     }
 }
@@ -328,7 +330,8 @@ pub struct FunctionCall {
     pub arguments: Vec<Expression>,
     pub all: bool,
     pub distinct: bool,
-    pub over: Option<WindowSpecification>,
+    pub over: Option<Box<WindowSpecification>>,
+    pub specialized_tokens: Box<Vec<SpecializedToken>>,
     pub span: Span,
 }
 
@@ -342,7 +345,7 @@ pub struct CaseWhen {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CastExpression {
     pub expression: Box<Expression>,
-    pub data_type: DataType,
+    pub data_type: Box<DataType>,
     pub try_cast: bool,
     pub style: Option<Box<Expression>>,
     pub convert: bool,
@@ -353,6 +356,7 @@ pub struct CastExpression {
 pub struct DataType {
     pub name: Name,
     pub arguments: Vec<Expression>,
+    pub modifiers: Box<Vec<Name>>,
     pub span: Span,
 }
 
@@ -492,6 +496,10 @@ pub enum Expression {
         query: Box<SelectStatement>,
         span: Span,
     },
+    Match {
+        tokens: Box<Vec<SpecializedToken>>,
+        span: Span,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -519,7 +527,8 @@ impl Expression {
             | Self::Exists { span, .. }
             | Self::Collate { span, .. }
             | Self::AtTimeZone { span, .. }
-            | Self::Subquery { span, .. } => *span,
+            | Self::Subquery { span, .. }
+            | Self::Match { span, .. } => *span,
             Self::Function(function) => function.span,
             Self::Cast(cast) => cast.span,
         }
@@ -876,6 +885,10 @@ pub enum TableConstraintKind {
         expression: Expression,
         column: Option<Identifier>,
     },
+    Connection {
+        from: Name,
+        to: Name,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1064,6 +1077,40 @@ pub struct Permission {
 pub struct PermissionTarget {
     pub class: Option<Identifier>,
     pub name: Name,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SpecializedKind {
+    Bulk,
+    BackupRestore,
+    Database,
+    ExternalObject,
+    Session,
+    System,
+    Utility,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SpecializedStatement {
+    pub kind: SpecializedKind,
+    pub tokens: Vec<SpecializedToken>,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SpecializedTokenKind {
+    Word,
+    Literal,
+    Variable,
+    Operator,
+    Punctuation,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SpecializedToken {
+    pub kind: SpecializedTokenKind,
+    pub text: String,
     pub span: Span,
 }
 
@@ -1387,6 +1434,7 @@ pub enum FromSource {
     Function {
         function: FunctionCall,
         alias: Option<Alias>,
+        schema: Vec<ColumnDefinition>,
         span: Span,
     },
     Join {

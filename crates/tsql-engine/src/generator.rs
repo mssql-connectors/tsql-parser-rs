@@ -7,10 +7,11 @@ use tsql_model::{
     InsertSource, InsertStatement, JoinCondition, JoinType, Literal, MergeAction, MergeMatchType,
     MergeStatement, Name, OutputClause, PermissionStatement, PivotOperator, PrincipalKind,
     ProcedureParameter, ProgramDefinition, ProgramKind, ProgramReturn, QueryOption, Script,
-    SelectModifier, SelectStatement, SequenceDefinition, SetOperator, Statement, TableConstraint,
-    TableConstraintKind, TableDefinition, TableElement, TableOperation, TransactionAction,
-    TriggerDefinition, TypeDefinition, UnaryOperator, UpdateStatement, ViewDefinition, WaitForKind,
-    WindowFrameBound, WindowFrameDirection, WindowFrameUnit, WindowSpecification, WithClause,
+    SelectModifier, SelectStatement, SequenceDefinition, SetOperator, SpecializedStatement,
+    SpecializedToken, Statement, TableConstraint, TableConstraintKind, TableDefinition,
+    TableElement, TableOperation, TransactionAction, TriggerDefinition, TypeDefinition,
+    UnaryOperator, UpdateStatement, ViewDefinition, WaitForKind, WindowFrameBound,
+    WindowFrameDirection, WindowFrameUnit, WindowSpecification, WithClause,
 };
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -171,10 +172,39 @@ fn render_statement(statement: &Statement) -> Result<String, EngineError> {
         Statement::Cursor(statement) => render_cursor(statement),
         Statement::Ddl(statement) => render_ddl(statement),
         Statement::Permission(statement) => render_permission(statement),
+        Statement::Specialized(statement) => render_specialized(statement),
         Statement::Empty { .. } => Ok(";".to_owned()),
         Statement::Error { .. } => Err(EngineError::Unsupported("error statement")),
         Statement::Unknown { .. } => Err(EngineError::Unsupported("unknown statement")),
     }
+}
+
+fn render_specialized(statement: &SpecializedStatement) -> Result<String, EngineError> {
+    if statement.tokens.is_empty() {
+        return Err(EngineError::InvalidInput(
+            "specialized statement requires syntax tokens".to_owned(),
+        ));
+    }
+    let mut output = String::new();
+    for (index, token) in statement.tokens.iter().enumerate() {
+        let previous = index.checked_sub(1).map(|index| &statement.tokens[index]);
+        append_specialized_token(&mut output, previous, token);
+    }
+    Ok(output)
+}
+
+fn append_specialized_token(
+    output: &mut String,
+    previous: Option<&SpecializedToken>,
+    token: &SpecializedToken,
+) {
+    let text = token.text.as_str();
+    let no_space_before = matches!(text, "," | ")" | "." | ";" | "::")
+        || previous.is_some_and(|part| matches!(part.text.as_str(), "(" | "." | "::"));
+    if !output.is_empty() && !no_space_before && !output.ends_with([' ', '(']) {
+        output.push(' ');
+    }
+    output.push_str(text);
 }
 
 #[allow(clippy::too_many_lines)]
@@ -536,6 +566,13 @@ fn render_constraint(constraint: &TableConstraint) -> Result<String, EngineError
                 output.push_str(&column.text);
             }
         }
+        TableConstraintKind::Connection { from, to } => {
+            output.push_str("CONNECTION (");
+            output.push_str(&render_name(from)?);
+            output.push_str(" TO ");
+            output.push_str(&render_name(to)?);
+            output.push(')');
+        }
     }
     Ok(output)
 }
@@ -880,7 +917,7 @@ fn render_ddl_option(option: &DdlOption) -> Result<String, EngineError> {
                 output.push_str(" BY ");
                 output.push_str(rendered);
             }
-            "CACHE" | "MINVALUE" | "MAXVALUE" => {
+            "CACHE" | "MINVALUE" | "MAXVALUE" | "PATH" => {
                 output.push(' ');
                 output.push_str(rendered);
             }
@@ -992,6 +1029,28 @@ fn render_declare(statement: &tsql_model::DeclareStatement) -> Result<String, En
 
 fn render_data_type(data_type: &tsql_model::DataType) -> Result<String, EngineError> {
     let mut output = render_name(&data_type.name)?;
+    let xml = data_type
+        .name
+        .parts
+        .last()
+        .is_some_and(|part| part.text.eq_ignore_ascii_case("XML"));
+    if xml && !data_type.modifiers.is_empty() {
+        output.push_str(" (");
+        output.push_str(
+            &data_type
+                .modifiers
+                .iter()
+                .map(render_name)
+                .collect::<Result<Vec<_>, _>>()?
+                .join(" "),
+        );
+        output.push(')');
+        return Ok(output);
+    }
+    for modifier in data_type.modifiers.iter() {
+        output.push(' ');
+        output.push_str(&render_name(modifier)?);
+    }
     if !data_type.arguments.is_empty() {
         output.push('(');
         for (index, argument) in data_type.arguments.iter().enumerate() {
@@ -1803,9 +1862,23 @@ fn render_from_source(source: &FromSource) -> Result<String, EngineError> {
             output
         }
         FromSource::Function {
-            function, alias, ..
+            function,
+            alias,
+            schema,
+            ..
         } => {
             let mut output = render_function(function)?;
+            if !schema.is_empty() {
+                output.push_str(" WITH (");
+                output.push_str(
+                    &schema
+                        .iter()
+                        .map(render_column)
+                        .collect::<Result<Vec<_>, _>>()?
+                        .join(", "),
+                );
+                output.push(')');
+            }
             if let Some(alias) = alias {
                 output.push(' ');
                 output.push_str(&render_alias(alias)?);
@@ -2208,6 +2281,14 @@ fn render_expression(
             ),
         ),
         Expression::Subquery { query, .. } => (100, format!("({})", render_select(query)?)),
+        Expression::Match { tokens, .. } => {
+            let mut output = String::from("MATCH ");
+            for (index, token) in tokens.iter().enumerate() {
+                let previous = index.checked_sub(1).map(|index| &tokens[index]);
+                append_specialized_token(&mut output, previous, token);
+            }
+            (100, output)
+        }
     };
     if precedence < parent_precedence {
         Ok(format!("({output})"))
@@ -2229,6 +2310,12 @@ fn render_function(function: &FunctionCall) -> Result<String, EngineError> {
             output.push_str(", ");
         }
         output.push_str(&render_expression(argument, 0)?);
+    }
+    for (index, token) in function.specialized_tokens.iter().enumerate() {
+        let previous = index
+            .checked_sub(1)
+            .map(|index| &function.specialized_tokens[index]);
+        append_specialized_token(&mut output, previous, token);
     }
     output.push(')');
     if let Some(window) = &function.over {

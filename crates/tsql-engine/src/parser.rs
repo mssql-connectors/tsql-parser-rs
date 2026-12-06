@@ -9,6 +9,7 @@ mod insert;
 mod merge;
 mod procedural;
 mod select;
+mod specialized;
 mod validation;
 
 pub(super) const EXPECTED_EXPRESSION: &str = "PARSER_EXPECTED_EXPRESSION";

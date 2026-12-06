@@ -74,6 +74,13 @@ impl ParserState<'_> {
             return self.parse_declare_statement();
         }
         if self.at_keyword("SET") {
+            if self
+                .tokens
+                .get(self.position + 1)
+                .is_some_and(|token| token.kind != tsql_model::TokenKind::Variable)
+            {
+                return self.parse_specialized_statement();
+            }
             return self.parse_set_statement();
         }
         if self.at_keyword("PRINT") {
@@ -128,6 +135,25 @@ impl ParserState<'_> {
         {
             return self.parse_cursor_statement();
         }
+        if [
+            "USE",
+            "BULK",
+            "BACKUP",
+            "RESTORE",
+            "DBCC",
+            "KILL",
+            "CHECKPOINT",
+            "RECONFIGURE",
+            "SHUTDOWN",
+            "TRUNCATE",
+            "ENABLE",
+            "DISABLE",
+        ]
+        .iter()
+        .any(|word| self.at_word(word))
+        {
+            return self.parse_specialized_statement();
+        }
         if self.at_identifier() && self.peek_punctuation(1, ":") {
             return Ok(self.parse_label_statement());
         }
@@ -160,6 +186,9 @@ impl ParserState<'_> {
             .iter()
             .any(|keyword| self.at_keyword(keyword))
         {
+            if self.starts_specialized_ddl() {
+                return self.parse_specialized_statement();
+            }
             return self.parse_ddl_statement();
         }
         if ["GRANT", "DENY", "REVOKE"]
@@ -227,6 +256,18 @@ impl ParserState<'_> {
             && !self.at_keyword("GRANT")
             && !self.at_keyword("DENY")
             && !self.at_keyword("REVOKE")
+            && !self.at_keyword("USE")
+            && !self.at_keyword("BULK")
+            && !self.at_keyword("BACKUP")
+            && !self.at_keyword("RESTORE")
+            && !self.at_keyword("DBCC")
+            && !self.at_keyword("KILL")
+            && !self.at_keyword("CHECKPOINT")
+            && !self.at_keyword("RECONFIGURE")
+            && !self.at_keyword("SHUTDOWN")
+            && !self.at_keyword("TRUNCATE")
+            && !self.at_keyword("ENABLE")
+            && !self.at_keyword("DISABLE")
         {
             self.advance();
         }

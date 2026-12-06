@@ -1,8 +1,9 @@
 use tsql_api::EngineError;
 use tsql_model::{
     BinaryOperator, CaseWhen, CastExpression, DataType, Expression, FunctionCall, InValues,
-    Literal, LiteralKind, Name, Span, Token, TokenKind, UnaryOperator, WindowFrame,
-    WindowFrameBound, WindowFrameDirection, WindowFrameUnit, WindowSpecification,
+    Literal, LiteralKind, Name, Span, SpecializedToken, SpecializedTokenKind, Token, TokenKind,
+    UnaryOperator, WindowFrame, WindowFrameBound, WindowFrameDirection, WindowFrameUnit,
+    WindowSpecification,
 };
 
 use super::{ParserState, EXPECTED_EXPRESSION};
@@ -135,6 +136,15 @@ impl ParserState<'_> {
                     .expect("EXISTS tokens preserve order"),
             }));
         }
+        if token.kind == TokenKind::Identifier
+            && token.text.eq_ignore_ascii_case("MATCH")
+            && self
+                .tokens
+                .get(self.position + 1)
+                .is_some_and(|token| token.kind == TokenKind::Punctuation && token.text == "(")
+        {
+            return Ok(Some(self.parse_match_expression()));
+        }
         if token.kind == TokenKind::Identifier {
             let name = self
                 .parse_name("identifier")
@@ -148,6 +158,7 @@ impl ParserState<'_> {
                             .expect("qualified wildcard tokens preserve order"),
                     }));
                 }
+
                 self.expected_token("*", self.current().span);
             }
             if self.at_punctuation("(") {
@@ -173,6 +184,51 @@ impl ParserState<'_> {
             self.advance();
         }
         Ok(None)
+    }
+
+    fn parse_match_expression(&mut self) -> Expression {
+        let start = self.advance().span.start;
+        let mut tokens = Vec::new();
+        let mut depth = 0_u32;
+        while !self.at_end() {
+            let token = self.advance();
+            match token.text.as_str() {
+                "(" => depth = depth.saturating_add(1),
+                ")" => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            let done = token.text == ")" && depth == 0;
+            tokens.push(SpecializedToken {
+                kind: match token.kind {
+                    TokenKind::Keyword | TokenKind::Identifier => SpecializedTokenKind::Word,
+                    TokenKind::Number | TokenKind::BinaryLiteral | TokenKind::StringLiteral => {
+                        SpecializedTokenKind::Literal
+                    }
+                    TokenKind::Variable => SpecializedTokenKind::Variable,
+                    TokenKind::Operator => SpecializedTokenKind::Operator,
+                    TokenKind::Punctuation | TokenKind::Eof | TokenKind::Unknown => {
+                        SpecializedTokenKind::Punctuation
+                    }
+                },
+                text: token.text,
+                span: token.span,
+            });
+            if done {
+                break;
+            }
+        }
+        let end = tokens.last().map_or(start, |token| token.span.end);
+        if depth != 0 {
+            self.error(
+                super::EXPECTED_TOKEN,
+                "MATCH requires balanced parentheses".to_owned(),
+                Span::new(start, end).expect("MATCH offsets preserve order"),
+            );
+        }
+        Expression::Match {
+            tokens: Box::new(tokens),
+            span: Span::new(start, end).expect("MATCH tokens preserve order"),
+        }
     }
 
     fn parse_case(&mut self) -> Result<Option<Expression>, EngineError> {
@@ -252,7 +308,7 @@ impl ParserState<'_> {
             .map_or(self.previous_span().end, |token| token.span.end);
         Ok(Some(Expression::Cast(CastExpression {
             expression: Box::new(expression),
-            data_type,
+            data_type: Box::new(data_type),
             try_cast,
             style,
             convert,
@@ -260,6 +316,7 @@ impl ParserState<'_> {
         })))
     }
 
+    #[allow(clippy::too_many_lines)]
     pub(super) fn parse_data_type(&mut self) -> Result<DataType, EngineError> {
         let Some(name) = self.parse_type_name() else {
             return Ok(DataType {
@@ -268,6 +325,7 @@ impl ParserState<'_> {
                     span: self.current().span,
                 },
                 arguments: Vec::new(),
+                modifiers: Box::new(Vec::new()),
                 span: self.current().span,
             });
         };
@@ -293,13 +351,66 @@ impl ParserState<'_> {
         }
         let start = name.span.start;
         let mut arguments = Vec::new();
+        let mut modifiers = Vec::new();
         let mut end = name.span.end;
+        let compound_modifier = (name
+            .parts
+            .last()
+            .is_some_and(|part| part.text.eq_ignore_ascii_case("DOUBLE"))
+            && self.at_word("PRECISION"))
+            || (name
+                .parts
+                .last()
+                .is_some_and(|part| part.text.eq_ignore_ascii_case("CHARACTER"))
+                && self.at_word("VARYING"));
+        if compound_modifier {
+            modifiers.push(self.word_as_name());
+            end = modifiers.last().expect("modifier exists").span.end;
+        } else if name.parts.last().is_some_and(|part| {
+            part.text.eq_ignore_ascii_case("NATIONAL")
+                || part.text.eq_ignore_ascii_case("CHAR")
+                || part.text.eq_ignore_ascii_case("VARCHAR")
+        }) && (self.at_word("CHAR")
+            || self.at_word("CHARACTER")
+            || self.at_word("VARCHAR")
+            || self.at_word("VARYING"))
+        {
+            while self.at_word("CHAR")
+                || self.at_word("CHARACTER")
+                || self.at_word("VARCHAR")
+                || self.at_word("VARYING")
+            {
+                modifiers.push(self.word_as_name());
+            }
+            end = modifiers.last().expect("modifier exists").span.end;
+        }
         if self.take_punctuation("(").is_some() {
             if !self.at_punctuation(")") {
-                while let Some(argument) = self.parse_expression(0)? {
-                    arguments.push(argument);
-                    if self.take_punctuation(",").is_none() {
-                        break;
+                if name
+                    .parts
+                    .last()
+                    .is_some_and(|part| part.text.eq_ignore_ascii_case("XML"))
+                    && (self.at_word("CONTENT") || self.at_word("DOCUMENT"))
+                {
+                    modifiers.push(self.word_as_name());
+                    if !self.at_punctuation(")") {
+                        if let Some(schema) = self.parse_ddl_name("XML schema collection") {
+                            modifiers.push(schema);
+                        }
+                    }
+                } else {
+                    while !self.at_punctuation(")") {
+                        if self.at_word("MAX") {
+                            let max = self.word_as_name();
+                            arguments.push(tsql_model::Expression::Name(max));
+                        } else if let Some(argument) = self.parse_expression(0)? {
+                            arguments.push(argument);
+                        } else {
+                            break;
+                        }
+                        if self.take_punctuation(",").is_none() {
+                            break;
+                        }
                     }
                 }
             }
@@ -310,8 +421,20 @@ impl ParserState<'_> {
         Ok(DataType {
             name,
             arguments,
+            modifiers: Box::new(modifiers),
             span: Span::new(start, end).expect("data type tokens preserve order"),
         })
+    }
+
+    fn word_as_name(&mut self) -> Name {
+        let token = self.advance();
+        Name {
+            parts: vec![tsql_model::Identifier {
+                text: token.text,
+                span: token.span,
+            }],
+            span: token.span,
+        }
     }
 
     fn parse_type_name(&mut self) -> Option<Name> {
@@ -353,7 +476,38 @@ impl ParserState<'_> {
         let distinct = self.take_keyword("DISTINCT").is_some();
         let all = !distinct && self.take_keyword("ALL").is_some();
         let mut arguments = Vec::new();
-        if !self.at_punctuation(")") {
+        let mut specialized_tokens = Vec::new();
+        let specialized = name
+            .parts
+            .last()
+            .is_some_and(|part| part.text.eq_ignore_ascii_case("OPENROWSET"))
+            && self.at_word("BULK");
+        if specialized {
+            let mut depth = 0_u32;
+            while !(self.at_end() || depth == 0 && self.at_punctuation(")")) {
+                let token = self.advance();
+                match token.text.as_str() {
+                    "(" => depth = depth.saturating_add(1),
+                    ")" => depth = depth.saturating_sub(1),
+                    _ => {}
+                }
+                specialized_tokens.push(SpecializedToken {
+                    kind: match token.kind {
+                        TokenKind::Keyword | TokenKind::Identifier => SpecializedTokenKind::Word,
+                        TokenKind::Number | TokenKind::BinaryLiteral | TokenKind::StringLiteral => {
+                            SpecializedTokenKind::Literal
+                        }
+                        TokenKind::Variable => SpecializedTokenKind::Variable,
+                        TokenKind::Operator => SpecializedTokenKind::Operator,
+                        TokenKind::Punctuation | TokenKind::Eof | TokenKind::Unknown => {
+                            SpecializedTokenKind::Punctuation
+                        }
+                    },
+                    text: token.text,
+                    span: token.span,
+                });
+            }
+        } else if !self.at_punctuation(")") {
             while let Some(argument) = self.parse_expression(0)? {
                 arguments.push(argument);
                 if self.take_punctuation(",").is_none() {
@@ -370,6 +524,7 @@ impl ParserState<'_> {
             all,
             distinct,
             over: None,
+            specialized_tokens: Box::new(specialized_tokens),
             span: Span::new(
                 name_span_start(&open, &self.tokens),
                 close.map_or(open.span.end, |token| token.span.end),
@@ -377,7 +532,7 @@ impl ParserState<'_> {
             .expect("function tokens preserve order"),
         };
         if self.take_keyword("OVER").is_some() {
-            function.over = Some(self.parse_window_specification()?);
+            function.over = Some(Box::new(self.parse_window_specification()?));
             function.span.end = function.over.as_ref().expect("OVER parsed").span.end;
         }
         if function.span.start > function.name.span.start {

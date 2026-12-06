@@ -11,11 +11,12 @@ use tsql_model::{
     OffsetFetch, OrderByItem, OutputClause, OutputTarget, PeriodDefinition, Permission,
     PermissionStatement, PermissionTarget, PrincipalDefinition, PrintStatement, ProcedureParameter,
     ProgramDefinition, QueryOption, RaiserrorStatement, ReturnStatement, SchemaDefinition, Script,
-    SelectItem, SelectStatement, SequenceDefinition, SetOperand, SetStatement, Source, Statement,
-    SynonymDefinition, TableConstraint, TableDefinition, TableElement, TableOperation,
-    ThrowStatement, Token, TopClause, TransactionStatement, TriggerDefinition, TryCatchStatement,
-    TypeDefinition, UpdateStatement, ViewDefinition, WaitForStatement, WhileStatement, WindowFrame,
-    WindowFrameBound, WindowSpecification, WithClause,
+    SelectItem, SelectStatement, SequenceDefinition, SetOperand, SetStatement, Source,
+    SpecializedStatement, SpecializedToken, Statement, SynonymDefinition, TableConstraint,
+    TableDefinition, TableElement, TableOperation, ThrowStatement, Token, TopClause,
+    TransactionStatement, TriggerDefinition, TryCatchStatement, TypeDefinition, UpdateStatement,
+    ViewDefinition, WaitForStatement, WhileStatement, WindowFrame, WindowFrameBound,
+    WindowSpecification, WithClause,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -156,6 +157,8 @@ pub trait AstVisitor {
     fn visit_permission_statement(&mut self, _statement: &PermissionStatement) {}
     fn visit_permission(&mut self, _permission: &Permission) {}
     fn visit_permission_target(&mut self, _target: &PermissionTarget) {}
+    fn visit_specialized_statement(&mut self, _statement: &SpecializedStatement) {}
+    fn visit_specialized_token(&mut self, _token: &SpecializedToken) {}
 
     fn visit_dml_target(&mut self, _target: &DmlTarget) {}
 
@@ -343,6 +346,12 @@ fn walk_statement(visitor: &mut dyn AstVisitor, statement: &Statement) {
         }
         Statement::Ddl(statement) => walk_ddl_statement(visitor, statement),
         Statement::Permission(statement) => walk_permission_statement(visitor, statement),
+        Statement::Specialized(statement) => {
+            visitor.visit_specialized_statement(statement);
+            for token in &statement.tokens {
+                visitor.visit_specialized_token(token);
+            }
+        }
     }
 }
 
@@ -581,6 +590,10 @@ fn walk_table_constraint(visitor: &mut dyn AstVisitor, constraint: &TableConstra
         | tsql_model::TableConstraintKind::Default { expression, .. } => {
             walk_expression(visitor, expression);
         }
+        tsql_model::TableConstraintKind::Connection { from, to } => {
+            walk_name(visitor, from);
+            walk_name(visitor, to);
+        }
     }
 }
 
@@ -656,6 +669,9 @@ fn walk_permission_statement(visitor: &mut dyn AstVisitor, statement: &Permissio
 fn walk_data_type(visitor: &mut dyn AstVisitor, data_type: &DataType) {
     visitor.visit_data_type(data_type);
     walk_name(visitor, &data_type.name);
+    for modifier in data_type.modifiers.iter() {
+        walk_name(visitor, modifier);
+    }
     for argument in &data_type.arguments {
         walk_expression(visitor, argument);
     }
@@ -1016,9 +1032,15 @@ fn walk_from_source(visitor: &mut dyn AstVisitor, source: &FromSource) {
             }
         }
         FromSource::Function {
-            function, alias, ..
+            function,
+            alias,
+            schema,
+            ..
         } => {
             walk_function(visitor, function);
+            for column in schema {
+                walk_table_element(visitor, &TableElement::Column(column.clone()));
+            }
             if let Some(alias) = alias {
                 walk_alias(visitor, alias);
             }
@@ -1187,6 +1209,11 @@ fn walk_expression(visitor: &mut dyn AstVisitor, expression: &Expression) {
         Expression::Exists { query, .. } | Expression::Subquery { query, .. } => {
             walk_select_statement(visitor, query);
         }
+        Expression::Match { tokens, .. } => {
+            for token in tokens.iter() {
+                visitor.visit_specialized_token(token);
+            }
+        }
         Expression::Collate {
             expression,
             collation,
@@ -1224,6 +1251,9 @@ fn walk_function(visitor: &mut dyn AstVisitor, function: &FunctionCall) {
     }
     if let Some(window) = &function.over {
         walk_window(visitor, window);
+    }
+    for token in function.specialized_tokens.iter() {
+        visitor.visit_specialized_token(token);
     }
 }
 
