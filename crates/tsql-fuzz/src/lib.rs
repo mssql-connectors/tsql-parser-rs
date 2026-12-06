@@ -546,11 +546,15 @@ fn persist_failure(
 mod tests {
     use std::fs;
     use std::path::Path;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Duration;
 
     use serde_json::Value;
-    use tsql_differential::sha256_hex;
+    use tsql_differential::{sha256_hex, Corpus};
 
-    use super::{capture_case, mutate, Prng, SEEDS};
+    use super::{capture_case, mutate, run_fuzz, FuzzConfig, Prng, SEEDS};
+
+    static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
     #[test]
     fn mutation_is_deterministic_and_preserves_utf8_boundaries() {
@@ -607,5 +611,118 @@ mod tests {
                 fixture["id"]
             );
         }
+    }
+
+    #[test]
+    fn deterministic_mutation_smoke_exercises_recovery_and_round_trip_paths() {
+        let root = std::env::temp_dir().join(format!(
+            "tsql-fuzz-unit-{}-{}",
+            std::process::id(),
+            NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let summary = run_fuzz(
+            FuzzConfig {
+                seed: 0x01E9_D78A,
+                iterations: 500,
+                max_input_bytes: 4096,
+                max_runtime: Duration::from_secs(30),
+            },
+            &root,
+        )
+        .expect("deterministic mutation smoke remains invariant-safe");
+        let _ = fs::remove_dir_all(&root);
+
+        assert_eq!(summary.iterations, 500);
+        assert!(summary.mutations >= summary.iterations);
+        assert!(summary.elapsed_ms < 30_000);
+    }
+
+    #[test]
+    fn every_reviewed_fixture_prefix_recovers_without_panicking() {
+        let corpus = Corpus::load(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/manifest.json"),
+        )
+        .expect("committed corpus loads");
+        let mut prefix_count = 0;
+        for fixture in corpus.fixtures() {
+            for (end, _) in fixture.sql.char_indices() {
+                assert_eq!(
+                    capture_case(&fixture.sql.as_bytes()[..end]),
+                    Ok(()),
+                    "{} prefix ending at byte {end} must recover",
+                    fixture.manifest.case_id
+                );
+                prefix_count += 1;
+            }
+            assert_eq!(
+                capture_case(fixture.sql.as_bytes()),
+                Ok(()),
+                "{} must remain invariant-safe",
+                fixture.manifest.case_id
+            );
+            prefix_count += 1;
+        }
+        assert!(prefix_count > 10_000);
+    }
+
+    #[test]
+    fn every_reviewed_fixture_deletion_recovers_without_panicking() {
+        let corpus = Corpus::load(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/manifest.json"),
+        )
+        .expect("committed corpus loads");
+        let mut mutation_count = 0;
+        for fixture in corpus.fixtures() {
+            let boundaries: Vec<_> = fixture
+                .sql
+                .char_indices()
+                .map(|(start, _)| start)
+                .chain(std::iter::once(fixture.sql.len()))
+                .collect();
+            for pair in boundaries.windows(2) {
+                let mut deleted = fixture.sql.clone();
+                deleted.replace_range(pair[0]..pair[1], "");
+                assert_eq!(
+                    capture_case(deleted.as_bytes()),
+                    Ok(()),
+                    "{} deletion at bytes {}..{} must recover",
+                    fixture.manifest.case_id,
+                    pair[0],
+                    pair[1]
+                );
+                mutation_count += 1;
+            }
+        }
+        assert!(mutation_count > 10_000);
+    }
+
+    #[test]
+    fn reviewed_fixture_token_insertions_recover_without_panicking() {
+        let corpus = Corpus::load(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/manifest.json"),
+        )
+        .expect("committed corpus loads");
+        let mut mutation_count = 0;
+        for fixture in corpus.fixtures() {
+            for boundary in fixture
+                .sql
+                .char_indices()
+                .map(|(start, _)| start)
+                .chain(std::iter::once(fixture.sql.len()))
+            {
+                for inserted in [",", ")", "SELECT ", "(", "FROM ", "NULL ", ";"] {
+                    let mut mutated = fixture.sql.clone();
+                    mutated.insert_str(boundary, inserted);
+                    assert_eq!(
+                        capture_case(mutated.as_bytes()),
+                        Ok(()),
+                        "{} insertion of {inserted:?} at byte {boundary} must recover",
+                        fixture.manifest.case_id
+                    );
+                    mutation_count += 1;
+                }
+            }
+        }
+        assert!(mutation_count > 70_000);
     }
 }

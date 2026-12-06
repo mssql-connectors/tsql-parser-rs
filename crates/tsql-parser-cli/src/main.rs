@@ -196,8 +196,10 @@ impl SnapshotStore for LoadedSnapshotStore {
 
 #[cfg(test)]
 mod tests {
-    use tsql_differential::ComparisonCase;
-    use tsql_parser::{EngineError, LexOutput, Lexer, Source};
+    use std::path::Path;
+
+    use tsql_differential::{ComparisonCase, Corpus};
+    use tsql_parser::{walk_script, AstVisitor, EngineError, LexOutput, Lexer, Source, Statement};
 
     use super::{
         emit_generated, observe_with_lexer, render_comparison_with, ComparisonOutcome, Dialect,
@@ -213,6 +215,39 @@ mod tests {
 
         fn lex(&self, _source: &Source, _dialect: &Dialect) -> Result<LexOutput, EngineError> {
             Err(EngineError::InvalidInput("lexer failed".to_owned()))
+        }
+    }
+
+    #[derive(Default)]
+    struct CorpusVisitor {
+        scripts: usize,
+        statements: usize,
+    }
+
+    impl AstVisitor for CorpusVisitor {
+        fn visit_script(&mut self, _script: &Script) {
+            self.scripts += 1;
+        }
+
+        fn visit_statement(&mut self, statement: &Statement) {
+            self.statements += 1;
+            let span = statement.span();
+            assert!(span.start <= span.end);
+        }
+
+        fn visit_ddl_object(&mut self, object: &tsql_parser::DdlObject) {
+            let span = object.span();
+            assert!(span.start <= span.end);
+        }
+
+        fn visit_table_element(&mut self, element: &tsql_parser::TableElement) {
+            let span = element.span();
+            assert!(span.start <= span.end);
+        }
+
+        fn visit_table_operation(&mut self, operation: &tsql_parser::TableOperation) {
+            let span = operation.span();
+            assert!(span.start <= span.end);
         }
     }
 
@@ -241,5 +276,64 @@ mod tests {
             Err(EngineError::InvalidInput("renderer failed".to_owned()))
         });
         assert!(failure.contains("could not render mismatch"));
+    }
+
+    #[test]
+    fn committed_corpus_exercises_public_visitors_and_generation() {
+        let corpus = Corpus::load(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/manifest.json"),
+        )
+        .expect("committed corpus loads");
+        let parser = TsqlParser::default();
+        let mut visitor = CorpusVisitor::default();
+        let mut generated_count = 0;
+
+        for fixture in corpus.fixtures() {
+            let case = fixture
+                .to_comparison_case()
+                .expect("validated fixture becomes a comparison case");
+            let parsed = parser
+                .parse(&case.source, &case.dialect)
+                .expect("committed syntax either parses or recovers with diagnostics");
+            walk_script(&mut visitor, &parsed.script);
+
+            if parsed.diagnostics.is_empty() {
+                let generated = parser
+                    .generate(&parsed.script, &case.dialect)
+                    .expect("diagnostic-free committed AST generates");
+                let reparsed = parser
+                    .parse(
+                        &Source::new(
+                            format!("{}-generated", case.id),
+                            format!("{}.generated.sql", case.id),
+                            generated.clone(),
+                        ),
+                        &case.dialect,
+                    )
+                    .expect("generated committed SQL reparses");
+                assert!(
+                    reparsed.diagnostics.is_empty(),
+                    "generated corpus case {} recovered: {:?}",
+                    case.id,
+                    reparsed.diagnostics
+                );
+                assert_eq!(
+                    parser
+                        .generate(&reparsed.script, &case.dialect)
+                        .expect("regenerated committed AST"),
+                    generated,
+                    "generation is not idempotent for {}",
+                    case.id
+                );
+                generated_count += 1;
+            }
+        }
+
+        assert_eq!(visitor.scripts, corpus.fixtures().len());
+        assert!(visitor.statements >= corpus.fixtures().len());
+        assert!(
+            generated_count >= 50,
+            "only {generated_count} fixtures generated"
+        );
     }
 }

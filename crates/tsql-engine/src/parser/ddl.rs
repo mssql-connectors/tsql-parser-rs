@@ -210,6 +210,9 @@ impl ParserState<'_> {
         } else {
             None
         };
+        if action == DdlAction::Alter && transfer.is_none() {
+            self.expected_token("TRANSFER", self.current().span);
+        }
         Ok(SchemaDefinition {
             span: span_from(
                 name.span,
@@ -256,6 +259,9 @@ impl ParserState<'_> {
             options = self.parse_storage_options()?;
         } else if action == DdlAction::Alter {
             operations = self.parse_table_operations()?;
+        }
+        if action == DdlAction::Create && elements.is_empty() {
+            self.expected_token("table element", self.current().span);
         }
         let end = operations
             .last()
@@ -836,9 +842,12 @@ impl ParserState<'_> {
         if action == DdlAction::Drop {
             self.take_drop_if_exists();
         }
-        let name = self
-            .take_identifier_or_ddl_keyword()
-            .unwrap_or_else(|| self.missing_identifier());
+        let name = if let Some(name) = self.take_identifier_or_ddl_keyword() {
+            name
+        } else {
+            self.expected_token("index name", self.current().span);
+            self.missing_identifier()
+        };
         let mut table = None;
         let mut columns = Vec::new();
         let mut include = Vec::new();
@@ -882,7 +891,7 @@ impl ParserState<'_> {
         }
         let options = self.parse_parenthesized_ddl_options()?;
         Ok(IndexDefinition {
-            span: Span::new(name.span.start, self.previous_span().end)
+            span: Span::new(name.span.start, self.previous_span().end.max(name.span.end))
                 .expect("index tokens preserve order"),
             name,
             table,
@@ -954,7 +963,7 @@ impl ParserState<'_> {
             }
         };
         Ok(ViewDefinition {
-            span: Span::new(name.span.start, self.previous_span().end)
+            span: Span::new(name.span.start, self.previous_span().end.max(name.span.end))
                 .expect("view tokens preserve order"),
             name,
             columns,
@@ -980,7 +989,7 @@ impl ParserState<'_> {
             self.parse_ddl_name("synonym target")
         };
         Ok(SynonymDefinition {
-            span: Span::new(name.span.start, self.previous_span().end)
+            span: Span::new(name.span.start, self.previous_span().end.max(name.span.end))
                 .expect("synonym tokens preserve order"),
             name,
             target,
@@ -1016,7 +1025,7 @@ impl ParserState<'_> {
             break;
         }
         Ok(SequenceDefinition {
-            span: Span::new(name.span.start, self.previous_span().end)
+            span: Span::new(name.span.start, self.previous_span().end.max(name.span.end))
                 .expect("sequence tokens preserve order"),
             name,
             data_type,
@@ -1130,8 +1139,14 @@ impl ParserState<'_> {
             let _ = self.expect_keyword("AS");
             self.parse_program_body()?
         };
+        if kind == ProgramKind::Function
+            && matches!(&returns, Some(ProgramReturn::Table(elements)) if elements.is_empty())
+            && !matches!(body.as_slice(), [Statement::Select(_)])
+        {
+            self.expected_token("RETURN SELECT or RETURN WITH", self.current().span);
+        }
         Ok(ProgramDefinition {
-            span: Span::new(name.span.start, self.previous_span().end)
+            span: Span::new(name.span.start, self.previous_span().end.max(name.span.end))
                 .expect("program tokens preserve order"),
             kind,
             name,
@@ -1164,7 +1179,7 @@ impl ParserState<'_> {
             }
         }
         Ok(ProcedureParameter {
-            span: Span::new(name.span.start, self.previous_span().end)
+            span: Span::new(name.span.start, self.previous_span().end.max(name.span.end))
                 .expect("parameter tokens preserve order"),
             name,
             data_type,
@@ -1207,6 +1222,9 @@ impl ParserState<'_> {
                 );
                 self.advance();
             }
+        }
+        if body.is_empty() {
+            self.expected_token("program body", self.current().span);
         }
         Ok(body)
     }
@@ -1252,7 +1270,7 @@ impl ParserState<'_> {
             let _ = self.expect_keyword("AS");
             let body = self.parse_program_body()?;
             return Ok(TriggerDefinition {
-                span: Span::new(name.span.start, self.previous_span().end)
+                span: Span::new(name.span.start, self.previous_span().end.max(name.span.end))
                     .expect("trigger tokens preserve order"),
                 name,
                 target,
@@ -1273,7 +1291,7 @@ impl ParserState<'_> {
             }
         }
         Ok(TriggerDefinition {
-            span: Span::new(name.span.start, self.previous_span().end)
+            span: Span::new(name.span.start, self.previous_span().end.max(name.span.end))
                 .expect("DROP TRIGGER tokens preserve order"),
             name,
             target,
@@ -1307,6 +1325,9 @@ impl ParserState<'_> {
                         if self.take_punctuation(",").is_none() {
                             break;
                         }
+                    }
+                    if table.is_empty() {
+                        self.expected_token("table type element", self.current().span);
                     }
                     let _ = self.expect_punctuation(")");
                 } else {
@@ -1356,7 +1377,7 @@ impl ParserState<'_> {
             }
         }
         Ok(TypeDefinition {
-            span: Span::new(name.span.start, self.previous_span().end)
+            span: Span::new(name.span.start, self.previous_span().end.max(name.span.end))
                 .expect("type tokens preserve order"),
             name,
             data_type,
@@ -1383,7 +1404,7 @@ impl ParserState<'_> {
             self.parse_principal_options()?
         };
         Ok(PrincipalDefinition {
-            span: Span::new(name.span.start, self.previous_span().end)
+            span: Span::new(name.span.start, self.previous_span().end.max(name.span.end))
                 .expect("principal tokens preserve order"),
             kind,
             name,
@@ -1644,6 +1665,7 @@ impl ParserState<'_> {
                 None
             };
             if words.is_empty() {
+                self.expected_token("DDL option", self.current().span);
                 break;
             }
             options.push(DdlOption {
@@ -1700,6 +1722,9 @@ impl ParserState<'_> {
             } else {
                 None
             };
+            if words.is_empty() && value.is_none() {
+                self.expected_token("DDL option", self.current().span);
+            }
             let nested = if self.take_punctuation("(").is_some() {
                 let values = self.parse_ddl_option_entries()?;
                 let _ = self.expect_punctuation(")");
@@ -1714,7 +1739,7 @@ impl ParserState<'_> {
                 preceded_by_comma,
                 parenthesized: true,
                 nested,
-                span: Span::new(start, self.previous_span().end)
+                span: Span::new(start, self.previous_span().end.max(start))
                     .expect("parenthesized option tokens preserve order"),
             });
             if self.take_punctuation(",").is_none() {

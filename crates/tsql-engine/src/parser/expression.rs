@@ -561,7 +561,9 @@ impl ParserState<'_> {
             };
         let close = self.expect_punctuation(")");
         let start = open.map_or(self.current().span.start, |token| token.span.start);
-        let end = close.map_or(self.previous_span().end, |token| token.span.end);
+        let end = close
+            .map_or(self.previous_span().end, |token| token.span.end)
+            .max(start);
         Ok(WindowSpecification {
             partition_by,
             order_by,

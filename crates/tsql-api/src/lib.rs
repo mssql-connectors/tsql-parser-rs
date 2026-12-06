@@ -1551,6 +1551,339 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)]
+    fn visitor_dispatches_rare_public_ast_children() {
+        let span = Span::empty(8);
+        let identifier = || Identifier {
+            text: "item".to_owned(),
+            span,
+        };
+        let name = || Name {
+            parts: vec![identifier()],
+            span,
+        };
+        let literal = || {
+            Expression::Literal(Literal {
+                kind: LiteralKind::Number,
+                text: "1".to_owned(),
+                span,
+            })
+        };
+        let function = tsql_model::FunctionCall {
+            name: name(),
+            arguments: vec![literal()],
+            all: false,
+            distinct: false,
+            over: Some(Box::new(tsql_model::WindowSpecification {
+                partition_by: vec![literal()],
+                order_by: vec![OrderByItem {
+                    expression: literal(),
+                    direction: None,
+                    span,
+                }],
+                rows: Some(tsql_model::WindowFrame {
+                    unit: tsql_model::WindowFrameUnit::Rows,
+                    start: tsql_model::WindowFrameBound::Offset {
+                        expression: Box::new(literal()),
+                        direction: tsql_model::WindowFrameDirection::Preceding,
+                        span,
+                    },
+                    end: Some(tsql_model::WindowFrameBound::Offset {
+                        expression: Box::new(literal()),
+                        direction: tsql_model::WindowFrameDirection::Following,
+                        span,
+                    }),
+                    span,
+                }),
+                span,
+            })),
+            specialized_tokens: Box::new(vec![tsql_model::SpecializedToken {
+                kind: tsql_model::SpecializedTokenKind::Word,
+                text: "token".to_owned(),
+                span,
+            }]),
+            span,
+        };
+        let source = tsql_model::FromSource::Join {
+            left: Box::new(tsql_model::FromSource::Values {
+                rows: vec![tsql_model::InsertValueRow {
+                    values: vec![literal()],
+                    span,
+                }],
+                alias: tsql_model::Alias {
+                    name: identifier(),
+                    explicit: false,
+                    span,
+                },
+                columns: vec![identifier()],
+                span,
+            }),
+            join_type: tsql_model::JoinType::Inner,
+            right: Box::new(tsql_model::FromSource::Named {
+                name: name(),
+                alias: Some(tsql_model::Alias {
+                    name: identifier(),
+                    explicit: true,
+                    span,
+                }),
+                hints: vec![tsql_model::QueryOption {
+                    words: vec![identifier()],
+                    arguments: vec![literal()],
+                    parenthesized: false,
+                    span,
+                }],
+                span,
+            }),
+            condition: Some(tsql_model::JoinCondition::Using(vec![name()])),
+            span,
+        };
+        let select = SelectStatement {
+            items: vec![
+                SelectItem {
+                    assignment: Some(identifier()),
+                    expression: Expression::Function(function),
+                    alias: None,
+                    span,
+                },
+                SelectItem {
+                    assignment: None,
+                    expression: Expression::Function(tsql_model::FunctionCall {
+                        name: name(),
+                        arguments: Vec::new(),
+                        all: false,
+                        distinct: false,
+                        over: Some(Box::new(tsql_model::WindowSpecification {
+                            partition_by: Vec::new(),
+                            order_by: Vec::new(),
+                            rows: None,
+                            span,
+                        })),
+                        specialized_tokens: Box::new(Vec::new()),
+                        span,
+                    }),
+                    alias: Some(tsql_model::Alias {
+                        name: identifier(),
+                        explicit: false,
+                        span,
+                    }),
+                    span,
+                },
+                SelectItem {
+                    assignment: None,
+                    expression: Expression::Function(tsql_model::FunctionCall {
+                        name: name(),
+                        arguments: Vec::new(),
+                        all: false,
+                        distinct: false,
+                        over: Some(Box::new(tsql_model::WindowSpecification {
+                            partition_by: Vec::new(),
+                            order_by: Vec::new(),
+                            rows: Some(tsql_model::WindowFrame {
+                                unit: tsql_model::WindowFrameUnit::Range,
+                                start: tsql_model::WindowFrameBound::CurrentRow { span },
+                                end: Some(tsql_model::WindowFrameBound::CurrentRow { span }),
+                                span,
+                            }),
+                            span,
+                        })),
+                        specialized_tokens: Box::new(Vec::new()),
+                        span,
+                    }),
+                    alias: None,
+                    span,
+                },
+                SelectItem {
+                    assignment: None,
+                    expression: Expression::Function(tsql_model::FunctionCall {
+                        name: name(),
+                        arguments: Vec::new(),
+                        all: false,
+                        distinct: false,
+                        over: Some(Box::new(tsql_model::WindowSpecification {
+                            partition_by: Vec::new(),
+                            order_by: Vec::new(),
+                            rows: Some(tsql_model::WindowFrame {
+                                unit: tsql_model::WindowFrameUnit::Rows,
+                                start: tsql_model::WindowFrameBound::Unbounded {
+                                    direction: tsql_model::WindowFrameDirection::Preceding,
+                                    span,
+                                },
+                                end: None,
+                                span,
+                            }),
+                            span,
+                        })),
+                        specialized_tokens: Box::new(Vec::new()),
+                        span,
+                    }),
+                    alias: None,
+                    span,
+                },
+                SelectItem {
+                    assignment: None,
+                    expression: Expression::Function(tsql_model::FunctionCall {
+                        name: name(),
+                        arguments: Vec::new(),
+                        all: false,
+                        distinct: false,
+                        over: None,
+                        specialized_tokens: Box::new(Vec::new()),
+                        span,
+                    }),
+                    alias: None,
+                    span,
+                },
+                SelectItem {
+                    assignment: None,
+                    expression: Expression::Like {
+                        expression: Box::new(literal()),
+                        not: true,
+                        pattern: Box::new(literal()),
+                        escape: None,
+                        span,
+                    },
+                    alias: None,
+                    span,
+                },
+            ],
+            with_clause: Some(tsql_model::WithClause {
+                ctes: Vec::new(),
+                span,
+            }),
+            modifier: None,
+            top: Some(tsql_model::TopClause {
+                expression: literal(),
+                percent: false,
+                with_ties: false,
+                span,
+            }),
+            into: Some(name()),
+            from: vec![
+                source,
+                tsql_model::FromSource::Join {
+                    left: Box::new(tsql_model::FromSource::Named {
+                        name: name(),
+                        alias: None,
+                        hints: Vec::new(),
+                        span,
+                    }),
+                    join_type: tsql_model::JoinType::Cross,
+                    right: Box::new(tsql_model::FromSource::Named {
+                        name: name(),
+                        alias: None,
+                        hints: Vec::new(),
+                        span,
+                    }),
+                    condition: None,
+                    span,
+                },
+                tsql_model::FromSource::Pivot {
+                    source: Box::new(tsql_model::FromSource::Named {
+                        name: name(),
+                        alias: None,
+                        hints: Vec::new(),
+                        span,
+                    }),
+                    operator: tsql_model::PivotOperator::Pivot,
+                    aggregate: literal(),
+                    value: literal(),
+                    columns: vec![literal()],
+                    alias: None,
+                    span,
+                },
+                tsql_model::FromSource::Function {
+                    function: tsql_model::FunctionCall {
+                        name: name(),
+                        arguments: Vec::new(),
+                        all: false,
+                        distinct: false,
+                        over: None,
+                        specialized_tokens: Box::new(Vec::new()),
+                        span,
+                    },
+                    alias: None,
+                    schema: Vec::new(),
+                    span,
+                },
+                tsql_model::FromSource::Pivot {
+                    source: Box::new(tsql_model::FromSource::Named {
+                        name: name(),
+                        alias: None,
+                        hints: Vec::new(),
+                        span,
+                    }),
+                    operator: tsql_model::PivotOperator::Unpivot,
+                    aggregate: literal(),
+                    value: literal(),
+                    columns: vec![literal()],
+                    alias: Some(tsql_model::Alias {
+                        name: identifier(),
+                        explicit: false,
+                        span,
+                    }),
+                    span,
+                },
+            ],
+            where_clause: Some(Expression::Like {
+                expression: Box::new(literal()),
+                not: false,
+                pattern: Box::new(literal()),
+                escape: Some(Box::new(literal())),
+                span,
+            }),
+            group_by: vec![literal()],
+            having: Some(literal()),
+            order_by: Vec::new(),
+            offset_fetch: Some(tsql_model::OffsetFetch {
+                offset: literal(),
+                fetch: Some(literal()),
+                first: true,
+                fetch_rows: false,
+                span,
+            }),
+            for_clause: Some(tsql_model::ForClause {
+                mode: tsql_model::ForMode::JsonPath,
+                options: Vec::new(),
+                span,
+            }),
+            option: Vec::new(),
+            set_operands: vec![tsql_model::SetOperand {
+                operator: tsql_model::SetOperator::Except,
+                query: Box::new(SelectStatement {
+                    items: Vec::new(),
+                    with_clause: None,
+                    modifier: None,
+                    top: None,
+                    into: None,
+                    from: Vec::new(),
+                    where_clause: None,
+                    group_by: Vec::new(),
+                    having: None,
+                    order_by: Vec::new(),
+                    offset_fetch: None,
+                    for_clause: None,
+                    option: Vec::new(),
+                    set_operands: Vec::new(),
+                    span,
+                }),
+                span,
+            }],
+            span,
+        };
+        walk_script(
+            &mut NoopVisitor,
+            &Script {
+                batches: vec![Batch {
+                    statements: vec![Statement::Select(select)],
+                    separator: None,
+                    span,
+                }],
+                span,
+            },
+        );
+    }
+
+    #[test]
     fn engine_errors_have_stable_messages() {
         assert_eq!(
             EngineError::Unsupported("generator").to_string(),

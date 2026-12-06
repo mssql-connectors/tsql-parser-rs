@@ -161,7 +161,19 @@ impl ParserState<'_> {
 
     pub(super) fn parse_return_statement(&mut self) -> Result<Statement, EngineError> {
         let token = self.advance();
-        let value = if self.is_statement_boundary() {
+        let value = if self.is_statement_boundary()
+            || self.at_keyword("SELECT")
+            || self.at_keyword("WITH")
+            || self.at_keyword("INSERT")
+            || self.at_keyword("UPDATE")
+            || self.at_keyword("DELETE")
+            || self.at_keyword("MERGE")
+            || self.at_keyword("DECLARE")
+            || self.at_keyword("SET")
+            || self.at_keyword("PRINT")
+            || self.at_keyword("IF")
+            || self.at_keyword("WHILE")
+        {
             None
         } else {
             self.parse_expression(0)?
@@ -248,7 +260,8 @@ impl ParserState<'_> {
         let try_statements = self.parse_block_statements()?;
         let try_end = self
             .expect_keyword("END")
-            .map_or_else(|| self.previous_span().end, |token| token.span.end);
+            .map_or_else(|| self.previous_span().end, |token| token.span.end)
+            .max(start);
         let _ = self.expect_keyword("TRY");
         let catch_start = self
             .expect_keyword("BEGIN")
@@ -257,7 +270,8 @@ impl ParserState<'_> {
         let catch_statements = self.parse_block_statements()?;
         let catch_end = self
             .expect_keyword("END")
-            .map_or_else(|| self.previous_span().end, |token| token.span.end);
+            .map_or_else(|| self.previous_span().end, |token| token.span.end)
+            .max(catch_start);
         let _ = self.expect_keyword("CATCH");
         Ok(Statement::TryCatch(TryCatchStatement {
             try_block: BlockStatement {
@@ -268,7 +282,8 @@ impl ParserState<'_> {
                 statements: catch_statements,
                 span: Span::new(catch_start, catch_end).expect("CATCH block tokens preserve order"),
             },
-            span: Span::new(start, catch_end).expect("TRY/CATCH tokens preserve order"),
+            span: Span::new(start, catch_end.max(try_end))
+                .expect("TRY/CATCH tokens preserve order"),
         }))
     }
 

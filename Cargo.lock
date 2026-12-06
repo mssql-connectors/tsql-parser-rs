@@ -192,6 +192,7 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "tsql-differential",
+ "tsql-model",
  "tsql-parser",
 ]
 

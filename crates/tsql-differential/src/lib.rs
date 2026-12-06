@@ -1335,9 +1335,9 @@ fn debug_without_spans(value: &impl std::fmt::Debug) -> String {
     let mut output = format!("{value:?}");
     output = output.replace("modifiers: [], ", "");
     while let Some(start) = output.find("span: Span {") {
-        let Some(close) = output[start..].find('}') else {
-            break;
-        };
+        let close = output[start..]
+            .find('}')
+            .expect("model span Debug output is structurally balanced");
         output.replace_range(start..=start + close, "");
     }
     output
@@ -2360,8 +2360,8 @@ mod tests {
     };
 
     use super::{
-        dialect_id, normalize_diagnostic_code, parse_dialect, sha256_hex, AstFingerprint,
-        BatchFingerprint, ComparisonCase, ComparisonOutcome, DiagnosticFingerprint,
+        debug_without_spans, dialect_id, normalize_diagnostic_code, parse_dialect, sha256_hex,
+        AstFingerprint, BatchFingerprint, ComparisonCase, ComparisonOutcome, DiagnosticFingerprint,
         DifferentialHarness, FrozenSnapshot, MissingSnapshotStore, NormalizedObservation,
         ReviewMetadata, ReviewStatus, SnapshotManifest, SnapshotStore, StatementFingerprint,
         Subject, TokenFingerprint, SNAPSHOT_SCHEMA_VERSION,
@@ -2380,6 +2380,20 @@ mod tests {
         {
             Err(S::Error::custom("intentional serialization failure"))
         }
+    }
+
+    struct SpanDebug;
+
+    impl std::fmt::Debug for SpanDebug {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("value: span: Span { start: 1 } tail")
+        }
+    }
+
+    #[test]
+    fn span_debug_normalizer_handles_absent_and_present_markers() {
+        assert_eq!(debug_without_spans(&"plain"), "\"plain\"");
+        assert_eq!(debug_without_spans(&SpanDebug), "value:  tail");
     }
 
     fn case() -> ComparisonCase {

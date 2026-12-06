@@ -113,7 +113,11 @@ build, lint, and test gates remain on stable. The report is written to
 `target/coverage/coverage-summary.md` with exact per-crate line,
 region, and branch counts. Integration-test files and `*_tests.rs` are explicitly
 classified as test-only; generated and intentionally untestable production files
-are reported separately. No production directory is broadly ignored.
+are reported separately. Inline `#[cfg(test)]` modules remain in their measured
+source files. The experimental
+`tsql-fuzz` release driver remains visible in the report, while the 95% target
+applies to the seven maintained parser/API/engine/differential/model/CLI crates.
+No production directory is broadly ignored.
 
 Run the parser smoke flow from this workspace:
 

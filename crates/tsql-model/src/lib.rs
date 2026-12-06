@@ -1581,9 +1581,9 @@ pub struct SelectStatement {
 #[cfg(test)]
 mod tests {
     use super::{
-        Batch, Dialect, Expression, InsertSource, InsertStatement, Literal, LiteralKind, Name,
-        Script, SelectItem, SelectStatement, Source, SourceId, Span, SqlServerVersion, Statement,
-        UnaryOperator,
+        Batch, DataType, Dialect, Expression, InsertSource, InsertStatement, Literal, LiteralKind,
+        Name, ProgramReturn, Script, SelectItem, SelectStatement, Source, SourceId, Span,
+        SqlServerVersion, Statement, TableOperation, UnaryOperator,
     };
 
     #[test]
@@ -1706,6 +1706,40 @@ mod tests {
             Statement::Error {
                 code: "PARSER_ERROR".to_owned(),
                 message: "invalid statement".to_owned(),
+                span,
+            }
+            .span(),
+            span
+        );
+    }
+
+    #[test]
+    fn composite_model_spans_remain_well_defined_for_optional_shapes() {
+        let span = Span::new(4, 9).expect("valid span");
+        let data_type = DataType {
+            name: Name {
+                parts: Vec::new(),
+                span,
+            },
+            arguments: Vec::new(),
+            modifiers: Box::new(Vec::new()),
+            span,
+        };
+        assert_eq!(ProgramReturn::Scalar(data_type).span(), Some(span));
+        assert_eq!(ProgramReturn::Table(Vec::new()).span(), None);
+        assert_eq!(TableOperation::Add(Vec::new()).span(), Span::empty(0));
+        assert_eq!(
+            TableOperation::WithCheck {
+                constraint: None,
+                check: false,
+                span,
+            }
+            .span(),
+            span
+        );
+        assert_eq!(
+            TableOperation::DropColumn {
+                columns: Vec::new(),
                 span,
             }
             .span(),

@@ -788,7 +788,11 @@ impl ParserState<'_> {
             && !self.at_punctuation(")")
             && !self.at_keyword("OPTION")
         {
-            let _ = self.take_punctuation(",");
+            if self.take_punctuation(",").is_some()
+                && matches!(mode, ForMode::JsonAuto | ForMode::JsonPath)
+            {
+                self.expected_token("JSON output option", self.current().span);
+            }
             options.push(self.parse_query_option()?);
         }
         let end = options

@@ -10,5 +10,8 @@ serde_json = "1"
 tsql-differential = { path = "../tsql-differential" }
 tsql-parser = { path = "../tsql-facade" }
 
+[dev-dependencies]
+tsql-model = { path = "../tsql-model" }
+
 [lints]
 workspace = true

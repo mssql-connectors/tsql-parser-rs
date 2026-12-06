@@ -38,15 +38,17 @@ impl Generator for HandwrittenGenerator {
 
 fn render_batch(batch: &Batch) -> Result<String, EngineError> {
     let mut output = String::new();
-    for statement in &batch.statements {
+    for (index, statement) in batch.statements.iter().enumerate() {
         if matches!(statement, Statement::Empty { .. }) {
-            if !output.is_empty() && !output.ends_with(';') {
-                output.push(';');
-            }
+            output.push(';');
             continue;
         }
         let mut rendered = render_statement(statement)?;
-        if requires_canonical_terminator(statement) && !rendered.ends_with(';') {
+        let followed_by_empty = batch
+            .statements
+            .get(index + 1)
+            .is_some_and(|next| matches!(next, Statement::Empty { .. }));
+        if needs_rendered_terminator(statement, followed_by_empty) && !rendered.ends_with(';') {
             rendered.push(';');
         }
         if !output.is_empty() {
@@ -76,14 +78,40 @@ fn requires_canonical_terminator(statement: &Statement) -> bool {
     matches!(
         statement,
         Statement::Merge(_)
-            | Statement::Ddl(_)
             | Statement::Permission(_)
             | Statement::Specialized(_)
             | Statement::Block(_)
             | Statement::If(_)
             | Statement::While(_)
             | Statement::TryCatch(_)
+    ) || matches!(
+        statement,
+        Statement::Ddl(statement)
+            if !matches!(
+                &statement.object,
+                DdlObject::Program(_) | DdlObject::Trigger(_)
+            )
     )
+}
+
+fn consumes_following_semicolon(statement: &Statement) -> bool {
+    matches!(
+        statement,
+        Statement::If(statement) if statement.else_branch.is_none()
+    ) || matches!(
+        statement,
+        Statement::Ddl(statement)
+            if matches!(
+                &statement.object,
+                DdlObject::Program(program)
+                    if matches!(program.body.as_slice(), [Statement::Select(_)])
+            )
+    )
+}
+
+fn needs_rendered_terminator(statement: &Statement, followed_by_empty: bool) -> bool {
+    let consumes = consumes_following_semicolon(statement);
+    consumes || requires_canonical_terminator(statement) && !followed_by_empty
 }
 
 #[allow(clippy::too_many_lines)]
@@ -212,9 +240,6 @@ fn render_specialized(statement: &SpecializedStatement) -> Result<String, Engine
     for (index, token) in statement.tokens.iter().enumerate() {
         let previous = index.checked_sub(1).map(|index| &statement.tokens[index]);
         append_specialized_token(&mut output, previous, token);
-    }
-    if !output.ends_with(';') {
-        output.push(';');
     }
     Ok(output)
 }
@@ -756,7 +781,7 @@ fn render_program(action: &str, program: &ProgramDefinition) -> Result<String, E
     }
     output.push_str(" AS\n");
     if program.kind == ProgramKind::Function
-        && matches!(&program.returns, Some(ProgramReturn::Table(elements)) if elements.is_empty())
+        && matches!(program.body.as_slice(), [Statement::Select(_)])
     {
         output.push_str("RETURN ");
     }
@@ -835,13 +860,7 @@ fn render_type(action: &str, definition: &TypeDefinition) -> Result<String, Engi
 }
 
 fn render_program_body(output: &mut String, body: &[Statement]) -> Result<(), EngineError> {
-    for (index, statement) in body.iter().enumerate() {
-        if index != 0 && !output.ends_with('\n') {
-            output.push('\n');
-        }
-        output.push_str(&render_statement(statement)?);
-    }
-    Ok(())
+    render_body_statements(output, body)
 }
 
 fn render_permission(statement: &PermissionStatement) -> Result<String, EngineError> {
@@ -1092,12 +1111,36 @@ fn render_data_type(data_type: &tsql_model::DataType) -> Result<String, EngineEr
 
 fn render_block(block: &tsql_model::BlockStatement) -> Result<String, EngineError> {
     let mut output = String::from("BEGIN");
-    for statement in &block.statements {
-        output.push('\n');
-        output.push_str(&render_statement(statement)?);
-    }
+    render_body_statements(&mut output, &block.statements)?;
     output.push_str("\nEND");
     Ok(output)
+}
+
+fn render_body_statements(
+    output: &mut String,
+    statements: &[Statement],
+) -> Result<(), EngineError> {
+    for (index, statement) in statements.iter().enumerate() {
+        if matches!(statement, Statement::Empty { .. }) {
+            if output.ends_with("BEGIN") {
+                output.push('\n');
+            }
+            output.push(';');
+            continue;
+        }
+        if !output.is_empty() && !output.ends_with('\n') {
+            output.push('\n');
+        }
+        let mut rendered = render_statement(statement)?;
+        let followed_by_empty = statements
+            .get(index + 1)
+            .is_some_and(|next| matches!(next, Statement::Empty { .. }));
+        if needs_rendered_terminator(statement, followed_by_empty) && !rendered.ends_with(';') {
+            rendered.push(';');
+        }
+        output.push_str(&rendered);
+    }
+    Ok(())
 }
 
 fn indent_lines(value: &str) -> String {
@@ -1578,7 +1621,6 @@ fn render_merge(statement: &MergeStatement) -> Result<String, EngineError> {
         }
         output.push(')');
     }
-    output.push(';');
     Ok(output)
 }
 
@@ -1982,6 +2024,11 @@ fn render_from_source(source: &FromSource) -> Result<String, EngineError> {
                         output.push_str(&render_expression(expression, 0)?);
                     }
                     JoinCondition::Using(names) => {
+                        if names.is_empty() {
+                            return Err(EngineError::InvalidInput(
+                                "JOIN USING requires at least one column".to_owned(),
+                            ));
+                        }
                         output.push_str(" USING (");
                         for (index, name) in names.iter().enumerate() {
                             if index != 0 {
