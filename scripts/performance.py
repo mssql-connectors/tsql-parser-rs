@@ -110,7 +110,7 @@ def run_once(binary: Path, fixture: Path, iterations: int) -> dict:
     while process.poll() is None:
         try:
             peak_rss = max(peak_rss, read_rss(process.pid))
-        except (FileNotFoundError, OSError) as error:
+        except (FileNotFoundError, OSError, RuntimeError) as error:
             sample_error = error
         time.sleep(0.005)
     stdout, stderr = process.communicate()
