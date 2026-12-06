@@ -180,7 +180,7 @@ P2/P3/P4/P5/P9 ---------------------> P10 full fidelity/support declaration
 | P2A | SELECT projections and table/query sources | P1 | complete: aliases, wildcard, joins, derived/query/function sources, hints, subqueries and corpus pass |
 | P2B | Expression/predicate/type/function grammar | P1 | complete: expression family, precedence/associativity, calls/casts/predicates/`CASE` pass |
 | P2C | CTE/window/group/set query grammar | P2A/P2B | complete: CTE, grouping, windows, set operations and nested queries pass |
-| P3A | INSERT/VALUES/OUTPUT | P1/P2B | complete: insert forms, values, target/source/CTE/output, generation and 10 reviewed corpus cases pass |
+| P3A | INSERT/VALUES/OUTPUT | P1/P2B | complete: insert forms, values, target/source/CTE/output, generation and 10 reviewed corpus cases pass; broader shared EXECUTE grammar is tracked by #6 |
 | P3B | UPDATE/DELETE/MERGE/OUTPUT | P1/P2B | all DML forms, join targets, hints and output actions pass |
 | P4A | Variables, assignments and control flow | P1/P2B | declaration/set/select assignment, blocks, branches, loops and labels pass |
 | P4B | TRY/CATCH, errors, transactions and dynamic execution | P4A | transaction/savepoint, errors, EXECUTE and deterministic recovery pass |
@@ -314,19 +314,20 @@ reassessment date, and report visibility.
 
 ### Current query baseline
 
-The nightly LLVM measurement for the current parser profile has 119 passing tests. It is
-reported without exclusions; the newly added query recovery branches remain
-tracked by #4 before the 95% gate is enforced:
+The nightly LLVM measurement for the current parser profile has 127 passing tests. It is
+reported without exclusions; the remaining query recovery branches are tracked
+by #4 before the 95% gate is enforced, and the full shared EXECUTE grammar is
+tracked separately by #6:
 
 | Crate | Lines | Regions | Branches | Immediate gap |
 | --- | ---: | ---: | ---: | --- |
-| `tsql-api` | 98.68% (447/453) | 98.20% (545/555) | 95.65% (44/46) | no target gap |
-| `tsql-differential` | 94.44% (1376/1457) | 94.41% (1182/1252) | 94.12% (96/102) | #4 |
-| `tsql-engine` | 94.90% (2419/2549) | 90.52% (2482/2742) | 88.17% (626/710) | #4 |
+| `tsql-api` | 95.49% (487/510) | 94.15% (595/632) | 87.93% (51/58) | visitor/dispatch branch cases |
+| `tsql-differential` | 95.14% (1506/1583) | 94.73% (1241/1310) | 94.12% (96/102) | #4 |
+| `tsql-engine` | 93.73% (2841/3031) | 89.34% (2892/3237) | 85.06% (740/870) | #4 and INSERT/EXEC recovery branches |
 | `tsql-facade` | 100.00% (179/179) | 100.00% (173/173) | N/A | no target gap |
 | `tsql-lexer` | 99.47% (565/568) | 99.33% (589/593) | 95.31% (122/128) | three boundary branches in scanner helpers |
-| `tsql-model` | 100.00% (164/164) | 100.00% (163/163) | 100.00% (2/2) | no target gap |
-| `tsql-parser-cli` | 98.63% (144/146) | 97.22% (175/180) | 100.00% (14/14) | no target gap |
+| `tsql-model` | 100.00% (187/187) | 100.00% (184/184) | 100.00% (2/2) | no target gap |
+| `tsql-parser-cli` | 97.26% (142/146) | 95.56% (172/180) | 100.00% (14/14) | no target gap |
 
 The P0 differential/CLI hardening gap remains closed without exclusions. Query
 coverage enforcement is intentionally report-only until #4 produces a second
