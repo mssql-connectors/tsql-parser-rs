@@ -172,7 +172,7 @@ python scripts/fuzz.py \
   --seed 322323232 \
   --iterations 500 \
   --max-runtime-ms 5000 \
-  --timeout-seconds 15 \
+  --timeout-seconds 90 \
   --reproduction-dir target/fuzz-smoke
 ```
 
