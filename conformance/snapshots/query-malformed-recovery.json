@@ -1,0 +1,301 @@
+{
+  "manifest": {
+    "schema_version": 3,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 3,
+    "case_id": "query-malformed-recovery",
+    "dialect": "sqlserver-2025",
+    "expected_acceptance": "rejected",
+    "source_sha256": "28b88d6b63bab13411b8ad83e15e483e4245ad8b9a44d34dda145cf30fde79ff",
+    "observation_sha256": "50656c8762070acad5358cc3fd0c02d2c85e464fab50f4d205dbebed30f04a88",
+    "corpus_revision": "2026.12.2",
+    "normalizer_revision": "public-neutral-normalizer-v3",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "select",
+              "with_clause": null,
+              "modifier": null,
+              "top": null,
+              "items": [
+                {
+                  "expression": {
+                    "kind": "case",
+                    "operand": null,
+                    "branches": [],
+                    "else_result": null,
+                    "span": {
+                      "start": 7,
+                      "end": 16
+                    }
+                  },
+                  "alias": null,
+                  "span": {
+                    "start": 7,
+                    "end": 16
+                  }
+                }
+              ],
+              "into": null,
+              "from": [],
+              "where_clause": null,
+              "group_by": [],
+              "having": null,
+              "set_operands": [],
+              "order_by": [],
+              "offset_fetch": null,
+              "for_clause": null,
+              "option": [],
+              "span": {
+                "start": 0,
+                "end": 16
+              }
+            },
+            {
+              "kind": "error",
+              "code": "PARSER_RECOVERED_ERROR",
+              "message": "statement syntax is malformed or outside the current support profile",
+              "span": {
+                "start": 17,
+                "end": 41
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 41,
+                "end": 42
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 43
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 43
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "SELECT",
+        "start": 0,
+        "end": 6,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "CASE",
+        "start": 7,
+        "end": 11,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 6,
+            "end": 7
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WHEN",
+        "start": 12,
+        "end": 16,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 11,
+            "end": 12
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "THEN",
+        "start": 17,
+        "end": 21,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 16,
+            "end": 17
+          }
+        ]
+      },
+      {
+        "kind": "Number",
+        "text": "1",
+        "start": 22,
+        "end": 23,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 21,
+            "end": 22
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "END",
+        "start": 24,
+        "end": 27,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 23,
+            "end": 24
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 27,
+        "end": 28,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "f",
+        "start": 29,
+        "end": 30,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 28,
+            "end": 29
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 30,
+        "end": 31,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Number",
+        "text": "1",
+        "start": 31,
+        "end": 32,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 32,
+        "end": 33,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 33,
+        "end": 34,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Number",
+        "text": "2",
+        "start": 34,
+        "end": 35,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 35,
+        "end": 36,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "FROM",
+        "start": 37,
+        "end": 41,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 36,
+            "end": 37
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 41,
+        "end": 42,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 43,
+        "end": 43,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 42,
+            "end": 43
+          }
+        ]
+      }
+    ],
+    "diagnostics": [
+      {
+        "severity": "Error",
+        "code": "PARSER_EXPECTED_EXPRESSION",
+        "start": 17,
+        "end": 21
+      },
+      {
+        "severity": "Error",
+        "code": "PARSER_EXPECTED_TOKEN",
+        "start": 17,
+        "end": 21
+      },
+      {
+        "severity": "Error",
+        "code": "PARSER_EXPECTED_TOKEN",
+        "start": 17,
+        "end": 21
+      },
+      {
+        "severity": "Error",
+        "code": "PARSER_RECOVERED_ERROR",
+        "start": 17,
+        "end": 41
+      }
+    ]
+  }
+}

@@ -1,9 +1,19 @@
 {
   "schema_version": 1,
   "corpus_id": "original-public-v1",
-  "corpus_revision": "2026.12.1",
+  "corpus_revision": "2026.12.2",
   "fixtures": [
     "fixtures/comment-leading.json",
+    "fixtures/query-cte-sets.json",
+    "fixtures/query-functions-case-cast.json",
+    "fixtures/query-joins-apply.json",
+    "fixtures/query-malformed-recovery.json",
+    "fixtures/query-offset-for-option.json",
+    "fixtures/query-operators.json",
+    "fixtures/query-pivot-unpivot.json",
+    "fixtures/query-predicates-subqueries.json",
+    "fixtures/query-projection-tails.json",
+    "fixtures/query-window-functions.json",
     "fixtures/select-literal.json",
     "fixtures/unterminated-string.json"
   ]

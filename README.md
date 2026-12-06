@@ -3,17 +3,21 @@
 This workspace is the original, contract-first bootstrap for a T-SQL lexer/parser.
 It includes an original, handwritten source-safe lexer and dependency injection
 for every stage. The default engine composes the concrete lexer with a Pratt
-parser that handles the first handwritten grammar slice:
+parser that handles the complete query/expression slice:
 
 - number, string, and `NULL` literals;
 - identifiers and multipart name references;
-- unary `+`, `-`, `~`, and `NOT`;
-- arithmetic, comparison, `AND`, and `OR` binary expressions;
-- parenthesized expressions; and
-- `SELECT` statements with select-list expressions and optional `FROM`,
-  `WHERE`, and `ORDER BY`.
+- variables, wildcards, unary operators, bitwise/arithmetic/comparison/logical
+  operators, JSON extraction operators, and parenthesized expressions;
+- function calls, `CASE`, `CAST`/`CONVERT`, predicates (`IS`, `IN`, `BETWEEN`,
+  `LIKE`, `EXISTS`), collation/time-zone operations, and scalar/derived
+  subqueries;
+- window functions with partitioning, ordering, and frame clauses; and
+- CTEs, `SELECT` modifiers and aliases, `INTO`, named/derived/function sources,
+  joins, `APPLY`, `PIVOT`/`UNPIVOT`, grouping, set operators, ordering,
+  `OFFSET`/`FETCH`, `FOR`, and `OPTION`.
 
-The public `parser-core-batching-v1` profile also handles multiple script
+The public `parser-query-v1` profile also handles multiple script
 batches, explicit semicolon/empty boundaries, and line-leading case-insensitive
 `GO` separators. `GO` accepts an optional positive decimal repeat count; `GO` in
 comments, strings, identifiers, or non-leading line positions is ordinary input.
@@ -76,7 +80,7 @@ cargo run -p tsql-parser-cli -- generate "SELECT (1 + 2) * 3;"
 cargo run -p tsql-parser-cli -- parse $'SELECT 1;\nGO 2\nSELECT 2;'
 ```
 
-The parse and generation commands exit successfully for the batch/`SELECT` slice.
+The parse and generation commands exit successfully for the batch/query slice.
 Syntax outside the profile still returns an explicit unsupported error;
 consumers can use `TsqlParser::with_plugins` or `with_stages` to replace the
 lexer, parser, and generator.
@@ -87,7 +91,7 @@ Verify the committed, reviewed corpus independently of parser plugins:
 cargo run -p tsql-parser-cli -- verify conformance/manifest.json
 ```
 
-The corpus loader is deterministic and fails closed on malformed or unknown JSON,
+The 13-fixture query corpus loader is deterministic and fails closed on malformed or unknown JSON,
 unsafe paths, schema/profile mismatches, duplicate cases, source or observation
 hash drift, and missing license/privacy/IP approval. Each manifest identifies
 the original or approved provenance class, dialect, expected acceptance, content

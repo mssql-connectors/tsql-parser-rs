@@ -4,8 +4,8 @@ use std::fmt::{self, Display, Formatter};
 use tsql_model::{
     Alias, Batch, CommonTableExpression, DataType, Diagnostic, Dialect, Expression, FromSource,
     FunctionCall, GoSeparator, Identifier, InValues, JoinCondition, Literal, Name, OffsetFetch,
-    OrderByItem, Script, SelectItem, SelectStatement, SetOperand, Source, Statement, Token,
-    TopClause, WindowFrame, WindowFrameBound, WindowSpecification, WithClause,
+    OrderByItem, QueryOption, Script, SelectItem, SelectStatement, SetOperand, Source, Statement,
+    Token, TopClause, WindowFrame, WindowFrameBound, WindowSpecification, WithClause,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -113,6 +113,8 @@ pub trait AstVisitor {
 
     fn visit_set_operand(&mut self, _operand: &SetOperand) {}
 
+    fn visit_query_option(&mut self, _option: &QueryOption) {}
+
     fn visit_expression(&mut self, _expression: &Expression) {}
 
     fn visit_literal(&mut self, _literal: &Literal) {}
@@ -210,7 +212,12 @@ fn walk_select_statement(visitor: &mut dyn AstVisitor, statement: &SelectStateme
         }
     }
     for option in &statement.option {
-        walk_expression(visitor, option);
+        walk_query_option(visitor, option);
+    }
+    if let Some(for_clause) = &statement.for_clause {
+        for option in &for_clause.options {
+            walk_query_option(visitor, option);
+        }
     }
 }
 
@@ -230,7 +237,7 @@ fn walk_from_source(visitor: &mut dyn AstVisitor, source: &FromSource) {
                 walk_alias(visitor, alias);
             }
             for hint in hints {
-                walk_name(visitor, hint);
+                walk_query_option(visitor, hint);
             }
         }
         FromSource::Derived {
@@ -416,6 +423,16 @@ fn walk_expression(visitor: &mut dyn AstVisitor, expression: &Expression) {
             walk_expression(visitor, expression);
             walk_expression(visitor, time_zone);
         }
+    }
+}
+
+fn walk_query_option(visitor: &mut dyn AstVisitor, option: &QueryOption) {
+    visitor.visit_query_option(option);
+    for word in &option.words {
+        visitor.visit_identifier(word);
+    }
+    for argument in &option.arguments {
+        walk_expression(visitor, argument);
     }
 }
 

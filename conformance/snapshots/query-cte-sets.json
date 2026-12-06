@@ -1,0 +1,806 @@
+{
+  "manifest": {
+    "schema_version": 3,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 3,
+    "case_id": "query-cte-sets",
+    "dialect": "sqlserver-2025",
+    "expected_acceptance": "accepted",
+    "source_sha256": "9a8029b3ac0757d02f76ebca4a2e9fe3ac8e4df7925ffb01422d8f4f052df3f1",
+    "observation_sha256": "11494821f65d51a454cfa8566f6c01285a2a02cf42c0bf502b94777efce8cba5",
+    "corpus_revision": "2026.12.2",
+    "normalizer_revision": "public-neutral-normalizer-v3",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "select",
+              "with_clause": {
+                "ctes": [
+                  {
+                    "name": {
+                      "text": "q",
+                      "span": {
+                        "start": 5,
+                        "end": 6
+                      }
+                    },
+                    "columns": [
+                      {
+                        "text": "id",
+                        "span": {
+                          "start": 7,
+                          "end": 9
+                        }
+                      }
+                    ],
+                    "query": {
+                      "kind": "select",
+                      "with_clause": null,
+                      "modifier": null,
+                      "top": null,
+                      "items": [
+                        {
+                          "expression": {
+                            "kind": "name",
+                            "name": {
+                              "parts": [
+                                {
+                                  "text": "id",
+                                  "span": {
+                                    "start": 22,
+                                    "end": 24
+                                  }
+                                }
+                              ],
+                              "span": {
+                                "start": 22,
+                                "end": 24
+                              }
+                            }
+                          },
+                          "alias": null,
+                          "span": {
+                            "start": 22,
+                            "end": 24
+                          }
+                        }
+                      ],
+                      "into": null,
+                      "from": [
+                        {
+                          "kind": "named",
+                          "name": {
+                            "parts": [
+                              {
+                                "text": "dbo",
+                                "span": {
+                                  "start": 30,
+                                  "end": 33
+                                }
+                              },
+                              {
+                                "text": "active",
+                                "span": {
+                                  "start": 34,
+                                  "end": 40
+                                }
+                              }
+                            ],
+                            "span": {
+                              "start": 30,
+                              "end": 40
+                            }
+                          },
+                          "alias": null,
+                          "hints": [],
+                          "span": {
+                            "start": 34,
+                            "end": 40
+                          }
+                        }
+                      ],
+                      "where_clause": null,
+                      "group_by": [],
+                      "having": null,
+                      "set_operands": [],
+                      "order_by": [],
+                      "offset_fetch": null,
+                      "for_clause": null,
+                      "option": [],
+                      "span": {
+                        "start": 15,
+                        "end": 40
+                      }
+                    },
+                    "span": {
+                      "start": 5,
+                      "end": 41
+                    }
+                  }
+                ],
+                "span": {
+                  "start": 0,
+                  "end": 41
+                }
+              },
+              "modifier": null,
+              "top": null,
+              "items": [
+                {
+                  "expression": {
+                    "kind": "name",
+                    "name": {
+                      "parts": [
+                        {
+                          "text": "id",
+                          "span": {
+                            "start": 49,
+                            "end": 51
+                          }
+                        }
+                      ],
+                      "span": {
+                        "start": 49,
+                        "end": 51
+                      }
+                    }
+                  },
+                  "alias": null,
+                  "span": {
+                    "start": 49,
+                    "end": 51
+                  }
+                }
+              ],
+              "into": null,
+              "from": [
+                {
+                  "kind": "named",
+                  "name": {
+                    "parts": [
+                      {
+                        "text": "q",
+                        "span": {
+                          "start": 57,
+                          "end": 58
+                        }
+                      }
+                    ],
+                    "span": {
+                      "start": 57,
+                      "end": 58
+                    }
+                  },
+                  "alias": null,
+                  "hints": [],
+                  "span": {
+                    "start": 57,
+                    "end": 58
+                  }
+                }
+              ],
+              "where_clause": null,
+              "group_by": [],
+              "having": null,
+              "set_operands": [
+                {
+                  "operator": "UnionAll",
+                  "query": {
+                    "kind": "select",
+                    "with_clause": null,
+                    "modifier": null,
+                    "top": null,
+                    "items": [
+                      {
+                        "expression": {
+                          "kind": "name",
+                          "name": {
+                            "parts": [
+                              {
+                                "text": "id",
+                                "span": {
+                                  "start": 76,
+                                  "end": 78
+                                }
+                              }
+                            ],
+                            "span": {
+                              "start": 76,
+                              "end": 78
+                            }
+                          }
+                        },
+                        "alias": null,
+                        "span": {
+                          "start": 76,
+                          "end": 78
+                        }
+                      }
+                    ],
+                    "into": null,
+                    "from": [
+                      {
+                        "kind": "named",
+                        "name": {
+                          "parts": [
+                            {
+                              "text": "dbo",
+                              "span": {
+                                "start": 84,
+                                "end": 87
+                              }
+                            },
+                            {
+                              "text": "archived",
+                              "span": {
+                                "start": 88,
+                                "end": 96
+                              }
+                            }
+                          ],
+                          "span": {
+                            "start": 84,
+                            "end": 96
+                          }
+                        },
+                        "alias": null,
+                        "hints": [],
+                        "span": {
+                          "start": 88,
+                          "end": 96
+                        }
+                      }
+                    ],
+                    "where_clause": null,
+                    "group_by": [],
+                    "having": null,
+                    "set_operands": [
+                      {
+                        "operator": "Intersect",
+                        "query": {
+                          "kind": "select",
+                          "with_clause": null,
+                          "modifier": null,
+                          "top": null,
+                          "items": [
+                            {
+                              "expression": {
+                                "kind": "name",
+                                "name": {
+                                  "parts": [
+                                    {
+                                      "text": "id",
+                                      "span": {
+                                        "start": 114,
+                                        "end": 116
+                                      }
+                                    }
+                                  ],
+                                  "span": {
+                                    "start": 114,
+                                    "end": 116
+                                  }
+                                }
+                              },
+                              "alias": null,
+                              "span": {
+                                "start": 114,
+                                "end": 116
+                              }
+                            }
+                          ],
+                          "into": null,
+                          "from": [
+                            {
+                              "kind": "named",
+                              "name": {
+                                "parts": [
+                                  {
+                                    "text": "dbo",
+                                    "span": {
+                                      "start": 122,
+                                      "end": 125
+                                    }
+                                  },
+                                  {
+                                    "text": "retained",
+                                    "span": {
+                                      "start": 126,
+                                      "end": 134
+                                    }
+                                  }
+                                ],
+                                "span": {
+                                  "start": 122,
+                                  "end": 134
+                                }
+                              },
+                              "alias": null,
+                              "hints": [],
+                              "span": {
+                                "start": 126,
+                                "end": 134
+                              }
+                            }
+                          ],
+                          "where_clause": null,
+                          "group_by": [],
+                          "having": null,
+                          "set_operands": [],
+                          "order_by": [],
+                          "offset_fetch": null,
+                          "for_clause": null,
+                          "option": [],
+                          "span": {
+                            "start": 107,
+                            "end": 134
+                          }
+                        },
+                        "span": {
+                          "start": 97,
+                          "end": 134
+                        }
+                      }
+                    ],
+                    "order_by": [],
+                    "offset_fetch": null,
+                    "for_clause": null,
+                    "option": [],
+                    "span": {
+                      "start": 69,
+                      "end": 134
+                    }
+                  },
+                  "span": {
+                    "start": 59,
+                    "end": 134
+                  }
+                }
+              ],
+              "order_by": [],
+              "offset_fetch": null,
+              "for_clause": null,
+              "option": [],
+              "span": {
+                "start": 0,
+                "end": 134
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 134,
+                "end": 135
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 136
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 136
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 0,
+        "end": 4,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "q",
+        "start": 5,
+        "end": 6,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 4,
+            "end": 5
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 6,
+        "end": 7,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "id",
+        "start": 7,
+        "end": 9,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 9,
+        "end": 10,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "AS",
+        "start": 11,
+        "end": 13,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 10,
+            "end": 11
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 14,
+        "end": 15,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 13,
+            "end": 14
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "SELECT",
+        "start": 15,
+        "end": 21,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "id",
+        "start": 22,
+        "end": 24,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 21,
+            "end": 22
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "FROM",
+        "start": 25,
+        "end": 29,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 24,
+            "end": 25
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "dbo",
+        "start": 30,
+        "end": 33,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 29,
+            "end": 30
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 33,
+        "end": 34,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "active",
+        "start": 34,
+        "end": 40,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 40,
+        "end": 41,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "SELECT",
+        "start": 42,
+        "end": 48,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 41,
+            "end": 42
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "id",
+        "start": 49,
+        "end": 51,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 48,
+            "end": 49
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "FROM",
+        "start": 52,
+        "end": 56,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 51,
+            "end": 52
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "q",
+        "start": 57,
+        "end": 58,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 56,
+            "end": 57
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "UNION",
+        "start": 59,
+        "end": 64,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 58,
+            "end": 59
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "ALL",
+        "start": 65,
+        "end": 68,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 64,
+            "end": 65
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "SELECT",
+        "start": 69,
+        "end": 75,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 68,
+            "end": 69
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "id",
+        "start": 76,
+        "end": 78,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 75,
+            "end": 76
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "FROM",
+        "start": 79,
+        "end": 83,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 78,
+            "end": 79
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "dbo",
+        "start": 84,
+        "end": 87,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 83,
+            "end": 84
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 87,
+        "end": 88,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "archived",
+        "start": 88,
+        "end": 96,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "INTERSECT",
+        "start": 97,
+        "end": 106,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 96,
+            "end": 97
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "SELECT",
+        "start": 107,
+        "end": 113,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 106,
+            "end": 107
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "id",
+        "start": 114,
+        "end": 116,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 113,
+            "end": 114
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "FROM",
+        "start": 117,
+        "end": 121,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 116,
+            "end": 117
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "dbo",
+        "start": 122,
+        "end": 125,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 121,
+            "end": 122
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 125,
+        "end": 126,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "retained",
+        "start": 126,
+        "end": 134,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 134,
+        "end": 135,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 136,
+        "end": 136,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 135,
+            "end": 136
+          }
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

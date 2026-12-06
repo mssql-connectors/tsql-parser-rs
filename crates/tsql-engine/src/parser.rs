@@ -23,9 +23,10 @@ impl Parser for HandwrittenParser {
     fn parse(
         &self,
         source: &Source,
-        _dialect: &Dialect,
+        dialect: &Dialect,
         lexed: LexOutput,
     ) -> Result<ParseOutput, EngineError> {
+        validate_dialect(dialect)?;
         validation::validate_tokens(source, &lexed.tokens)?;
         let mut state = ParserState::new(source, lexed.tokens, lexed.diagnostics);
         let script = state.parse_script()?;
@@ -36,6 +37,17 @@ impl Parser for HandwrittenParser {
             diagnostics: state.diagnostics,
         })
     }
+}
+
+pub(crate) fn validate_dialect(dialect: &Dialect) -> Result<(), EngineError> {
+    let expected_name = Dialect::sql_server(dialect.sql_server_version).name;
+    if dialect.name != expected_name {
+        return Err(EngineError::InvalidInput(format!(
+            "dialect name `{}` does not match SQL Server profile {expected_name:?}",
+            dialect.name
+        )));
+    }
+    Ok(())
 }
 
 pub(super) struct ParserState<'a> {

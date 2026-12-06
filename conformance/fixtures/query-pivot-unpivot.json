@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "case_id": "query-pivot-unpivot",
+  "sql_file": "sql/query-pivot-unpivot.sql",
+  "snapshot_file": "snapshots/query-pivot-unpivot.json",
+  "provenance_classification": "hand_authored",
+  "dialect": "sqlserver-2025",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 3,
+  "corpus_revision": "2026.12.2",
+  "source_sha256": "84c8df0981a6b9ecf7607b1a02bd39919997c0c63ebf8cd6f800d95e5b523ec9",
+  "expected_acceptance": "accepted",
+  "review": {
+    "status": "approved",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "ip_review_id": "public-ip-review-v1",
+    "reviewers": [
+      "repository-review"
+    ]
+  }
+}

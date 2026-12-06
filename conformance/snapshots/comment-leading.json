@@ -1,15 +1,15 @@
 {
   "manifest": {
-    "schema_version": 2,
+    "schema_version": 3,
     "profile_id": "public-neutral-v1",
-    "profile_version": 2,
+    "profile_version": 3,
     "case_id": "comment-leading",
     "dialect": "sqlserver-2025",
     "expected_acceptance": "accepted",
     "source_sha256": "06fc1b5610617940611db3c75bbe2312a48277a0d2e11b7cdb684e76b888ef81",
-    "observation_sha256": "d7b71ae1c7885955d5b42ae988f1bc7f2c730f7af231fbc50be56edabd75f4bc",
-    "corpus_revision": "2026.12.1",
-    "normalizer_revision": "public-neutral-normalizer-v2",
+    "observation_sha256": "a14f3b9163e87b4c9375f093b24cb0cdf257e1affb0acf14d6fa921dd1300566",
+    "corpus_revision": "2026.12.2",
+    "normalizer_revision": "public-neutral-normalizer-v3",
     "generated_at_utc": "2026-12-06T00:00:00Z",
     "review": {
       "status": "approved",
@@ -28,6 +28,9 @@
           "statements": [
             {
               "kind": "select",
+              "with_clause": null,
+              "modifier": null,
+              "top": null,
               "items": [
                 {
                   "expression": {
@@ -48,15 +51,23 @@
                       }
                     }
                   },
+                  "alias": null,
                   "span": {
                     "start": 27,
                     "end": 34
                   }
                 }
               ],
-              "from": null,
+              "into": null,
+              "from": [],
               "where_clause": null,
+              "group_by": [],
+              "having": null,
+              "set_operands": [],
               "order_by": [],
+              "offset_fetch": null,
+              "for_clause": null,
+              "option": [],
               "span": {
                 "start": 20,
                 "end": 34

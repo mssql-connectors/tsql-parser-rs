@@ -95,9 +95,23 @@ fn committed_corpus_loads_in_case_order() {
 
     assert_eq!(
         case_ids,
-        ["comment-leading", "select-literal", "unterminated-string"]
+        [
+            "comment-leading",
+            "query-cte-sets",
+            "query-functions-case-cast",
+            "query-joins-apply",
+            "query-malformed-recovery",
+            "query-offset-for-option",
+            "query-operators",
+            "query-pivot-unpivot",
+            "query-predicates-subqueries",
+            "query-projection-tails",
+            "query-window-functions",
+            "select-literal",
+            "unterminated-string",
+        ]
     );
-    assert_eq!(loaded.verification_report().fixture_count, 3);
+    assert_eq!(loaded.verification_report().fixture_count, 13);
 }
 
 #[test]
@@ -187,7 +201,7 @@ fn normalization_drift_is_reported() {
 fn snapshot_profile_drift_is_reported() {
     let corpus = TempCorpus::copy_committed();
     update_json(&corpus.snapshot("select-literal"), |value| {
-        value["manifest"]["profile_version"] = 3.into();
+        value["manifest"]["profile_version"] = 99.into();
     });
 
     expect_error_contains(

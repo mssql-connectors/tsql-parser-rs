@@ -1,7 +1,7 @@
 use tsql_api::{EngineError, Generator};
 use tsql_model::{
-    Alias, Batch, BinaryOperator, Dialect, Expression, ForClause, FromSource, FunctionCall,
-    InValues, JoinCondition, JoinType, Literal, Name, PivotOperator, Script, SelectModifier,
+    Alias, Batch, BinaryOperator, Dialect, Expression, ForMode, FromSource, FunctionCall, InValues,
+    JoinCondition, JoinType, Literal, Name, PivotOperator, QueryOption, Script, SelectModifier,
     SelectStatement, SetOperator, Statement, UnaryOperator, WindowFrameBound, WindowFrameDirection,
     WindowFrameUnit, WindowSpecification,
 };
@@ -14,7 +14,8 @@ impl Generator for HandwrittenGenerator {
         "handwritten-generator"
     }
 
-    fn generate(&self, script: &Script, _dialect: &Dialect) -> Result<String, EngineError> {
+    fn generate(&self, script: &Script, dialect: &Dialect) -> Result<String, EngineError> {
+        crate::parser::validate_dialect(dialect)?;
         let mut output = String::new();
         for batch in &script.batches {
             let rendered = render_batch(batch)?;
@@ -196,15 +197,28 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
             output.push_str(" ONLY");
         }
     }
-    if let Some(for_clause) = statement.for_clause {
-        output.push_str(match for_clause {
-            ForClause::JsonAuto => " FOR JSON AUTO",
-            ForClause::JsonPath => " FOR JSON PATH",
-            ForClause::XmlRaw => " FOR XML RAW",
-            ForClause::XmlAuto => " FOR XML AUTO",
-            ForClause::XmlPath => " FOR XML PATH",
-            ForClause::XmlExplicit => " FOR XML EXPLICIT",
+    if let Some(for_clause) = &statement.for_clause {
+        output.push_str(match for_clause.mode {
+            ForMode::JsonAuto => " FOR JSON AUTO",
+            ForMode::JsonPath => " FOR JSON PATH",
+            ForMode::XmlRaw => " FOR XML RAW",
+            ForMode::XmlAuto => " FOR XML AUTO",
+            ForMode::XmlPath => " FOR XML PATH",
+            ForMode::XmlExplicit => " FOR XML EXPLICIT",
         });
+        for option in &for_clause.options {
+            if option.words.is_empty() {
+                output.push_str(&render_query_option(option)?);
+                continue;
+            }
+            output.push_str(match for_clause.mode {
+                ForMode::JsonAuto | ForMode::JsonPath => " ",
+                ForMode::XmlRaw | ForMode::XmlAuto | ForMode::XmlPath | ForMode::XmlExplicit => {
+                    ", "
+                }
+            });
+            output.push_str(&render_query_option(option)?);
+        }
     }
     if !statement.option.is_empty() {
         output.push_str(" OPTION (");
@@ -212,7 +226,7 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
             if index != 0 {
                 output.push_str(", ");
             }
-            output.push_str(&render_expression(option, 0)?);
+            output.push_str(&render_query_option(option)?);
         }
         output.push(')');
     }
@@ -236,7 +250,7 @@ fn render_from_source(source: &FromSource) -> Result<String, EngineError> {
                     if index != 0 {
                         output.push_str(", ");
                     }
-                    output.push_str(&render_name(hint)?);
+                    output.push_str(&render_query_option(hint)?);
                 }
                 output.push(')');
             }
@@ -370,6 +384,35 @@ fn render_alias(alias: &Alias) -> Result<String, EngineError> {
     } else {
         alias.name.text.clone()
     })
+}
+
+fn render_query_option(option: &QueryOption) -> Result<String, EngineError> {
+    if option.words.is_empty() && !option.parenthesized {
+        return Err(EngineError::InvalidInput(
+            "query option requires at least one word".to_owned(),
+        ));
+    }
+    let mut output = option
+        .words
+        .iter()
+        .map(|word| word.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if option.parenthesized {
+        output.push('(');
+    } else if !option.arguments.is_empty() {
+        output.push(' ');
+    }
+    for (index, argument) in option.arguments.iter().enumerate() {
+        if index != 0 {
+            output.push_str(", ");
+        }
+        output.push_str(&render_expression(argument, 0)?);
+    }
+    if option.parenthesized {
+        output.push(')');
+    }
+    Ok(output)
 }
 
 #[allow(clippy::too_many_lines)]

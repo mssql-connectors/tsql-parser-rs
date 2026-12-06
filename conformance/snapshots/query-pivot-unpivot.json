@@ -1,0 +1,881 @@
+{
+  "manifest": {
+    "schema_version": 3,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 3,
+    "case_id": "query-pivot-unpivot",
+    "dialect": "sqlserver-2025",
+    "expected_acceptance": "accepted",
+    "source_sha256": "84c8df0981a6b9ecf7607b1a02bd39919997c0c63ebf8cd6f800d95e5b523ec9",
+    "observation_sha256": "a570bba8dfe0d1714c54f3ad604b87d2d15df7ad615d93a3a3b4409955506c2f",
+    "corpus_revision": "2026.12.2",
+    "normalizer_revision": "public-neutral-normalizer-v3",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "select",
+              "with_clause": null,
+              "modifier": null,
+              "top": null,
+              "items": [
+                {
+                  "expression": {
+                    "kind": "wildcard",
+                    "qualifier": null,
+                    "span": {
+                      "start": 7,
+                      "end": 8
+                    }
+                  },
+                  "alias": null,
+                  "span": {
+                    "start": 7,
+                    "end": 8
+                  }
+                }
+              ],
+              "into": null,
+              "from": [
+                {
+                  "kind": "pivot",
+                  "source": {
+                    "kind": "named",
+                    "name": {
+                      "parts": [
+                        {
+                          "text": "dbo",
+                          "span": {
+                            "start": 14,
+                            "end": 17
+                          }
+                        },
+                        {
+                          "text": "sales",
+                          "span": {
+                            "start": 18,
+                            "end": 23
+                          }
+                        }
+                      ],
+                      "span": {
+                        "start": 14,
+                        "end": 23
+                      }
+                    },
+                    "alias": null,
+                    "hints": [],
+                    "span": {
+                      "start": 18,
+                      "end": 23
+                    }
+                  },
+                  "operator": "Pivot",
+                  "aggregate": {
+                    "kind": "function",
+                    "function": {
+                      "name": {
+                        "parts": [
+                          {
+                            "text": "SUM",
+                            "span": {
+                              "start": 31,
+                              "end": 34
+                            }
+                          }
+                        ],
+                        "span": {
+                          "start": 31,
+                          "end": 34
+                        }
+                      },
+                      "arguments": [
+                        {
+                          "kind": "name",
+                          "name": {
+                            "parts": [
+                              {
+                                "text": "amount",
+                                "span": {
+                                  "start": 35,
+                                  "end": 41
+                                }
+                              }
+                            ],
+                            "span": {
+                              "start": 35,
+                              "end": 41
+                            }
+                          }
+                        }
+                      ],
+                      "all": false,
+                      "distinct": false,
+                      "over": null,
+                      "span": {
+                        "start": 31,
+                        "end": 42
+                      }
+                    }
+                  },
+                  "value": {
+                    "kind": "name",
+                    "name": {
+                      "parts": [
+                        {
+                          "text": "quarter",
+                          "span": {
+                            "start": 47,
+                            "end": 54
+                          }
+                        }
+                      ],
+                      "span": {
+                        "start": 47,
+                        "end": 54
+                      }
+                    }
+                  },
+                  "columns": [
+                    {
+                      "kind": "name",
+                      "name": {
+                        "parts": [
+                          {
+                            "text": "[Q1]",
+                            "span": {
+                              "start": 59,
+                              "end": 63
+                            }
+                          }
+                        ],
+                        "span": {
+                          "start": 59,
+                          "end": 63
+                        }
+                      }
+                    },
+                    {
+                      "kind": "name",
+                      "name": {
+                        "parts": [
+                          {
+                            "text": "[Q2]",
+                            "span": {
+                              "start": 64,
+                              "end": 68
+                            }
+                          }
+                        ],
+                        "span": {
+                          "start": 64,
+                          "end": 68
+                        }
+                      }
+                    }
+                  ],
+                  "alias": {
+                    "name": {
+                      "text": "p",
+                      "span": {
+                        "start": 71,
+                        "end": 72
+                      }
+                    },
+                    "explicit": false,
+                    "span": {
+                      "start": 71,
+                      "end": 72
+                    }
+                  },
+                  "span": {
+                    "start": 18,
+                    "end": 72
+                  }
+                }
+              ],
+              "where_clause": null,
+              "group_by": [],
+              "having": null,
+              "set_operands": [],
+              "order_by": [],
+              "offset_fetch": null,
+              "for_clause": null,
+              "option": [],
+              "span": {
+                "start": 0,
+                "end": 72
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 72,
+                "end": 73
+              }
+            },
+            {
+              "kind": "select",
+              "with_clause": null,
+              "modifier": null,
+              "top": null,
+              "items": [
+                {
+                  "expression": {
+                    "kind": "wildcard",
+                    "qualifier": null,
+                    "span": {
+                      "start": 81,
+                      "end": 82
+                    }
+                  },
+                  "alias": null,
+                  "span": {
+                    "start": 81,
+                    "end": 82
+                  }
+                }
+              ],
+              "into": null,
+              "from": [
+                {
+                  "kind": "pivot",
+                  "source": {
+                    "kind": "named",
+                    "name": {
+                      "parts": [
+                        {
+                          "text": "dbo",
+                          "span": {
+                            "start": 88,
+                            "end": 91
+                          }
+                        },
+                        {
+                          "text": "monthly",
+                          "span": {
+                            "start": 92,
+                            "end": 99
+                          }
+                        }
+                      ],
+                      "span": {
+                        "start": 88,
+                        "end": 99
+                      }
+                    },
+                    "alias": null,
+                    "hints": [],
+                    "span": {
+                      "start": 92,
+                      "end": 99
+                    }
+                  },
+                  "operator": "Unpivot",
+                  "aggregate": {
+                    "kind": "name",
+                    "name": {
+                      "parts": [
+                        {
+                          "text": "amount",
+                          "span": {
+                            "start": 109,
+                            "end": 115
+                          }
+                        }
+                      ],
+                      "span": {
+                        "start": 109,
+                        "end": 115
+                      }
+                    }
+                  },
+                  "value": {
+                    "kind": "name",
+                    "name": {
+                      "parts": [
+                        {
+                          "text": "month_name",
+                          "span": {
+                            "start": 120,
+                            "end": 130
+                          }
+                        }
+                      ],
+                      "span": {
+                        "start": 120,
+                        "end": 130
+                      }
+                    }
+                  },
+                  "columns": [
+                    {
+                      "kind": "name",
+                      "name": {
+                        "parts": [
+                          {
+                            "text": "[Jan]",
+                            "span": {
+                              "start": 135,
+                              "end": 140
+                            }
+                          }
+                        ],
+                        "span": {
+                          "start": 135,
+                          "end": 140
+                        }
+                      }
+                    },
+                    {
+                      "kind": "name",
+                      "name": {
+                        "parts": [
+                          {
+                            "text": "[Feb]",
+                            "span": {
+                              "start": 141,
+                              "end": 146
+                            }
+                          }
+                        ],
+                        "span": {
+                          "start": 141,
+                          "end": 146
+                        }
+                      }
+                    }
+                  ],
+                  "alias": {
+                    "name": {
+                      "text": "u",
+                      "span": {
+                        "start": 149,
+                        "end": 150
+                      }
+                    },
+                    "explicit": false,
+                    "span": {
+                      "start": 149,
+                      "end": 150
+                    }
+                  },
+                  "span": {
+                    "start": 92,
+                    "end": 150
+                  }
+                }
+              ],
+              "where_clause": null,
+              "group_by": [],
+              "having": null,
+              "set_operands": [],
+              "order_by": [],
+              "offset_fetch": null,
+              "for_clause": null,
+              "option": [],
+              "span": {
+                "start": 74,
+                "end": 150
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 150,
+                "end": 151
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 152
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 152
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "SELECT",
+        "start": 0,
+        "end": 6,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Operator",
+        "text": "*",
+        "start": 7,
+        "end": 8,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 6,
+            "end": 7
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "FROM",
+        "start": 9,
+        "end": 13,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 8,
+            "end": 9
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "dbo",
+        "start": 14,
+        "end": 17,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 13,
+            "end": 14
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 17,
+        "end": 18,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "sales",
+        "start": 18,
+        "end": 23,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "PIVOT",
+        "start": 24,
+        "end": 29,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 23,
+            "end": 24
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 30,
+        "end": 31,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 29,
+            "end": 30
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "SUM",
+        "start": 31,
+        "end": 34,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 34,
+        "end": 35,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "amount",
+        "start": 35,
+        "end": 41,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 41,
+        "end": 42,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "FOR",
+        "start": 43,
+        "end": 46,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 42,
+            "end": 43
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "quarter",
+        "start": 47,
+        "end": 54,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 46,
+            "end": 47
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "IN",
+        "start": 55,
+        "end": 57,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 54,
+            "end": 55
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 58,
+        "end": 59,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 57,
+            "end": 58
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "[Q1]",
+        "start": 59,
+        "end": 63,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 63,
+        "end": 64,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "[Q2]",
+        "start": 64,
+        "end": 68,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 68,
+        "end": 69,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 69,
+        "end": 70,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "p",
+        "start": 71,
+        "end": 72,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 70,
+            "end": 71
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 72,
+        "end": 73,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "SELECT",
+        "start": 74,
+        "end": 80,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 73,
+            "end": 74
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "*",
+        "start": 81,
+        "end": 82,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 80,
+            "end": 81
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "FROM",
+        "start": 83,
+        "end": 87,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 82,
+            "end": 83
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "dbo",
+        "start": 88,
+        "end": 91,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 87,
+            "end": 88
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 91,
+        "end": 92,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "monthly",
+        "start": 92,
+        "end": 99,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "UNPIVOT",
+        "start": 100,
+        "end": 107,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 99,
+            "end": 100
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 108,
+        "end": 109,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 107,
+            "end": 108
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "amount",
+        "start": 109,
+        "end": 115,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "FOR",
+        "start": 116,
+        "end": 119,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 115,
+            "end": 116
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "month_name",
+        "start": 120,
+        "end": 130,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 119,
+            "end": 120
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "IN",
+        "start": 131,
+        "end": 133,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 130,
+            "end": 131
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 134,
+        "end": 135,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 133,
+            "end": 134
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "[Jan]",
+        "start": 135,
+        "end": 140,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 140,
+        "end": 141,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "[Feb]",
+        "start": 141,
+        "end": 146,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 146,
+        "end": 147,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 147,
+        "end": 148,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "u",
+        "start": 149,
+        "end": 150,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 148,
+            "end": 149
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 150,
+        "end": 151,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 152,
+        "end": 152,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 151,
+            "end": 152
+          }
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

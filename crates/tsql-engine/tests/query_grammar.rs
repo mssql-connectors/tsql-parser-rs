@@ -166,7 +166,7 @@ fn parses_ctes_table_sources_joins_apply_and_pivot_forms() {
     let statement = select(
         "WITH q(x) AS (SELECT id FROM dbo.input) \
          SELECT q.x FROM q \
-         LEFT OUTER JOIN dbo.lookup AS l ON q.x = l.x \
+         LEFT OUTER JOIN dbo.lookup AS l WITH (NOLOCK, INDEX(1)) ON q.x = l.x \
          CROSS APPLY dbo.expand(q.x) e \
          OUTER APPLY (SELECT 1 AS n) d \
          PIVOT (SUM(q.x) FOR q.x IN ([a], [b])) AS p",
@@ -181,6 +181,7 @@ fn parses_ctes_table_sources_joins_apply_and_pivot_forms() {
             ..
         } if matches!(source.as_ref(), FromSource::Apply { .. })
     ));
+    assert!(contains_two_hints(&statement.from[0]));
 }
 
 #[test]
@@ -190,7 +191,8 @@ fn parses_every_query_tail_clause_and_set_operation() {
          WHERE active = 1 GROUP BY region HAVING SUM(amount) > 10 \
          UNION ALL SELECT region, 0 FROM dbo.empty_sales \
          ORDER BY total DESC OFFSET 2 ROWS FETCH NEXT 5 ROWS ONLY \
-         FOR JSON PATH OPTION (RECOMPILE)",
+         FOR JSON PATH ROOT('root') INCLUDE_NULL_VALUES \
+         OPTION (MAXDOP 2, HASH JOIN, RECOMPILE)",
     );
 
     assert_eq!(statement.group_by.len(), 1);
@@ -201,8 +203,22 @@ fn parses_every_query_tail_clause_and_set_operation() {
         .offset_fetch
         .as_ref()
         .is_some_and(|offset| { offset.fetch.is_some() && !offset.first && offset.fetch_rows }));
-    assert_eq!(statement.for_clause, Some(tsql_model::ForClause::JsonPath));
-    assert_eq!(statement.option.len(), 1);
+    assert_eq!(
+        statement
+            .for_clause
+            .as_ref()
+            .map(|for_clause| for_clause.mode),
+        Some(tsql_model::ForMode::JsonPath)
+    );
+    assert_eq!(statement.option.len(), 3);
+    assert_eq!(statement.option[0].arguments.len(), 1);
+    assert_eq!(
+        statement
+            .for_clause
+            .as_ref()
+            .map(|for_clause| for_clause.options.len()),
+        Some(2)
+    );
 }
 
 #[test]
@@ -254,8 +270,43 @@ fn all_deep_query_shapes_round_trip() {
         "SELECT ROW_NUMBER() OVER (ORDER BY a ROWS BETWEEN UNBOUNDED PRECEDING AND 1 FOLLOWING) FROM t",
         "SELECT * FROM t LEFT JOIN u ON t.id = u.id CROSS APPLY dbo.f(t.id) f",
         "SELECT a FROM t PIVOT (SUM(v) FOR k IN ([x], [y])) p",
+        "SELECT * FROM t FOR JSON PATH ROOT('root') INCLUDE_NULL_VALUES WITHOUT_ARRAY_WRAPPER",
+        "SELECT * FROM t FOR XML PATH('row'), TYPE, ROOT('result'), ELEMENTS XSINIL, BINARY BASE64",
+        "SELECT * FROM t WITH (NOLOCK, INDEX(1)) OPTION (MAXDOP 2, HASH JOIN, USE HINT('x'))",
         "SELECT a FROM t UNION ALL SELECT b FROM u INTERSECT SELECT c FROM v",
     ] {
         assert_round_trip(sql);
+    }
+}
+
+#[test]
+fn rejects_mismatched_dialect_profiles_explicitly() {
+    let source = Source::new("dialect", "query.sql", "SELECT 1");
+    let dialect = Dialect {
+        name: "T-SQL Unknown".to_owned(),
+        sql_server_version: SqlServerVersion::SqlServer2025,
+    };
+    let lexed = TsqlLexer
+        .lex(&source, &dialect)
+        .expect("lexing is value-safe");
+    let error = HandwrittenParser
+        .parse(&source, &dialect, lexed)
+        .expect_err("profile mismatch must fail closed");
+    assert!(error
+        .to_string()
+        .contains("does not match SQL Server profile"));
+    assert!(HandwrittenGenerator
+        .generate(&tsql_model::Script::empty(), &dialect)
+        .is_err());
+}
+
+fn contains_two_hints(source: &FromSource) -> bool {
+    match source {
+        FromSource::Named { hints, .. } => hints.len() == 2,
+        FromSource::Join { left, right, .. } | FromSource::Apply { left, right, .. } => {
+            contains_two_hints(left) || contains_two_hints(right)
+        }
+        FromSource::Pivot { source, .. } => contains_two_hints(source),
+        FromSource::Derived { .. } | FromSource::Function { .. } => false,
     }
 }

@@ -1,9 +1,9 @@
 use tsql_api::EngineError;
 use tsql_model::{
-    Alias, ApplyType, CommonTableExpression, Expression, ForClause, FromSource, Identifier,
-    JoinCondition, JoinType, Literal, LiteralKind, Name, OffsetFetch, OrderByItem, PivotOperator,
-    SelectItem, SelectModifier, SelectStatement, SetOperand, SetOperator, SortDirection, Span,
-    TokenKind, TopClause, WithClause,
+    Alias, ApplyType, CommonTableExpression, Expression, ForClause, ForMode, FromSource,
+    Identifier, JoinCondition, JoinType, Literal, LiteralKind, Name, OffsetFetch, OrderByItem,
+    PivotOperator, QueryOption, SelectItem, SelectModifier, SelectStatement, SetOperand,
+    SetOperator, SortDirection, Span, TokenKind, TopClause, WithClause,
 };
 
 use super::ParserState;
@@ -98,7 +98,7 @@ impl ParserState<'_> {
             (
                 order_by,
                 self.parse_offset_fetch()?,
-                self.parse_for_clause(),
+                self.parse_for_clause()?,
                 self.parse_option_clause()?,
             )
         } else {
@@ -315,7 +315,7 @@ impl ParserState<'_> {
                 }
             } else {
                 let alias = self.optional_from_alias();
-                let hints = self.parse_table_hints();
+                let hints = self.parse_table_hints()?;
                 let end = hints.last().map_or(
                     alias.as_ref().map_or(name.span.end, |alias| alias.span.end),
                     |hint| hint.span.end,
@@ -462,20 +462,20 @@ impl ParserState<'_> {
         Ok(source)
     }
 
-    fn parse_table_hints(&mut self) -> Vec<Name> {
+    fn parse_table_hints(&mut self) -> Result<Vec<QueryOption>, EngineError> {
         let mut hints = Vec::new();
         if self.at_keyword("WITH") && self.peek_punctuation(1, "(") {
             self.advance();
             self.advance();
-            while let Some(name) = self.parse_name("table hint") {
-                hints.push(name);
+            while !self.at_punctuation(")") {
+                hints.push(self.parse_query_option()?);
                 if self.take_punctuation(",").is_none() {
                     break;
                 }
             }
             let _ = self.expect_punctuation(")");
         }
-        hints
+        Ok(hints)
     }
 
     fn optional_from_alias(&mut self) -> Option<Alias> {
@@ -606,39 +606,154 @@ impl ParserState<'_> {
         }))
     }
 
-    fn parse_for_clause(&mut self) -> Option<ForClause> {
-        self.take_keyword("FOR")?;
-        if self.take_keyword("JSON").is_some() {
+    fn parse_for_clause(&mut self) -> Result<Option<ForClause>, EngineError> {
+        let Some(for_token) = self.take_keyword("FOR") else {
+            return Ok(None);
+        };
+        let (mode, mut options) = if self.take_keyword("JSON").is_some() {
             if self.take_keyword("PATH").is_some() {
-                Some(ForClause::JsonPath)
+                (ForMode::JsonPath, Vec::new())
             } else {
                 let _ = self.expect_keyword("AUTO");
-                Some(ForClause::JsonAuto)
+                (ForMode::JsonAuto, Vec::new())
             }
         } else {
             let _ = self.expect_keyword("XML");
             if self.take_keyword("AUTO").is_some() {
-                Some(ForClause::XmlAuto)
-            } else if self.take_keyword("PATH").is_some() {
-                Some(ForClause::XmlPath)
+                (ForMode::XmlAuto, Vec::new())
+            } else if let Some(path) = self.take_keyword("PATH") {
+                let options = if self.take_punctuation("(").is_some() {
+                    let mut arguments = Vec::new();
+                    self.parse_expression_list(&mut arguments)?;
+                    let close = self.expect_punctuation(")");
+                    vec![QueryOption {
+                        words: Vec::new(),
+                        arguments,
+                        parenthesized: true,
+                        span: Span::new(
+                            path.span.start,
+                            close.map_or(path.span.end, |t| t.span.end),
+                        )
+                        .expect("XML PATH tokens preserve order"),
+                    }]
+                } else {
+                    Vec::new()
+                };
+                (ForMode::XmlPath, options)
             } else if self.take_keyword("EXPLICIT").is_some() {
-                Some(ForClause::XmlExplicit)
+                (ForMode::XmlExplicit, Vec::new())
             } else {
-                let _ = self.expect_keyword("RAW");
-                Some(ForClause::XmlRaw)
+                let raw = self.expect_keyword("RAW");
+                let options = if self.take_punctuation("(").is_some() {
+                    let mut arguments = Vec::new();
+                    self.parse_expression_list(&mut arguments)?;
+                    let close = self.expect_punctuation(")");
+                    raw.map_or(Vec::new(), |raw| {
+                        vec![QueryOption {
+                            words: Vec::new(),
+                            arguments,
+                            parenthesized: true,
+                            span: Span::new(
+                                raw.span.start,
+                                close.map_or(raw.span.end, |token| token.span.end),
+                            )
+                            .expect("XML RAW tokens preserve order"),
+                        }]
+                    })
+                } else {
+                    Vec::new()
+                };
+                (ForMode::XmlRaw, options)
             }
+        };
+        while !self.at_end()
+            && !self.at_punctuation(";")
+            && !self.at_punctuation(")")
+            && !self.at_keyword("OPTION")
+        {
+            let _ = self.take_punctuation(",");
+            options.push(self.parse_query_option()?);
         }
+        let end = options
+            .last()
+            .map_or(self.previous_span().end, |option| option.span.end);
+        Ok(Some(ForClause {
+            mode,
+            options,
+            span: Span::new(for_token.span.start, end).expect("FOR tokens preserve order"),
+        }))
     }
 
-    fn parse_option_clause(&mut self) -> Result<Vec<Expression>, EngineError> {
+    fn parse_option_clause(&mut self) -> Result<Vec<QueryOption>, EngineError> {
         if self.take_keyword("OPTION").is_none() {
             return Ok(Vec::new());
         }
         let _ = self.expect_punctuation("(");
         let mut options = Vec::new();
-        self.parse_expression_list(&mut options)?;
+        while !self.at_punctuation(")") {
+            options.push(self.parse_query_option()?);
+            if self.take_punctuation(",").is_none() {
+                break;
+            }
+        }
         let _ = self.expect_punctuation(")");
         Ok(options)
+    }
+
+    fn parse_query_option(&mut self) -> Result<QueryOption, EngineError> {
+        let start = self.current().span.start;
+        let mut words = Vec::new();
+        while matches!(
+            self.current().kind,
+            TokenKind::Identifier | TokenKind::Keyword
+        ) && !self.at_keyword("OPTION")
+        {
+            let token = self.advance();
+            words.push(Identifier {
+                text: token.text,
+                span: token.span,
+            });
+            if self.at_punctuation("(")
+                || matches!(
+                    self.current().kind,
+                    TokenKind::Number
+                        | TokenKind::StringLiteral
+                        | TokenKind::Variable
+                        | TokenKind::Punctuation
+                )
+            {
+                break;
+            }
+        }
+        if words.is_empty() {
+            self.expected_token("query hint or output option", self.current().span);
+        }
+        let parenthesized = self.take_punctuation("(").is_some();
+        let mut arguments = Vec::new();
+        if parenthesized {
+            self.parse_expression_list(&mut arguments)?;
+            let _ = self.expect_punctuation(")");
+        } else if matches!(
+            self.current().kind,
+            TokenKind::Number
+                | TokenKind::StringLiteral
+                | TokenKind::Variable
+                | TokenKind::BinaryLiteral
+        ) {
+            if let Some(argument) = self.parse_expression(0)? {
+                arguments.push(argument);
+            }
+        }
+        let end = self.previous_span().end.max(start);
+        if arguments.is_empty() && words.is_empty() && self.position < self.tokens.len() {
+            self.advance();
+        }
+        Ok(QueryOption {
+            words,
+            arguments,
+            parenthesized,
+            span: Span::new(start, end).expect("query option tokens preserve order"),
+        })
     }
 
     pub(super) fn parse_name(&mut self, description: &str) -> Option<Name> {

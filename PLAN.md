@@ -72,12 +72,13 @@ Status terms:
   denominator.
 - `unsupported`: explicit error/diagnostic; no fabricated AST.
 
-The committed corpus currently has 3 reviewed fixtures, all for SQL Server 2025:
-one accepted literal, one accepted comment/identifier case, and one rejected
-unterminated string. It is evidence for infrastructure, not broad grammar
-support.
+The committed corpus has 13 reviewed fixtures for SQL Server 2025. It covers the
+frozen framing cases plus original query fixtures for operators, functions and
+casts, predicates and subqueries, windows, CTE/set operations, joins/APPLY,
+PIVOT/UNPIVOT, projections/grouping, query tails, and malformed recovery.
 
-The current parser-support profile is `parser-core-batching-v1`. It freezes:
+The current parser-support profile is `parser-query-v1`, layered on
+`parser-core-batching-v1`. It freezes:
 
 - `Script -> Batch -> Statement` as the public ownership model;
 - a batch's optional case-insensitive, line-leading `GO` separator with an
@@ -86,8 +87,9 @@ The current parser-support profile is `parser-core-batching-v1`. It freezes:
   statements for malformed supported framing;
 - source byte spans on scripts, batches, separators, statements, and expressions;
 - exact lexer token/trivia preservation and deterministic parser recovery; and
-- the current expression/`SELECT` slice only, with every other statement family
-  and unsupported AST generation returning an explicit error.
+- the complete query/expression AST in this milestone, with table/query/JSON/XML
+  options and every other statement family returning an explicit error; and
+- schema 3 semantic conformance observations for all public query nodes.
 
 | Family | SQL Server 2022 | SQL Server 2025 | Completion criterion |
 | --- | --- | --- | --- |
@@ -99,14 +101,14 @@ The current parser-support profile is `parser-core-batching-v1`. It freezes:
 | Current `SELECT` slice | implemented | implemented | multiple semicolon-delimited or boundary-delimited statements, expression list, one `FROM` name, `WHERE`, `ORDER BY`, diagnostics, no unsupported AST fabrication |
 | Current generator | implemented | implemented | all profile AST variants represented by supported grammar, including batches, `GO`, repeat counts, semicolons; unsupported/error variants fail |
 | Visitor for current AST | implemented | implemented | scripts, batches, separators, statements, selects, expressions, names, and identifiers reached once in deterministic pre-order |
-| Reviewed conformance/snapshots | implemented | implemented | schema 2 semantic AST, token/trivia/spans/diagnostics, hashes/reviews/profile/inventory validated |
+| Reviewed conformance/snapshots | implemented | implemented | schema 3 semantic AST, token/trivia/spans/diagnostics, hashes/reviews/profile/inventory validated |
 | Script/batches and `GO` | implemented | implemented | `parser-core-batching-v1`: LF/CRLF/CR boundaries, case-insensitive `GO`, positive repeat counts, comments/strings/identifiers excluded, deterministic recovery and spans |
-| SELECT: modifiers/aliases/wildcards | unsupported | unsupported | `ALL`, `DISTINCT`, `TOP`, aliases, wildcard qualification, `INTO`, `OPTION` |
-| SELECT: grouping/query combination | unsupported | unsupported | `GROUP BY`, `HAVING`, `UNION`, `INTERSECT`, `EXCEPT`, nested/subqueries, set semantics |
-| SELECT: joins and table sources | unsupported | unsupported | all join forms, derived tables, table functions, `PIVOT`/`UNPIVOT`, hints |
-| Expressions: complete operators | unsupported | unsupported | bitwise/coalesce/collate/assignment/predicates/`IN`/`BETWEEN`/`LIKE`/`EXISTS`/`CASE` |
-| Expressions: calls/types/collections | unsupported | unsupported | functions, casts/converts, ODBC/typed literals, subqueries, `AT TIME ZONE`, JSON operators |
-| CTE/window/analytic query forms | unsupported | unsupported | recursive/nonrecursive CTE, window clauses, analytic ranking, ordering frames |
+| SELECT: modifiers/aliases/wildcards | implemented | implemented | `ALL`, `DISTINCT`, `TOP`, aliases, wildcard qualification, `INTO`, `OPTION` |
+| SELECT: grouping/query combination | implemented | implemented | `GROUP BY`, `HAVING`, `UNION`, `INTERSECT`, `EXCEPT`, nested/subqueries, set semantics |
+| SELECT: joins and table sources | implemented | implemented | all join forms, derived/function sources, `APPLY`, `PIVOT`/`UNPIVOT`; syntax-level table hints |
+| Expressions: complete operators | implemented | implemented | unary/bitwise/arithmetic/comparison/logical, predicates, `IN`/`BETWEEN`/`LIKE`/`EXISTS`/`CASE` |
+| Expressions: calls/types/collections | implemented | implemented | multipart calls, `CAST`/`CONVERT`, subqueries, `COLLATE`, `AT TIME ZONE`, JSON extraction operator |
+| CTE/window/analytic query forms | implemented | implemented | nonrecursive CTEs, window clauses, analytic calls, ordering frames |
 | Variables/assignments | unsupported | unsupported | local/global variables, `DECLARE`, `SET`, `SELECT` assignment, compound assignment |
 | DML | unsupported | unsupported | `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `OUTPUT`, `VALUES`, write CTEs and targets |
 | DDL/schema/program objects | unsupported | unsupported | database/schema/table/view/index/sequence/synonym/type constraints and object options |
@@ -118,7 +120,7 @@ The current parser-support profile is `parser-core-batching-v1`. It freezes:
 | Cursors | unsupported | unsupported | declaration/open/fetch/close/deallocate and cursor option variations |
 | Bulk/import/export/utility | unsupported | unsupported | `BULK INSERT`, `OPENROWSET/BULK`, backup/restore/DBCC and parser-declared utility scope |
 | Type-version features | unsupported | unsupported | temporal, JSON, XML, graph, spatial/hierarchy/geography families and 2022/2025 gates |
-| Full generation/round trip | unsupported | unsupported | every supported AST variant, precedence, semantics, diagnostics, idempotence and visitor equality |
+| Query generation/round trip | implemented | implemented | every query AST variant, precedence, semantics, idempotence and visitor equality |
 | Fuzz/performance | unsupported | unsupported | lexer/parser/generator/normalizer/pipeline crash-free, bounded recovery, fixed throughput/RSS budgets |
 | Cross-platform release gates | implemented | implemented | Linux+Windows stable CI, strict docs/lint/tests, corpus, measured coverage, audit and contract checks |
 
@@ -170,11 +172,11 @@ P2/P3/P4/P5/P9 ---------------------> P10 full fidelity/support declaration
 
 | Priority | Work package | Dependency | Exit criterion |
 | --- | --- | --- | --- |
-| P0 | Semantic conformance + current-slice generator + injected-token validation | none | schema 2 hashes verify; current supported AST generates; complete-source token invariant rejects gaps |
+| P0 | Semantic conformance + current-slice generator + injected-token validation | none | schema 3 hashes verify; current supported AST generates; complete-source token invariant rejects gaps |
 | P1 | Parser module/dispatch refactor and script/batch framing | P0 | complete: parser modules are framing/select/expression/validation; batches/`GO`/repeat/empty/error recovery and public dispatch are frozen and tested |
-| P2A | SELECT projections and table/query sources | P1 | aliases, wildcard, joins, derived/query sources, hints, subqueries and focused corpus pass |
-| P2B | Expression/predicate/type/function grammar | P1 | complete expression family table, precedence/associativity, calls/casts/predicates/`CASE` pass |
-| P2C | CTE/window/group/set query grammar | P2A/P2B | CTE, grouping, windows, set operations and nested queries pass |
+| P2A | SELECT projections and table/query sources | P1 | complete: aliases, wildcard, joins, derived/query/function sources, hints, subqueries and corpus pass |
+| P2B | Expression/predicate/type/function grammar | P1 | complete: expression family, precedence/associativity, calls/casts/predicates/`CASE` pass |
+| P2C | CTE/window/group/set query grammar | P2A/P2B | complete: CTE, grouping, windows, set operations and nested queries pass |
 | P3A | INSERT/VALUES/OUTPUT | P1/P2B | insert forms, values, target/source/CTE and output pass |
 | P3B | UPDATE/DELETE/MERGE/OUTPUT | P1/P2B | all DML forms, join targets, hints and output actions pass |
 | P4A | Variables, assignments and control flow | P1/P2B | declaration/set/select assignment, blocks, branches, loops and labels pass |
@@ -191,7 +193,7 @@ P2/P3/P4/P5/P9 ---------------------> P10 full fidelity/support declaration
 | P7C | Snapshot normalizer completeness | each AST/diagnostic addition | every public node/semantic field and diagnostics represented; stale profiles fail closed |
 | P8A | Fuzzing, recovery stress and sanitizers | P1/P6 | fixed smoke CI plus nightly targets for all stages, minimized crash regressions, bounded resource tests |
 | P8B | Performance and platform/release gates | P1/P8A | fixed corpus throughput/RSS budgets, Linux/Windows stable, advisories and contract semver gates |
-| P9A | Generator: query/expression | P2C | all query AST serializes with structural round trip and idempotence |
+| P9A | Generator: query/expression | P2C | complete: all query AST serializes with structural round trip and idempotence |
 | P9B | Generator: DML/procedural | P3/P4 | all DML/procedural AST serializes without omissions |
 | P9C | Generator: DDL/security/utility | P5 | all remaining supported AST serializes without omissions |
 | P10 | Support declaration and end-to-end release | P2-P9 | every intended T-SQL family is implemented, explicitly out-of-scope, or version-gated; all matrix thresholds pass twice |

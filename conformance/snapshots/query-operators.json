@@ -1,0 +1,786 @@
+{
+  "manifest": {
+    "schema_version": 3,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 3,
+    "case_id": "query-operators",
+    "dialect": "sqlserver-2025",
+    "expected_acceptance": "accepted",
+    "source_sha256": "155e8b7b25cd30992a2bcfef825c65ee904bc3da431806bf494e16f72b4cdf86",
+    "observation_sha256": "945f351edbadb230a70f05724016a57948669bf163ec3828bd7fbe88c06606d8",
+    "corpus_revision": "2026.12.2",
+    "normalizer_revision": "public-neutral-normalizer-v3",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "select",
+              "with_clause": null,
+              "modifier": null,
+              "top": null,
+              "items": [
+                {
+                  "expression": {
+                    "kind": "name",
+                    "name": {
+                      "parts": [
+                        {
+                          "text": "t",
+                          "span": {
+                            "start": 7,
+                            "end": 8
+                          }
+                        },
+                        {
+                          "text": "id",
+                          "span": {
+                            "start": 9,
+                            "end": 11
+                          }
+                        }
+                      ],
+                      "span": {
+                        "start": 7,
+                        "end": 11
+                      }
+                    }
+                  },
+                  "alias": null,
+                  "span": {
+                    "start": 7,
+                    "end": 11
+                  }
+                },
+                {
+                  "expression": {
+                    "kind": "wildcard",
+                    "qualifier": {
+                      "parts": [
+                        {
+                          "text": "t",
+                          "span": {
+                            "start": 13,
+                            "end": 14
+                          }
+                        }
+                      ],
+                      "span": {
+                        "start": 13,
+                        "end": 14
+                      }
+                    },
+                    "span": {
+                      "start": 13,
+                      "end": 16
+                    }
+                  },
+                  "alias": null,
+                  "span": {
+                    "start": 13,
+                    "end": 16
+                  }
+                },
+                {
+                  "expression": {
+                    "kind": "unary",
+                    "operator": "Minus",
+                    "operand": {
+                      "kind": "name",
+                      "name": {
+                        "parts": [
+                          {
+                            "text": "amount",
+                            "span": {
+                              "start": 19,
+                              "end": 25
+                            }
+                          }
+                        ],
+                        "span": {
+                          "start": 19,
+                          "end": 25
+                        }
+                      }
+                    },
+                    "span": {
+                      "start": 18,
+                      "end": 25
+                    }
+                  },
+                  "alias": null,
+                  "span": {
+                    "start": 18,
+                    "end": 25
+                  }
+                },
+                {
+                  "expression": {
+                    "kind": "unary",
+                    "operator": "BitwiseNot",
+                    "operand": {
+                      "kind": "name",
+                      "name": {
+                        "parts": [
+                          {
+                            "text": "flags",
+                            "span": {
+                              "start": 28,
+                              "end": 33
+                            }
+                          }
+                        ],
+                        "span": {
+                          "start": 28,
+                          "end": 33
+                        }
+                      }
+                    },
+                    "span": {
+                      "start": 27,
+                      "end": 33
+                    }
+                  },
+                  "alias": null,
+                  "span": {
+                    "start": 27,
+                    "end": 33
+                  }
+                },
+                {
+                  "expression": {
+                    "kind": "binary",
+                    "left": {
+                      "kind": "name",
+                      "name": {
+                        "parts": [
+                          {
+                            "text": "amount",
+                            "span": {
+                              "start": 35,
+                              "end": 41
+                            }
+                          }
+                        ],
+                        "span": {
+                          "start": 35,
+                          "end": 41
+                        }
+                      }
+                    },
+                    "operator": "Add",
+                    "right": {
+                      "kind": "binary",
+                      "left": {
+                        "kind": "name",
+                        "name": {
+                          "parts": [
+                            {
+                              "text": "tax",
+                              "span": {
+                                "start": 44,
+                                "end": 47
+                              }
+                            }
+                          ],
+                          "span": {
+                            "start": 44,
+                            "end": 47
+                          }
+                        }
+                      },
+                      "operator": "Multiply",
+                      "right": {
+                        "kind": "literal",
+                        "literal_kind": "Number",
+                        "text": "2",
+                        "span": {
+                          "start": 50,
+                          "end": 51
+                        }
+                      },
+                      "span": {
+                        "start": 44,
+                        "end": 51
+                      }
+                    },
+                    "span": {
+                      "start": 35,
+                      "end": 51
+                    }
+                  },
+                  "alias": null,
+                  "span": {
+                    "start": 35,
+                    "end": 51
+                  }
+                },
+                {
+                  "expression": {
+                    "kind": "binary",
+                    "left": {
+                      "kind": "name",
+                      "name": {
+                        "parts": [
+                          {
+                            "text": "a",
+                            "span": {
+                              "start": 53,
+                              "end": 54
+                            }
+                          }
+                        ],
+                        "span": {
+                          "start": 53,
+                          "end": 54
+                        }
+                      }
+                    },
+                    "operator": "NotLess",
+                    "right": {
+                      "kind": "name",
+                      "name": {
+                        "parts": [
+                          {
+                            "text": "b",
+                            "span": {
+                              "start": 58,
+                              "end": 59
+                            }
+                          }
+                        ],
+                        "span": {
+                          "start": 58,
+                          "end": 59
+                        }
+                      }
+                    },
+                    "span": {
+                      "start": 53,
+                      "end": 59
+                    }
+                  },
+                  "alias": null,
+                  "span": {
+                    "start": 53,
+                    "end": 59
+                  }
+                },
+                {
+                  "expression": {
+                    "kind": "binary",
+                    "left": {
+                      "kind": "name",
+                      "name": {
+                        "parts": [
+                          {
+                            "text": "payload",
+                            "span": {
+                              "start": 61,
+                              "end": 68
+                            }
+                          }
+                        ],
+                        "span": {
+                          "start": 61,
+                          "end": 68
+                        }
+                      }
+                    },
+                    "operator": "JsonExtract",
+                    "right": {
+                      "kind": "literal",
+                      "literal_kind": "String",
+                      "text": "'$.name'",
+                      "span": {
+                        "start": 72,
+                        "end": 80
+                      }
+                    },
+                    "span": {
+                      "start": 61,
+                      "end": 80
+                    }
+                  },
+                  "alias": null,
+                  "span": {
+                    "start": 61,
+                    "end": 80
+                  }
+                }
+              ],
+              "into": null,
+              "from": [
+                {
+                  "kind": "named",
+                  "name": {
+                    "parts": [
+                      {
+                        "text": "dbo",
+                        "span": {
+                          "start": 86,
+                          "end": 89
+                        }
+                      },
+                      {
+                        "text": "items",
+                        "span": {
+                          "start": 90,
+                          "end": 95
+                        }
+                      }
+                    ],
+                    "span": {
+                      "start": 86,
+                      "end": 95
+                    }
+                  },
+                  "alias": {
+                    "name": {
+                      "text": "t",
+                      "span": {
+                        "start": 96,
+                        "end": 97
+                      }
+                    },
+                    "explicit": false,
+                    "span": {
+                      "start": 96,
+                      "end": 97
+                    }
+                  },
+                  "hints": [],
+                  "span": {
+                    "start": 96,
+                    "end": 97
+                  }
+                }
+              ],
+              "where_clause": null,
+              "group_by": [],
+              "having": null,
+              "set_operands": [],
+              "order_by": [],
+              "offset_fetch": null,
+              "for_clause": null,
+              "option": [],
+              "span": {
+                "start": 0,
+                "end": 97
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 97,
+                "end": 98
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 99
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 99
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "SELECT",
+        "start": 0,
+        "end": 6,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "t",
+        "start": 7,
+        "end": 8,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 6,
+            "end": 7
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 8,
+        "end": 9,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "id",
+        "start": 9,
+        "end": 11,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 11,
+        "end": 12,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "t",
+        "start": 13,
+        "end": 14,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 12,
+            "end": 13
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 14,
+        "end": 15,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Operator",
+        "text": "*",
+        "start": 15,
+        "end": 16,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 16,
+        "end": 17,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Operator",
+        "text": "-",
+        "start": 18,
+        "end": 19,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 17,
+            "end": 18
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "amount",
+        "start": 19,
+        "end": 25,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 25,
+        "end": 26,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Operator",
+        "text": "~",
+        "start": 27,
+        "end": 28,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 26,
+            "end": 27
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "flags",
+        "start": 28,
+        "end": 33,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 33,
+        "end": 34,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "amount",
+        "start": 35,
+        "end": 41,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 34,
+            "end": 35
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "+",
+        "start": 42,
+        "end": 43,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 41,
+            "end": 42
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "tax",
+        "start": 44,
+        "end": 47,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 43,
+            "end": 44
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "*",
+        "start": 48,
+        "end": 49,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 47,
+            "end": 48
+          }
+        ]
+      },
+      {
+        "kind": "Number",
+        "text": "2",
+        "start": 50,
+        "end": 51,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 49,
+            "end": 50
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 51,
+        "end": 52,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "a",
+        "start": 53,
+        "end": 54,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 52,
+            "end": 53
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "!<",
+        "start": 55,
+        "end": 57,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 54,
+            "end": 55
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "b",
+        "start": 58,
+        "end": 59,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 57,
+            "end": 58
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 59,
+        "end": 60,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "payload",
+        "start": 61,
+        "end": 68,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 60,
+            "end": 61
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "->",
+        "start": 69,
+        "end": 71,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 68,
+            "end": 69
+          }
+        ]
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "'$.name'",
+        "start": 72,
+        "end": 80,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 71,
+            "end": 72
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "FROM",
+        "start": 81,
+        "end": 85,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 80,
+            "end": 81
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "dbo",
+        "start": 86,
+        "end": 89,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 85,
+            "end": 86
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 89,
+        "end": 90,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "items",
+        "start": 90,
+        "end": 95,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "t",
+        "start": 96,
+        "end": 97,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 95,
+            "end": 96
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 97,
+        "end": 98,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 99,
+        "end": 99,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 98,
+            "end": 99
+          }
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

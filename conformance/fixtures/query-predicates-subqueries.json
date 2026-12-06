@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "case_id": "query-predicates-subqueries",
+  "sql_file": "sql/query-predicates-subqueries.sql",
+  "snapshot_file": "snapshots/query-predicates-subqueries.json",
+  "provenance_classification": "hand_authored",
+  "dialect": "sqlserver-2025",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 3,
+  "corpus_revision": "2026.12.2",
+  "source_sha256": "0c364b1e9c48d80828d26f3e0dd53afff86d03782291e7881d14e35bd6e243c8",
+  "expected_acceptance": "accepted",
+  "review": {
+    "status": "approved",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "ip_review_id": "public-ip-review-v1",
+    "reviewers": [
+      "repository-review"
+    ]
+  }
+}

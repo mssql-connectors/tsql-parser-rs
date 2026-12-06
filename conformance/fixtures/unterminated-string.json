@@ -6,8 +6,8 @@
   "provenance_classification": "adversarial",
   "dialect": "sqlserver-2025",
   "profile_id": "public-neutral-v1",
-  "profile_version": 2,
-  "corpus_revision": "2026.12.1",
+  "profile_version": 3,
+  "corpus_revision": "2026.12.2",
   "source_sha256": "990595b03e400d73db186d94d228755d3a67f8012acd16a660755a3d408a486b",
   "expected_acceptance": "rejected",
   "review": {
@@ -15,6 +15,8 @@
     "license_review_id": "public-license-review-v1",
     "privacy_review_id": "public-privacy-review-v1",
     "ip_review_id": "public-ip-review-v1",
-    "reviewers": ["repository-review"]
+    "reviewers": [
+      "repository-review"
+    ]
   }
 }

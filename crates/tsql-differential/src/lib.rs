@@ -14,7 +14,7 @@ pub use corpus::{
     VerificationReport,
 };
 
-pub const SNAPSHOT_SCHEMA_VERSION: u32 = 2;
+pub const SNAPSHOT_SCHEMA_VERSION: u32 = 3;
 pub const IMPORT_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -188,7 +188,7 @@ pub enum FromSourceFingerprint {
     Named {
         name: NameFingerprint,
         alias: Option<AliasFingerprint>,
-        hints: Vec<NameFingerprint>,
+        hints: Vec<QueryOptionFingerprint>,
         span: SpanFingerprint,
     },
     Derived {
@@ -245,7 +245,7 @@ impl From<&FromSource> for FromSourceFingerprint {
             } => Self::Named {
                 name: name.into(),
                 alias: alias.as_ref().map(AliasFingerprint::from),
-                hints: hints.iter().map(NameFingerprint::from).collect(),
+                hints: hints.iter().map(QueryOptionFingerprint::from).collect(),
                 span: (*span).into(),
             },
             FromSource::Derived {
@@ -823,9 +823,9 @@ pub enum StatementFingerprint {
         #[serde(default)]
         offset_fetch: Option<OffsetFetchFingerprint>,
         #[serde(default)]
-        for_clause: Option<String>,
+        for_clause: Option<ForClauseFingerprint>,
         #[serde(default)]
-        option: Vec<ExpressionFingerprint>,
+        option: Vec<QueryOptionFingerprint>,
         span: SpanFingerprint,
     },
 }
@@ -904,13 +904,64 @@ impl From<&SelectStatement> for StatementFingerprint {
                 .map(OffsetFetchFingerprint::from),
             for_clause: statement
                 .for_clause
-                .map(|for_clause| format!("{for_clause:?}")),
+                .as_ref()
+                .map(ForClauseFingerprint::from),
             option: statement
                 .option
                 .iter()
-                .map(ExpressionFingerprint::from)
+                .map(QueryOptionFingerprint::from)
                 .collect(),
             span: statement.span.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct QueryOptionFingerprint {
+    pub words: Vec<IdentifierFingerprint>,
+    pub arguments: Vec<ExpressionFingerprint>,
+    pub parenthesized: bool,
+    pub span: SpanFingerprint,
+}
+
+impl From<&tsql_model::QueryOption> for QueryOptionFingerprint {
+    fn from(option: &tsql_model::QueryOption) -> Self {
+        Self {
+            words: option
+                .words
+                .iter()
+                .map(IdentifierFingerprint::from)
+                .collect(),
+            arguments: option
+                .arguments
+                .iter()
+                .map(ExpressionFingerprint::from)
+                .collect(),
+            parenthesized: option.parenthesized,
+            span: option.span.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ForClauseFingerprint {
+    pub mode: String,
+    pub options: Vec<QueryOptionFingerprint>,
+    pub span: SpanFingerprint,
+}
+
+impl From<&tsql_model::ForClause> for ForClauseFingerprint {
+    fn from(for_clause: &tsql_model::ForClause) -> Self {
+        Self {
+            mode: format!("{:?}", for_clause.mode),
+            options: for_clause
+                .options
+                .iter()
+                .map(QueryOptionFingerprint::from)
+                .collect(),
+            span: for_clause.span.into(),
         }
     }
 }

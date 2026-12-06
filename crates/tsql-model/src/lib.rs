@@ -525,7 +525,7 @@ pub enum FromSource {
     Named {
         name: Name,
         alias: Option<Alias>,
-        hints: Vec<Name>,
+        hints: Vec<QueryOption>,
         span: Span,
     },
     Derived {
@@ -630,13 +630,28 @@ pub struct OffsetFetch {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ForClause {
+pub enum ForMode {
     JsonAuto,
     JsonPath,
     XmlRaw,
     XmlAuto,
     XmlPath,
     XmlExplicit,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct QueryOption {
+    pub words: Vec<Identifier>,
+    pub arguments: Vec<Expression>,
+    pub parenthesized: bool,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ForClause {
+    pub mode: ForMode,
+    pub options: Vec<QueryOption>,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -653,7 +668,7 @@ pub struct SelectStatement {
     pub order_by: Vec<OrderByItem>,
     pub offset_fetch: Option<OffsetFetch>,
     pub for_clause: Option<ForClause>,
-    pub option: Vec<Expression>,
+    pub option: Vec<QueryOption>,
     pub set_operands: Vec<SetOperand>,
     pub span: Span,
 }

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "case_id": "query-joins-apply",
+  "sql_file": "sql/query-joins-apply.sql",
+  "snapshot_file": "snapshots/query-joins-apply.json",
+  "provenance_classification": "hand_authored",
+  "dialect": "sqlserver-2025",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 3,
+  "corpus_revision": "2026.12.2",
+  "source_sha256": "89806a11954e9a754009f19618969151ee367d5037cc1a6c846016d70d70bba1",
+  "expected_acceptance": "accepted",
+  "review": {
+    "status": "approved",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "ip_review_id": "public-ip-review-v1",
+    "reviewers": [
+      "repository-review"
+    ]
+  }
+}
