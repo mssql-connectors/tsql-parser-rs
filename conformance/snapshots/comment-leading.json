@@ -7,7 +7,7 @@
     "dialect": "sqlserver-2025",
     "expected_acceptance": "accepted",
     "source_sha256": "06fc1b5610617940611db3c75bbe2312a48277a0d2e11b7cdb684e76b888ef81",
-    "observation_sha256": "422a62703ada0c202caa143f10e1c0a1f0006632d21fdaa94d6ded61a52d5842",
+    "observation_sha256": "d7b71ae1c7885955d5b42ae988f1bc7f2c730f7af231fbc50be56edabd75f4bc",
     "corpus_revision": "2026.12.1",
     "normalizer_revision": "public-neutral-normalizer-v2",
     "generated_at_utc": "2026-12-06T00:00:00Z",
@@ -23,44 +23,64 @@
   },
   "observation": {
     "ast": {
-      "statements": [
+      "batches": [
         {
-          "kind": "select",
-          "items": [
+          "statements": [
             {
-              "expression": {
-                "kind": "name",
-                "name": {
-                  "parts": [
-                    {
-                      "text": "[order]",
+              "kind": "select",
+              "items": [
+                {
+                  "expression": {
+                    "kind": "name",
+                    "name": {
+                      "parts": [
+                        {
+                          "text": "[order]",
+                          "span": {
+                            "start": 27,
+                            "end": 34
+                          }
+                        }
+                      ],
                       "span": {
                         "start": 27,
                         "end": 34
                       }
                     }
-                  ],
+                  },
                   "span": {
                     "start": 27,
                     "end": 34
                   }
                 }
-              },
+              ],
+              "from": null,
+              "where_clause": null,
+              "order_by": [],
               "span": {
-                "start": 27,
+                "start": 20,
                 "end": 34
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 34,
+                "end": 35
               }
             }
           ],
-          "from": null,
-          "where_clause": null,
-          "order_by": [],
+          "separator": null,
           "span": {
-            "start": 20,
-            "end": 35
+            "start": 0,
+            "end": 36
           }
         }
-      ]
+      ],
+      "span": {
+        "start": 0,
+        "end": 36
+      }
     },
     "tokens": [
       {

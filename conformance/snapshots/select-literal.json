@@ -7,7 +7,7 @@
     "dialect": "sqlserver-2025",
     "expected_acceptance": "accepted",
     "source_sha256": "b4e0497804e46e0a0b0b8c31975b062152d551bac49c3c2e80932567b4085dcd",
-    "observation_sha256": "52d5e6dd01651d15512c8130c0282b4671ed2a0ae8f04d81df8cae978e017cac",
+    "observation_sha256": "53af84ff7f43f241f456915d2ce035bd9f7a8fde60274778b6dd9bf6bb0daefd",
     "corpus_revision": "2026.12.1",
     "normalizer_revision": "public-neutral-normalizer-v2",
     "generated_at_utc": "2026-12-06T00:00:00Z",
@@ -23,35 +23,55 @@
   },
   "observation": {
     "ast": {
-      "statements": [
+      "batches": [
         {
-          "kind": "select",
-          "items": [
+          "statements": [
             {
-              "expression": {
-                "kind": "literal",
-                "literal_kind": "Number",
-                "text": "1",
-                "span": {
-                  "start": 7,
-                  "end": 8
+              "kind": "select",
+              "items": [
+                {
+                  "expression": {
+                    "kind": "literal",
+                    "literal_kind": "Number",
+                    "text": "1",
+                    "span": {
+                      "start": 7,
+                      "end": 8
+                    }
+                  },
+                  "span": {
+                    "start": 7,
+                    "end": 8
+                  }
                 }
-              },
+              ],
+              "from": null,
+              "where_clause": null,
+              "order_by": [],
               "span": {
-                "start": 7,
+                "start": 0,
                 "end": 8
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 8,
+                "end": 9
               }
             }
           ],
-          "from": null,
-          "where_clause": null,
-          "order_by": [],
+          "separator": null,
           "span": {
             "start": 0,
-            "end": 9
+            "end": 10
           }
         }
-      ]
+      ],
+      "span": {
+        "start": 0,
+        "end": 10
+      }
     },
     "tokens": [
       {

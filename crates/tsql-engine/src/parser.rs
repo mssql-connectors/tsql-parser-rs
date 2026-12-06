@@ -128,9 +128,8 @@ impl<'a> ParserState<'a> {
             return false;
         }
         let token = self.current();
-        let line_start = self.source.text[..token.span.start]
-            .rfind('\n')
-            .map_or(0, |index| index + 1);
+        let prefix = &self.source.text[..token.span.start];
+        let line_start = prefix.rfind(['\r', '\n']).map_or(0, |index| index + 1);
         self.source.text[line_start..token.span.start]
             .chars()
             .all(|character| character.is_ascii_whitespace() && character != '\n')

@@ -71,8 +71,34 @@ fn generator_command_runs_the_complete_supported_pipeline() {
         .expect("run CLI");
 
     assert!(output.status.success());
-    assert_eq!(text(&output.stdout), "SELECT (1 + 2) * 3\n");
+    assert_eq!(text(&output.stdout), "SELECT (1 + 2) * 3;\n");
     assert_eq!(output.stderr.len(), 0);
+}
+
+#[test]
+fn cli_parses_and_generates_multiple_batches_and_repeated_go() {
+    let sql = "SELECT 1;\nGO 2\nSELECT 2";
+    let parsed = cli().args(["parse", sql]).output().expect("run parser");
+    assert!(parsed.status.success(), "{}", text(&parsed.stderr));
+    assert_eq!(text(&parsed.stdout), "parsed 2 statement(s)\n");
+
+    let generated = cli()
+        .args(["generate", sql])
+        .output()
+        .expect("run generator");
+    assert!(generated.status.success(), "{}", text(&generated.stderr));
+    assert_eq!(text(&generated.stdout), "SELECT 1;\nGO 2\nSELECT 2\n");
+}
+
+#[test]
+fn cli_reports_invalid_go_repeat_but_keeps_recovering() {
+    let output = cli()
+        .args(["parse", "SELECT 1\nGO 0\nSELECT 2"])
+        .output()
+        .expect("run parser");
+
+    assert!(!output.status.success());
+    assert!(text(&output.stderr).contains("PARSER_INVALID_GO_REPEAT"));
 }
 
 #[test]

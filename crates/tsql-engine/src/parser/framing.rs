@@ -150,7 +150,7 @@ impl ParserState<'_> {
 fn parse_repeat_tail(tail: &str, base: usize) -> (Option<u32>, usize, bool) {
     let leading = tail.len() - tail.trim_start_matches(is_horizontal_space).len();
     let content = &tail[leading..];
-    if content.is_empty() || content.starts_with("--") || content.starts_with("/*") {
+    if content.is_empty() || comment_tail_only(content) {
         return (None, base + leading, true);
     }
 
@@ -164,15 +164,50 @@ fn parse_repeat_tail(tail: &str, base: usize) -> (Option<u32>, usize, bool) {
         .filter(|count| *count > 0);
     let suffix = &content[digits..];
     let suffix_trimmed = suffix.trim_start_matches(is_horizontal_space);
-    let valid_suffix = suffix_trimmed.is_empty()
-        || suffix_trimmed.starts_with("--")
-        || suffix_trimmed.starts_with("/*");
+    let valid_suffix = comment_tail_only(suffix_trimmed);
     let valid = count.is_some() && valid_suffix;
     (
         if valid { count } else { None },
         base + leading + digits,
         valid,
     )
+}
+
+fn comment_tail_only(mut tail: &str) -> bool {
+    loop {
+        tail = tail.trim_start_matches(is_horizontal_space);
+        if tail.is_empty() || tail.starts_with("--") {
+            return true;
+        }
+        if !tail.starts_with("/*") {
+            return false;
+        }
+
+        let mut depth = 1_u32;
+        let mut offset = 2;
+        loop {
+            if offset >= tail.len() {
+                return false;
+            }
+            if tail[offset..].starts_with("/*") {
+                depth = depth.saturating_add(1);
+                offset += 2;
+            } else if tail[offset..].starts_with("*/") {
+                offset += 2;
+                depth -= 1;
+                if depth == 0 {
+                    tail = &tail[offset..];
+                    break;
+                }
+            } else {
+                offset += tail[offset..]
+                    .chars()
+                    .next()
+                    .expect("offset is in bounds")
+                    .len_utf8();
+            }
+        }
+    }
 }
 
 fn is_horizontal_space(character: char) -> bool {

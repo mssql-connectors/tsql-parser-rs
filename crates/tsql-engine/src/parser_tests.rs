@@ -895,6 +895,13 @@ fn handles_comments_and_trivia_without_reclassifying_go() {
         Some(3)
     );
     assert!(output.diagnostics.is_empty());
+
+    for newline in ["\n", "\r", "\r\n"] {
+        let sql = format!("SELECT 1{newline}GO 2 /* repeat */{newline}SELECT 2");
+        let output = parse_text(&sql);
+        assert_eq!(output.script.batches.len(), 2, "newline {newline:?}");
+        assert_eq!(output.diagnostics.len(), 0, "newline {newline:?}");
+    }
 }
 
 #[test]
@@ -908,6 +915,11 @@ fn diagnoses_missing_and_invalid_go_repeat_counts() {
             "PARSER_INVALID_GO_REPEAT",
         ),
         ("GO +\nSELECT 1;", "PARSER_INVALID_GO_REPEAT"),
+        ("GO /* comment */ 2\nSELECT 1;", "PARSER_INVALID_GO_REPEAT"),
+        (
+            "GO 2 /* comment */ SELECT 1\nSELECT 2;",
+            "PARSER_INVALID_GO_REPEAT",
+        ),
     ];
 
     for (sql, code) in cases {

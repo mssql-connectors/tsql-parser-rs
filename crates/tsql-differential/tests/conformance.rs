@@ -176,7 +176,8 @@ fn unapproved_fixture_is_rejected() {
 fn normalization_drift_is_reported() {
     let corpus = TempCorpus::copy_committed();
     update_json(&corpus.snapshot("select-literal"), |value| {
-        value["observation"]["ast"]["statements"][0]["items"][0]["expression"]["text"] = "2".into();
+        value["observation"]["ast"]["batches"][0]["statements"][0]["items"][0]["expression"]
+            ["text"] = "2".into();
     });
 
     expect_error_contains(Corpus::load(corpus.manifest()), "observation hash drift");

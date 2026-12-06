@@ -7,7 +7,7 @@
     "dialect": "sqlserver-2025",
     "expected_acceptance": "rejected",
     "source_sha256": "990595b03e400d73db186d94d228755d3a67f8012acd16a660755a3d408a486b",
-    "observation_sha256": "014f1073583dddfb47d4e53010aefe30fad4ad24687d5786cc0ecc6d0bbda08a",
+    "observation_sha256": "462b7e3e8eef1218d32b2c6ba407445dfac2c9058aef8f6fc6fc28f0c6610e78",
     "corpus_revision": "2026.12.1",
     "normalizer_revision": "public-neutral-normalizer-v2",
     "generated_at_utc": "2026-12-06T00:00:00Z",
@@ -23,12 +23,25 @@
   },
   "observation": {
     "ast": {
-      "statements": [
+      "batches": [
         {
-          "kind": "unknown",
-          "span": null
+          "statements": [
+            {
+              "kind": "unknown",
+              "span": null
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 14
+          }
         }
-      ]
+      ],
+      "span": {
+        "start": 0,
+        "end": 14
+      }
     },
     "tokens": [
       {
