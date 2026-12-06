@@ -1,0 +1,216 @@
+{
+  "budget_policy": "report-only",
+  "commit": "e4c91ce292aab547fc9cec8b8fc5108e75a56464",
+  "observed_on_utc": "2026-12-06",
+  "platforms": {
+    "Linux-x86_64": [
+      {
+        "baseline_run": 1,
+        "elapsed_seconds": 1.500011602,
+        "fixture": "query-mix.sql",
+        "iterations": 50138,
+        "peak_rss_bytes": 3301376,
+        "requested_iterations": 5000,
+        "run": 1,
+        "statements": 150414,
+        "statements_per_second": 100275.2244045643,
+        "workflow_run_id": 47670603624
+      },
+      {
+        "baseline_run": 1,
+        "elapsed_seconds": 1.500011703,
+        "fixture": "query-mix.sql",
+        "iterations": 50196,
+        "peak_rss_bytes": 3264512,
+        "requested_iterations": 5000,
+        "run": 2,
+        "statements": 150588,
+        "statements_per_second": 100391.21674772694,
+        "workflow_run_id": 47670603624
+      },
+      {
+        "baseline_run": 1,
+        "elapsed_seconds": 1.500006556,
+        "fixture": "procedural-mix.sql",
+        "iterations": 126289,
+        "peak_rss_bytes": 3272704,
+        "requested_iterations": 5000,
+        "run": 1,
+        "statements": 378867,
+        "statements_per_second": 252576.89607057956,
+        "workflow_run_id": 47670603624
+      },
+      {
+        "baseline_run": 1,
+        "elapsed_seconds": 1.500004983,
+        "fixture": "procedural-mix.sql",
+        "iterations": 127630,
+        "peak_rss_bytes": 3223552,
+        "requested_iterations": 5000,
+        "run": 2,
+        "statements": 382890,
+        "statements_per_second": 255259.15202909696,
+        "workflow_run_id": 47670603624
+      },
+      {
+        "baseline_run": 2,
+        "elapsed_seconds": 1.500008275,
+        "fixture": "query-mix.sql",
+        "iterations": 55547,
+        "peak_rss_bytes": 3219456,
+        "requested_iterations": 5000,
+        "run": 1,
+        "statements": 166641,
+        "statements_per_second": 111093.38713481431,
+        "workflow_run_id": 47670847326
+      },
+      {
+        "baseline_run": 2,
+        "elapsed_seconds": 1.5000046729999998,
+        "fixture": "query-mix.sql",
+        "iterations": 55460,
+        "peak_rss_bytes": 3264512,
+        "requested_iterations": 5000,
+        "run": 2,
+        "statements": 166380,
+        "statements_per_second": 110919.65444830319,
+        "workflow_run_id": 47670847326
+      },
+      {
+        "baseline_run": 2,
+        "elapsed_seconds": 1.500005538,
+        "fixture": "procedural-mix.sql",
+        "iterations": 144377,
+        "peak_rss_bytes": 3305472,
+        "requested_iterations": 5000,
+        "run": 1,
+        "statements": 433131,
+        "statements_per_second": 288752.93392416794,
+        "workflow_run_id": 47670847326
+      },
+      {
+        "baseline_run": 2,
+        "elapsed_seconds": 1.500007383,
+        "fixture": "procedural-mix.sql",
+        "iterations": 143877,
+        "peak_rss_bytes": 3198976,
+        "requested_iterations": 5000,
+        "run": 2,
+        "statements": 431631,
+        "statements_per_second": 287752.5836817831,
+        "workflow_run_id": 47670847326
+      }
+    ],
+    "Windows-AMD64": [
+      {
+        "baseline_run": 1,
+        "elapsed_seconds": 1.5000379000000001,
+        "fixture": "query-mix.sql",
+        "iterations": 24446,
+        "peak_rss_bytes": 3874816,
+        "requested_iterations": 5000,
+        "run": 1,
+        "statements": 73338,
+        "statements_per_second": 48890.76469334541,
+        "workflow_run_id": 47670603624
+      },
+      {
+        "baseline_run": 1,
+        "elapsed_seconds": 1.5000487,
+        "fixture": "query-mix.sql",
+        "iterations": 25398,
+        "peak_rss_bytes": 3690496,
+        "requested_iterations": 5000,
+        "run": 2,
+        "statements": 76194,
+        "statements_per_second": 50794.35087674153,
+        "workflow_run_id": 47670603624
+      },
+      {
+        "baseline_run": 1,
+        "elapsed_seconds": 1.5000057,
+        "fixture": "procedural-mix.sql",
+        "iterations": 66537,
+        "peak_rss_bytes": 3424256,
+        "requested_iterations": 5000,
+        "run": 1,
+        "statements": 199611,
+        "statements_per_second": 133073.49432072157,
+        "workflow_run_id": 47670603624
+      },
+      {
+        "baseline_run": 1,
+        "elapsed_seconds": 1.5000121,
+        "fixture": "procedural-mix.sql",
+        "iterations": 67963,
+        "peak_rss_bytes": 3424256,
+        "requested_iterations": 5000,
+        "run": 2,
+        "statements": 203889,
+        "statements_per_second": 135924.90353911146,
+        "workflow_run_id": 47670603624
+      },
+      {
+        "baseline_run": 2,
+        "elapsed_seconds": 1.5000334,
+        "fixture": "query-mix.sql",
+        "iterations": 26663,
+        "peak_rss_bytes": 3977216,
+        "requested_iterations": 5000,
+        "run": 1,
+        "statements": 79989,
+        "statements_per_second": 53324.81263417201,
+        "workflow_run_id": 47670847326
+      },
+      {
+        "baseline_run": 2,
+        "elapsed_seconds": 1.5000611,
+        "fixture": "query-mix.sql",
+        "iterations": 26472,
+        "peak_rss_bytes": 3600384,
+        "requested_iterations": 5000,
+        "run": 2,
+        "statements": 79416,
+        "statements_per_second": 52941.84350224135,
+        "workflow_run_id": 47670847326
+      },
+      {
+        "baseline_run": 2,
+        "elapsed_seconds": 1.5000016999999999,
+        "fixture": "procedural-mix.sql",
+        "iterations": 67268,
+        "peak_rss_bytes": 3432448,
+        "requested_iterations": 5000,
+        "run": 1,
+        "statements": 201804,
+        "statements_per_second": 134535.8475260395,
+        "workflow_run_id": 47670847326
+      },
+      {
+        "baseline_run": 2,
+        "elapsed_seconds": 1.5000187999999999,
+        "fixture": "procedural-mix.sql",
+        "iterations": 67105,
+        "peak_rss_bytes": 3530752,
+        "requested_iterations": 5000,
+        "run": 2,
+        "statements": 201315,
+        "statements_per_second": 134208.3179224154,
+        "workflow_run_id": 47670847326
+      }
+    ]
+  },
+  "schema_version": 1,
+  "workflow_runs": [
+    {
+      "baseline_run": 1,
+      "id": 47670603624,
+      "url": "https://github.com/mssql-connectors/tsql-parser-rs/actions/runs/47670603624"
+    },
+    {
+      "baseline_run": 2,
+      "id": 47670847326,
+      "url": "https://github.com/mssql-connectors/tsql-parser-rs/actions/runs/47670847326"
+    }
+  ]
+}

@@ -211,7 +211,10 @@ versioned inputs; the JSON policy is intentionally report-only until two stable
 Linux and Windows CI baselines have been reviewed. A real local Windows/AMD64
 two-run observation is preserved in
 `fuzz/performance/baselines/windows-amd64-local.json`; it is not a universal
-budget.
+budget. Hosted observations from two successful workflow runs are preserved in
+`fuzz/performance/baselines/github-actions-2026-12-06.json`, with explicit
+per-platform, per-fixture report-only reference budgets in
+`fuzz/performance/budgets.json`.
 
 Acceptance criteria for release hardening are:
 
