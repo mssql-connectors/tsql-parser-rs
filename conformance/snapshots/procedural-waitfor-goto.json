@@ -1,0 +1,430 @@
+{
+  "manifest": {
+    "schema_version": 5,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 5,
+    "case_id": "procedural-waitfor-goto",
+    "dialect": "sqlserver-2025",
+    "expected_acceptance": "accepted",
+    "source_sha256": "3de30d3056b6cc3b26ba29ceeeedf5a0c54578dfb733cea3339725fef5b81a27",
+    "observation_sha256": "80186a3379451dc67310dfc9a5d73b4466cbc0eb18da010cc6e53539427fecd5",
+    "corpus_revision": "2026.12.6",
+    "normalizer_revision": "public-neutral-normalizer-v5",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "wait_for",
+              "wait_for_kind": "Delay",
+              "value": {
+                "kind": "literal",
+                "literal_kind": "String",
+                "text": "'00:00:01'",
+                "span": {
+                  "start": 14,
+                  "end": 24
+                }
+              },
+              "span": {
+                "start": 0,
+                "end": 24
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 24,
+                "end": 25
+              }
+            },
+            {
+              "kind": "if",
+              "condition": {
+                "kind": "binary",
+                "left": {
+                  "kind": "variable",
+                  "text": "@cancelled",
+                  "span": {
+                    "start": 29,
+                    "end": 39
+                  }
+                },
+                "operator": "Equal",
+                "right": {
+                  "kind": "literal",
+                  "literal_kind": "Number",
+                  "text": "1",
+                  "span": {
+                    "start": 42,
+                    "end": 43
+                  }
+                },
+                "span": {
+                  "start": 29,
+                  "end": 43
+                }
+              },
+              "then_branch": {
+                "kind": "goto",
+                "label": {
+                  "text": "cancelled",
+                  "span": {
+                    "start": 49,
+                    "end": 58
+                  }
+                },
+                "span": {
+                  "start": 44,
+                  "end": 58
+                }
+              },
+              "else_branch": null,
+              "span": {
+                "start": 26,
+                "end": 58
+              }
+            },
+            {
+              "kind": "wait_for",
+              "wait_for_kind": "Time",
+              "value": {
+                "kind": "literal",
+                "literal_kind": "String",
+                "text": "'12:00:00'",
+                "span": {
+                  "start": 73,
+                  "end": 83
+                }
+              },
+              "span": {
+                "start": 60,
+                "end": 83
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 83,
+                "end": 84
+              }
+            },
+            {
+              "kind": "label",
+              "label": {
+                "text": "cancelled",
+                "span": {
+                  "start": 85,
+                  "end": 94
+                }
+              },
+              "span": {
+                "start": 85,
+                "end": 95
+              }
+            },
+            {
+              "kind": "print",
+              "value": {
+                "kind": "literal",
+                "literal_kind": "String",
+                "text": "N'complete'",
+                "span": {
+                  "start": 102,
+                  "end": 113
+                }
+              },
+              "span": {
+                "start": 96,
+                "end": 113
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 113,
+                "end": 114
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 115
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 115
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "WAITFOR",
+        "start": 0,
+        "end": 7,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "DELAY",
+        "start": 8,
+        "end": 13,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 7,
+            "end": 8
+          }
+        ]
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "'00:00:01'",
+        "start": 14,
+        "end": 24,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 13,
+            "end": 14
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 24,
+        "end": 25,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "IF",
+        "start": 26,
+        "end": 28,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 25,
+            "end": 26
+          }
+        ]
+      },
+      {
+        "kind": "Variable",
+        "text": "@cancelled",
+        "start": 29,
+        "end": 39,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 28,
+            "end": 29
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 40,
+        "end": 41,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 39,
+            "end": 40
+          }
+        ]
+      },
+      {
+        "kind": "Number",
+        "text": "1",
+        "start": 42,
+        "end": 43,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 41,
+            "end": 42
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "GOTO",
+        "start": 44,
+        "end": 48,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 43,
+            "end": 44
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "cancelled",
+        "start": 49,
+        "end": 58,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 48,
+            "end": 49
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 58,
+        "end": 59,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "WAITFOR",
+        "start": 60,
+        "end": 67,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 59,
+            "end": 60
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TIME",
+        "start": 68,
+        "end": 72,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 67,
+            "end": 68
+          }
+        ]
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "'12:00:00'",
+        "start": 73,
+        "end": 83,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 72,
+            "end": 73
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 83,
+        "end": 84,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "cancelled",
+        "start": 85,
+        "end": 94,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 84,
+            "end": 85
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ":",
+        "start": 94,
+        "end": 95,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "PRINT",
+        "start": 96,
+        "end": 101,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 95,
+            "end": 96
+          }
+        ]
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "N'complete'",
+        "start": 102,
+        "end": 113,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 101,
+            "end": 102
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 113,
+        "end": 114,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 115,
+        "end": 115,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 114,
+            "end": 115
+          }
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

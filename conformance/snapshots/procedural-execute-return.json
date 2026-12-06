@@ -1,0 +1,245 @@
+{
+  "manifest": {
+    "schema_version": 5,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 5,
+    "case_id": "procedural-execute-return",
+    "dialect": "sqlserver-2025",
+    "expected_acceptance": "accepted",
+    "source_sha256": "3432a238be8e2deb2d685f2448ff520d924acf8a835ceb54ac7cf9c14e42c778",
+    "observation_sha256": "6bd74f1c0b8147a526e3e19342911c6558ef0db465177f9023a0a160f8f456c3",
+    "corpus_revision": "2026.12.6",
+    "normalizer_revision": "public-neutral-normalizer-v5",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "execute",
+              "execute": {
+                "procedure": {
+                  "parts": [
+                    {
+                      "text": "dbo",
+                      "span": {
+                        "start": 23,
+                        "end": 26
+                      }
+                    },
+                    {
+                      "text": "finish_job",
+                      "span": {
+                        "start": 27,
+                        "end": 37
+                      }
+                    }
+                  ],
+                  "span": {
+                    "start": 23,
+                    "end": 37
+                  }
+                },
+                "arguments": [
+                  {
+                    "parameter": {
+                      "text": "@job_id",
+                      "span": {
+                        "start": 38,
+                        "end": 45
+                      }
+                    },
+                    "value": {
+                      "kind": "variable",
+                      "text": "@job_id",
+                      "span": {
+                        "start": 48,
+                        "end": 55
+                      }
+                    },
+                    "output": false,
+                    "span": {
+                      "start": 38,
+                      "end": 55
+                    }
+                  }
+                ],
+                "span": {
+                  "start": 0,
+                  "end": 55
+                }
+              },
+              "return_status": {
+                "text": "@return_code",
+                "span": {
+                  "start": 8,
+                  "end": 20
+                }
+              },
+              "span": {
+                "start": 8,
+                "end": 55
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 55,
+                "end": 56
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 57
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 57
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "EXECUTE",
+        "start": 0,
+        "end": 7,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Variable",
+        "text": "@return_code",
+        "start": 8,
+        "end": 20,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 7,
+            "end": 8
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 21,
+        "end": 22,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 20,
+            "end": 21
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "dbo",
+        "start": 23,
+        "end": 26,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 22,
+            "end": 23
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 26,
+        "end": 27,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "finish_job",
+        "start": 27,
+        "end": 37,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Variable",
+        "text": "@job_id",
+        "start": 38,
+        "end": 45,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 37,
+            "end": 38
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 46,
+        "end": 47,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 45,
+            "end": 46
+          }
+        ]
+      },
+      {
+        "kind": "Variable",
+        "text": "@job_id",
+        "start": 48,
+        "end": 55,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 47,
+            "end": 48
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 55,
+        "end": 56,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 57,
+        "end": 57,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 56,
+            "end": 57
+          }
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

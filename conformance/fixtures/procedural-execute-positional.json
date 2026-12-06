@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "case_id": "procedural-execute-positional",
+  "sql_file": "sql/procedural-execute-positional.sql",
+  "snapshot_file": "snapshots/procedural-execute-positional.json",
+  "provenance_classification": "hand_authored",
+  "dialect": "sqlserver-2022",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 5,
+  "corpus_revision": "2026.12.6",
+  "source_sha256": "48fb0f068bf93ff8f0f53c4ec6d01e40b877118ded6a217c21460fb30dd89b75",
+  "expected_acceptance": "accepted",
+  "review": {
+    "status": "approved",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "ip_review_id": "public-ip-review-v1",
+    "reviewers": [
+      "repository-review"
+    ]
+  }
+}

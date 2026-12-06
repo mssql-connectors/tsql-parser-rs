@@ -1,0 +1,268 @@
+{
+  "manifest": {
+    "schema_version": 5,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 5,
+    "case_id": "procedural-execute-malformed",
+    "dialect": "sqlserver-2022",
+    "expected_acceptance": "rejected",
+    "source_sha256": "5fe27fb4ea52dfaff5f0360e5aac397fc193c98f9b922e9809490b25844c4602",
+    "observation_sha256": "9da34b3a76b3400f84ab0dd140372b9caaaf19894af5b390399d1fbee6adc617",
+    "corpus_revision": "2026.12.6",
+    "normalizer_revision": "public-neutral-normalizer-v5",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "execute",
+              "execute": {
+                "procedure": {
+                  "parts": [
+                    {
+                      "text": "dbo",
+                      "span": {
+                        "start": 8,
+                        "end": 11
+                      }
+                    },
+                    {
+                      "text": "process_item",
+                      "span": {
+                        "start": 12,
+                        "end": 24
+                      }
+                    }
+                  ],
+                  "span": {
+                    "start": 8,
+                    "end": 24
+                  }
+                },
+                "arguments": [],
+                "span": {
+                  "start": 0,
+                  "end": 24
+                }
+              },
+              "return_status": null,
+              "span": {
+                "start": 0,
+                "end": 24
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 31,
+                "end": 32
+              }
+            },
+            {
+              "kind": "select",
+              "with_clause": null,
+              "modifier": null,
+              "top": null,
+              "items": [
+                {
+                  "expression": {
+                    "kind": "literal",
+                    "literal_kind": "String",
+                    "text": "'after recovery'",
+                    "span": {
+                      "start": 40,
+                      "end": 56
+                    }
+                  },
+                  "alias": null,
+                  "span": {
+                    "start": 40,
+                    "end": 56
+                  }
+                }
+              ],
+              "into": null,
+              "from": [],
+              "where_clause": null,
+              "group_by": [],
+              "having": null,
+              "set_operands": [],
+              "order_by": [],
+              "offset_fetch": null,
+              "for_clause": null,
+              "option": [],
+              "span": {
+                "start": 33,
+                "end": 56
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 56,
+                "end": 57
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 58
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 58
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "EXECUTE",
+        "start": 0,
+        "end": 7,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "dbo",
+        "start": 8,
+        "end": 11,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 7,
+            "end": 8
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 11,
+        "end": 12,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "process_item",
+        "start": 12,
+        "end": 24,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Variable",
+        "text": "@id",
+        "start": 25,
+        "end": 28,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 24,
+            "end": 25
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 29,
+        "end": 30,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 28,
+            "end": 29
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 31,
+        "end": 32,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 30,
+            "end": 31
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "SELECT",
+        "start": 33,
+        "end": 39,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 32,
+            "end": 33
+          }
+        ]
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "'after recovery'",
+        "start": 40,
+        "end": 56,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 39,
+            "end": 40
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 56,
+        "end": 57,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 58,
+        "end": 58,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 57,
+            "end": 58
+          }
+        ]
+      }
+    ],
+    "diagnostics": [
+      {
+        "severity": "Error",
+        "code": "PARSER_EXPECTED_EXPRESSION",
+        "start": 31,
+        "end": 32
+      }
+    ]
+  }
+}

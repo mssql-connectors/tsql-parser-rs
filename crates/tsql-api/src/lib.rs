@@ -205,6 +205,7 @@ fn walk_batch(visitor: &mut dyn AstVisitor, batch: &Batch) {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn walk_statement(visitor: &mut dyn AstVisitor, statement: &Statement) {
     visitor.visit_statement(statement);
     match statement {
@@ -336,10 +337,12 @@ fn walk_declare_statement(visitor: &mut dyn AstVisitor, statement: &DeclareState
                 ..
             } => {
                 visitor.visit_identifier(name);
-                visitor.visit_data_type(data_type);
-                walk_name(visitor, &data_type.name);
-                for argument in &data_type.arguments {
-                    walk_expression(visitor, argument);
+                if let Some(data_type) = data_type {
+                    visitor.visit_data_type(data_type);
+                    walk_name(visitor, &data_type.name);
+                    for argument in &data_type.arguments {
+                        walk_expression(visitor, argument);
+                    }
                 }
                 if let Some(value) = value {
                     walk_expression(visitor, value);
@@ -367,6 +370,9 @@ fn walk_execute_source(visitor: &mut dyn AstVisitor, source: &ExecuteSource) {
             visitor.visit_identifier(parameter);
         }
         walk_expression(visitor, &argument.value);
+    }
+    if let Some(server) = &source.at_server {
+        walk_name(visitor, server);
     }
 }
 
@@ -1064,6 +1070,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn visitor_dispatches_every_expression_and_select_surface() {
         let span = Span::empty(4);
         let literal = || {

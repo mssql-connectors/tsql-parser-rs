@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "case_id": "procedural-insert-exec",
+  "sql_file": "sql/procedural-insert-exec.sql",
+  "snapshot_file": "snapshots/procedural-insert-exec.json",
+  "provenance_classification": "hand_authored",
+  "dialect": "sqlserver-2022",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 5,
+  "corpus_revision": "2026.12.6",
+  "source_sha256": "ef622adc66fb5937f98b70e0b68cc61fd7a87566765698d26ea687f70de76101",
+  "expected_acceptance": "accepted",
+  "review": {
+    "status": "approved",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "ip_review_id": "public-ip-review-v1",
+    "reviewers": [
+      "repository-review"
+    ]
+  }
+}

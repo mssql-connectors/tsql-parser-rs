@@ -53,6 +53,7 @@ impl ParserState<'_> {
         })
     }
 
+    #[allow(clippy::too_many_lines)]
     pub(super) fn parse_statement(&mut self) -> Result<Statement, EngineError> {
         if self.at_keyword("SELECT") {
             return self.parse_select().map(Statement::Select);
@@ -82,7 +83,7 @@ impl ParserState<'_> {
             return self.parse_return_statement();
         }
         if self.starts_transaction() {
-            return self.parse_transaction_statement();
+            return Ok(self.parse_transaction_statement());
         }
         if self.at_keyword("BEGIN") && self.peek_keyword(1, "TRY") {
             return self.parse_try_statement();
@@ -116,7 +117,7 @@ impl ParserState<'_> {
             return self.parse_waitfor_statement();
         }
         if self.at_keyword("GOTO") {
-            return self.parse_goto_statement();
+            return Ok(self.parse_goto_statement());
         }
         if self.at_keyword("EXEC") || self.at_keyword("EXECUTE") {
             return self.parse_execute_statement();
@@ -128,7 +129,7 @@ impl ParserState<'_> {
             return self.parse_cursor_statement();
         }
         if self.at_identifier() && self.peek_punctuation(1, ":") {
-            return self.parse_label_statement();
+            return Ok(self.parse_label_statement());
         }
         if self.at_keyword("WITH") {
             let with_clause = self.parse_with_clause()?;

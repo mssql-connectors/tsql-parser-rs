@@ -1,6 +1,6 @@
 {
   "case_id": "merge-values-source",
-  "corpus_revision": "2026.12.5",
+  "corpus_revision": "2026.12.6",
   "dialect": "sqlserver-2022",
   "expected_acceptance": "accepted",
   "profile_id": "public-neutral-v1",

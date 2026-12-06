@@ -1,0 +1,254 @@
+{
+  "manifest": {
+    "schema_version": 5,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 5,
+    "case_id": "procedural-execute-positional",
+    "dialect": "sqlserver-2022",
+    "expected_acceptance": "accepted",
+    "source_sha256": "48fb0f068bf93ff8f0f53c4ec6d01e40b877118ded6a217c21460fb30dd89b75",
+    "observation_sha256": "eca5fc130ae881b974bc7f3914f0f1b328f34523ba95dd86cd9ed9042125de02",
+    "corpus_revision": "2026.12.6",
+    "normalizer_revision": "public-neutral-normalizer-v5",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "execute",
+              "execute": {
+                "procedure": {
+                  "parts": [
+                    {
+                      "text": "dbo",
+                      "span": {
+                        "start": 5,
+                        "end": 8
+                      }
+                    },
+                    {
+                      "text": "process_values",
+                      "span": {
+                        "start": 9,
+                        "end": 23
+                      }
+                    }
+                  ],
+                  "span": {
+                    "start": 5,
+                    "end": 23
+                  }
+                },
+                "arguments": [
+                  {
+                    "parameter": null,
+                    "value": {
+                      "kind": "literal",
+                      "literal_kind": "Number",
+                      "text": "1",
+                      "span": {
+                        "start": 24,
+                        "end": 25
+                      }
+                    },
+                    "output": false,
+                    "span": {
+                      "start": 24,
+                      "end": 25
+                    }
+                  },
+                  {
+                    "parameter": null,
+                    "value": {
+                      "kind": "literal",
+                      "literal_kind": "String",
+                      "text": "N'two'",
+                      "span": {
+                        "start": 27,
+                        "end": 33
+                      }
+                    },
+                    "output": false,
+                    "span": {
+                      "start": 27,
+                      "end": 33
+                    }
+                  },
+                  {
+                    "parameter": null,
+                    "value": {
+                      "kind": "literal",
+                      "literal_kind": "Null",
+                      "text": "NULL",
+                      "span": {
+                        "start": 35,
+                        "end": 39
+                      }
+                    },
+                    "output": false,
+                    "span": {
+                      "start": 35,
+                      "end": 39
+                    }
+                  }
+                ],
+                "span": {
+                  "start": 0,
+                  "end": 39
+                }
+              },
+              "return_status": null,
+              "span": {
+                "start": 0,
+                "end": 39
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 39,
+                "end": 40
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 41
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 41
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "EXEC",
+        "start": 0,
+        "end": 4,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "dbo",
+        "start": 5,
+        "end": 8,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 4,
+            "end": 5
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 8,
+        "end": 9,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "process_values",
+        "start": 9,
+        "end": 23,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Number",
+        "text": "1",
+        "start": 24,
+        "end": 25,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 23,
+            "end": 24
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 25,
+        "end": 26,
+        "leading_trivia": []
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "N'two'",
+        "start": 27,
+        "end": 33,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 26,
+            "end": 27
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 33,
+        "end": 34,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "NULL",
+        "start": 35,
+        "end": 39,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 34,
+            "end": 35
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 39,
+        "end": 40,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 41,
+        "end": 41,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 40,
+            "end": 41
+          }
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

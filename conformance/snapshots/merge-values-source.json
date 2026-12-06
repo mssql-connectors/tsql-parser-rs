@@ -1,7 +1,7 @@
 {
   "manifest": {
     "case_id": "merge-values-source",
-    "corpus_revision": "2026.12.5",
+    "corpus_revision": "2026.12.6",
     "dialect": "sqlserver-2022",
     "expected_acceptance": "accepted",
     "generated_at_utc": "2026-12-06T00:00:00Z",

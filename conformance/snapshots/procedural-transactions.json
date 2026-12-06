@@ -1,0 +1,608 @@
+{
+  "manifest": {
+    "schema_version": 5,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 5,
+    "case_id": "procedural-transactions",
+    "dialect": "sqlserver-2022",
+    "expected_acceptance": "accepted",
+    "source_sha256": "29a0357f0f0ef9d84355b726929206e468fcc7e3d7d569d74c9bc4459177de69",
+    "observation_sha256": "40c49b686c7f62fa705883d19751a78ad5d13e8da56cfb2c25485acbc1698913",
+    "corpus_revision": "2026.12.6",
+    "normalizer_revision": "public-neutral-normalizer-v5",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "transaction",
+              "action": "Begin",
+              "name": {
+                "text": "work",
+                "span": {
+                  "start": 18,
+                  "end": 22
+                }
+              },
+              "span": {
+                "start": 0,
+                "end": 22
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 22,
+                "end": 23
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Save",
+              "name": {
+                "text": "checkpoint_one",
+                "span": {
+                  "start": 41,
+                  "end": 55
+                }
+              },
+              "span": {
+                "start": 24,
+                "end": 55
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 55,
+                "end": 56
+              }
+            },
+            {
+              "kind": "update",
+              "with_clause": null,
+              "top": null,
+              "target": {
+                "name": {
+                  "parts": [
+                    {
+                      "text": "dbo",
+                      "span": {
+                        "start": 64,
+                        "end": 67
+                      }
+                    },
+                    {
+                      "text": "items",
+                      "span": {
+                        "start": 68,
+                        "end": 73
+                      }
+                    }
+                  ],
+                  "span": {
+                    "start": 64,
+                    "end": 73
+                  }
+                },
+                "alias": null,
+                "hints": [],
+                "span": {
+                  "start": 64,
+                  "end": 73
+                }
+              },
+              "assignments": [
+                {
+                  "target": {
+                    "parts": [
+                      {
+                        "text": "active",
+                        "span": {
+                          "start": 78,
+                          "end": 84
+                        }
+                      }
+                    ],
+                    "span": {
+                      "start": 78,
+                      "end": 84
+                    }
+                  },
+                  "operator": "Set",
+                  "value": {
+                    "kind": "literal",
+                    "literal_kind": "Number",
+                    "text": "0",
+                    "span": {
+                      "start": 87,
+                      "end": 88
+                    }
+                  },
+                  "span": {
+                    "start": 78,
+                    "end": 88
+                  }
+                }
+              ],
+              "output": null,
+              "from": [],
+              "where_clause": {
+                "kind": "binary",
+                "left": {
+                  "kind": "name",
+                  "name": {
+                    "parts": [
+                      {
+                        "text": "id",
+                        "span": {
+                          "start": 95,
+                          "end": 97
+                        }
+                      }
+                    ],
+                    "span": {
+                      "start": 95,
+                      "end": 97
+                    }
+                  }
+                },
+                "operator": "Equal",
+                "right": {
+                  "kind": "variable",
+                  "text": "@id",
+                  "span": {
+                    "start": 100,
+                    "end": 103
+                  }
+                },
+                "span": {
+                  "start": 95,
+                  "end": 103
+                }
+              },
+              "option": [],
+              "span": {
+                "start": 57,
+                "end": 103
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 103,
+                "end": 104
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Rollback",
+              "name": {
+                "text": "checkpoint_one",
+                "span": {
+                  "start": 126,
+                  "end": 140
+                }
+              },
+              "span": {
+                "start": 105,
+                "end": 140
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 140,
+                "end": 141
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": null,
+              "span": {
+                "start": 142,
+                "end": 165
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 165,
+                "end": 166
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 167
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 167
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "BEGIN",
+        "start": 0,
+        "end": 5,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRANSACTION",
+        "start": 6,
+        "end": 17,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 5,
+            "end": 6
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "work",
+        "start": 18,
+        "end": 22,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 17,
+            "end": 18
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 22,
+        "end": 23,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "SAVE",
+        "start": 24,
+        "end": 28,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 23,
+            "end": 24
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRANSACTION",
+        "start": 29,
+        "end": 40,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 28,
+            "end": 29
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "checkpoint_one",
+        "start": 41,
+        "end": 55,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 40,
+            "end": 41
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 55,
+        "end": 56,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "UPDATE",
+        "start": 57,
+        "end": 63,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 56,
+            "end": 57
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "dbo",
+        "start": 64,
+        "end": 67,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 63,
+            "end": 64
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 67,
+        "end": 68,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "items",
+        "start": 68,
+        "end": 73,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "SET",
+        "start": 74,
+        "end": 77,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 73,
+            "end": 74
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "active",
+        "start": 78,
+        "end": 84,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 77,
+            "end": 78
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 85,
+        "end": 86,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 84,
+            "end": 85
+          }
+        ]
+      },
+      {
+        "kind": "Number",
+        "text": "0",
+        "start": 87,
+        "end": 88,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 86,
+            "end": 87
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WHERE",
+        "start": 89,
+        "end": 94,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 88,
+            "end": 89
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "id",
+        "start": 95,
+        "end": 97,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 94,
+            "end": 95
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 98,
+        "end": 99,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 97,
+            "end": 98
+          }
+        ]
+      },
+      {
+        "kind": "Variable",
+        "text": "@id",
+        "start": 100,
+        "end": 103,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 99,
+            "end": 100
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 103,
+        "end": 104,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "ROLLBACK",
+        "start": 105,
+        "end": 113,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 104,
+            "end": 105
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRANSACTION",
+        "start": 114,
+        "end": 125,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 113,
+            "end": 114
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "checkpoint_one",
+        "start": 126,
+        "end": 140,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 125,
+            "end": 126
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 140,
+        "end": 141,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 142,
+        "end": 148,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 141,
+            "end": 142
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRANSACTION",
+        "start": 149,
+        "end": 160,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 148,
+            "end": 149
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "work",
+        "start": 161,
+        "end": 165,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 160,
+            "end": 161
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 165,
+        "end": 166,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 167,
+        "end": 167,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 166,
+            "end": 167
+          }
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

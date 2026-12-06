@@ -72,14 +72,15 @@ Status terms:
   denominator.
 - `unsupported`: explicit error/diagnostic; no fabricated AST.
 
-The committed corpus has 34 reviewed fixtures across SQL Server 2022 and 2025.
+The committed corpus has 52 reviewed fixtures across SQL Server 2022 and 2025.
 It covers the frozen framing cases, INSERT/VALUES/OUTPUT, UPDATE/DELETE/MERGE
-including invalid forms and recovery, plus original query fixtures for operators, functions and
+including invalid forms and recovery, 18 original procedural/EXEC/cursor fixtures,
+plus original query fixtures for operators, functions and
 casts, predicates and subqueries, windows, CTE/set operations, joins/APPLY,
 PIVOT/UNPIVOT, projections/grouping, query tails, and malformed recovery.
 
-The current parser-support profile is `parser-query-dml-v1`, layered on
-`parser-core-batching-v1`. It freezes:
+The current parser-support profile is `parser-procedural-v1`, layered on
+`parser-query-dml-v1` and `parser-core-batching-v1`. It freezes:
 
 - `Script -> Batch -> Statement` as the public ownership model;
 - a batch's optional case-insensitive, line-leading `GO` separator with an
@@ -89,9 +90,11 @@ The current parser-support profile is `parser-query-dml-v1`, layered on
 - source byte spans on scripts, batches, separators, statements, and expressions;
 - exact lexer token/trivia preservation and deterministic parser recovery; and
 - the complete query/expression AST and the declared INSERT/VALUES/OUTPUT slice,
-  with table/query/JSON/XML options and every other statement family returning
-  an explicit error; and
-- schema 5 semantic conformance observations for all public query and DML nodes.
+  with table/query/JSON/XML options, the procedural/control-flow AST, shared
+  standalone/INSERT EXEC grammar, and common cursor lifecycle grammar, with all
+  undeclared variants returning an explicit error; and
+- schema 5 semantic conformance observations for all public query, DML, EXEC,
+  procedural, transaction, and cursor nodes.
 
 | Family | SQL Server 2022 | SQL Server 2025 | Completion criterion |
 | --- | --- | --- | --- |
@@ -103,7 +106,7 @@ The current parser-support profile is `parser-query-dml-v1`, layered on
 | Current `SELECT` slice | implemented | implemented | multiple semicolon-delimited or boundary-delimited statements, expression list, one `FROM` name, `WHERE`, `ORDER BY`, diagnostics, no unsupported AST fabrication |
 | Current generator | implemented | implemented | all profile AST variants represented by supported grammar, including batches, `GO`, repeat counts, semicolons; unsupported/error variants fail |
 | Visitor for current AST | implemented | implemented | scripts, batches, separators, statements, selects, expressions, names, and identifiers reached once in deterministic pre-order |
-| Reviewed conformance/snapshots | implemented | implemented | schema 4 semantic AST, token/trivia/spans/diagnostics, hashes/reviews/profile/inventory validated |
+| Reviewed conformance/snapshots | implemented | implemented | schema 5 semantic AST, token/trivia/spans/diagnostics, hashes/reviews/profile/inventory validated |
 | Script/batches and `GO` | implemented | implemented | `parser-core-batching-v1`: LF/CRLF/CR boundaries, case-insensitive `GO`, positive repeat counts, comments/strings/identifiers excluded, deterministic recovery and spans |
 | SELECT: modifiers/aliases/wildcards | implemented | implemented | `ALL`, `DISTINCT`, `TOP`, aliases, wildcard qualification, `INTO`, `OPTION` |
 | SELECT: grouping/query combination | implemented | implemented | `GROUP BY`, `HAVING`, `UNION`, `INTERSECT`, `EXCEPT`, nested/subqueries, set semantics |
@@ -111,17 +114,17 @@ The current parser-support profile is `parser-query-dml-v1`, layered on
 | Expressions: complete operators | implemented | implemented | unary/bitwise/arithmetic/comparison/logical, predicates, `IN`/`BETWEEN`/`LIKE`/`EXISTS`/`CASE` |
 | Expressions: calls/types/collections | implemented | implemented | multipart calls, `CAST`/`CONVERT`, subqueries, `COLLATE`, `AT TIME ZONE`, JSON extraction operator |
 | CTE/window/analytic query forms | implemented | implemented | nonrecursive CTEs, window clauses, analytic calls, ordering frames |
-| Variables/assignments | unsupported | unsupported | local/global variables, `DECLARE`, `SET`, `SELECT` assignment, compound assignment |
+| Variables/assignments | implemented | implemented | local variables, `DECLARE`, variable/compound `SET`, and `SELECT` assignment; SET-option configuration remains explicit unsupported |
 | DML: INSERT/VALUES/OUTPUT | implemented | implemented | targets/column lists, `TOP`, CTEs, single/multi-row/default values, SELECT and comma-delimited EXEC sources, OUTPUT/OUTPUT INTO, query options, spans/recovery/generation/round trip |
 | DML: UPDATE/DELETE | implemented | implemented | join targets, assignments, DELETE/UPDATE forms, hints, OUTPUT, options, recovery, generation, visitor and round trip |
 | DML: MERGE | implemented | implemented | target/source, ON predicate, conditional WHEN clauses, valid action/category pairs, VALUES sources, OUTPUT, options, terminator diagnostics, generation and round trip |
 | DDL/schema/program objects | unsupported | unsupported | database/schema/table/view/index/sequence/synonym/type constraints and object options |
 | Security/permissions | unsupported | unsupported | principals, roles, `GRANT`/`DENY`/`REVOKE`, application/role/database principals |
-| Transactions/concurrency | unsupported | unsupported | transaction/savepoint families, locking/concurrency table/query options |
-| Control flow/procedural batches | unsupported | unsupported | `BEGIN/END`, `IF`, `WHILE`, `BREAK`, `CONTINUE`, `RETURN`, `GOTO`, `WAITFOR`, `THROW` |
-| Error handling/dynamic execution | unsupported | unsupported | `TRY/CATCH`, error functions, `EXEC`/`EXECUTE`, dynamic command/string forms |
+| Transactions/concurrency | implemented | implemented | BEGIN/COMMIT/ROLLBACK/SAVE transaction families; distributed, mark and table locking variants remain explicit unsupported |
+| Control flow/procedural batches | implemented | implemented | nested `BEGIN/END`, `IF`, `WHILE`, `BREAK`, `CONTINUE`, `RETURN`, `GOTO`, labels, and WAITFOR DELAY/TIME with recovery and generation |
+| Error handling/dynamic execution | implemented | implemented | `TRY/CATCH`, `THROW`, `RAISERROR`, stored/dynamic EXEC, return status, named/positional/OUTPUT parameters, and shared INSERT/EXEC |
 | Stored programs and triggers | unsupported | unsupported | create/alter/drop procedures/functions/triggers, parameters, defaults and CLR shapes |
-| Cursors | unsupported | unsupported | declaration/open/fetch/close/deallocate and cursor option variations |
+| Cursors | implemented | implemented | variable/named declaration, local/global and common options, OPEN/FETCH/CLOSE/DEALLOCATE; CURRENT OF remains explicit unsupported |
 | Bulk/import/export/utility | unsupported | unsupported | `BULK INSERT`, `OPENROWSET/BULK`, backup/restore/DBCC and parser-declared utility scope |
 | Type-version features | unsupported | unsupported | temporal, JSON, XML, graph, spatial/hierarchy/geography families and 2022/2025 gates |
 | Query generation/round trip | implemented | implemented | every query AST variant, precedence, semantics, idempotence and visitor equality |
@@ -181,11 +184,11 @@ P2/P3/P4/P5/P9 ---------------------> P10 full fidelity/support declaration
 | P2A | SELECT projections and table/query sources | P1 | complete: aliases, wildcard, joins, derived/query/function sources, hints, subqueries and corpus pass |
 | P2B | Expression/predicate/type/function grammar | P1 | complete: expression family, precedence/associativity, calls/casts/predicates/`CASE` pass |
 | P2C | CTE/window/group/set query grammar | P2A/P2B | complete: CTE, grouping, windows, set operations and nested queries pass |
-| P3A | INSERT/VALUES/OUTPUT | P1/P2B | complete: insert forms, values, target/source/CTE/output, generation and reviewed corpus cases pass; broader shared EXECUTE grammar is tracked by #6 |
+| P3A | INSERT/VALUES/OUTPUT | P1/P2B | complete: insert forms, values, target/source/CTE/output, generation, shared EXECUTE grammar, and reviewed corpus cases pass (#6 evidence included in the P4 corpus) |
 | P3B | UPDATE/DELETE/MERGE/OUTPUT | P1/P2B | complete: join/query targets, assignments, MERGE actions, hints, output, terminators, recovery and generation pass |
-| P4A | Variables, assignments and control flow | P1/P2B | declaration/set/select assignment, blocks, branches, loops and labels pass |
-| P4B | TRY/CATCH, errors, transactions and dynamic execution | P4A | transaction/savepoint, errors, EXECUTE and deterministic recovery pass |
-| P4C | Cursors and utility control constructs | P4A | cursor lifecycle/options and `WAITFOR`/return/print families pass |
+| P4A | Variables, assignments and control flow | P1/P2B | complete: declaration/set/select assignment, blocks, branches, loops, labels, visitor/generator and both profile corpora pass |
+| P4B | TRY/CATCH, errors, transactions and dynamic execution | P4A | complete: transaction/savepoint, errors, shared standalone/INSERT EXEC, and deterministic recovery pass |
+| P4C | Cursors and utility control constructs | P4A | complete: common cursor lifecycle/options and `WAITFOR`/return/print families pass; deferred forms are explicit and tested |
 | P5A | Tables, schemas and database objects | P1/P2B | create/alter/drop families for schema/table/index/type/constraint options pass |
 | P5B | Views, sequences, synonyms and storage/query objects | P5A | object definitions, options, query bodies and version variants pass |
 | P5C | Procedures, functions and triggers | P4A/P5A | parameter/return/body/options and programmable object families pass |

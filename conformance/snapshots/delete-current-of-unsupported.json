@@ -1,7 +1,7 @@
 {
   "manifest": {
     "case_id": "delete-current-of-unsupported",
-    "corpus_revision": "2026.12.5",
+    "corpus_revision": "2026.12.6",
     "dialect": "sqlserver-2025",
     "expected_acceptance": "rejected",
     "generated_at_utc": "2026-12-06T00:00:00Z",

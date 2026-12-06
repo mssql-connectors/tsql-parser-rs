@@ -1,0 +1,279 @@
+{
+  "manifest": {
+    "schema_version": 5,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 5,
+    "case_id": "procedural-execute-output",
+    "dialect": "sqlserver-2022",
+    "expected_acceptance": "accepted",
+    "source_sha256": "587bb214a76e7eed94d27e585eab1b802bd3e518cb1697f0070417ee3e006648",
+    "observation_sha256": "2da258d8ea42dcdd462d7ecba66854804045641eb9679dbc23772e80bc4b1989",
+    "corpus_revision": "2026.12.6",
+    "normalizer_revision": "public-neutral-normalizer-v5",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "execute",
+              "execute": {
+                "procedure": {
+                  "parts": [
+                    {
+                      "text": "dbo",
+                      "span": {
+                        "start": 5,
+                        "end": 8
+                      }
+                    },
+                    {
+                      "text": "read_status",
+                      "span": {
+                        "start": 9,
+                        "end": 20
+                      }
+                    }
+                  ],
+                  "span": {
+                    "start": 5,
+                    "end": 20
+                  }
+                },
+                "arguments": [
+                  {
+                    "parameter": null,
+                    "value": {
+                      "kind": "variable",
+                      "text": "@id",
+                      "span": {
+                        "start": 21,
+                        "end": 24
+                      }
+                    },
+                    "output": false,
+                    "span": {
+                      "start": 21,
+                      "end": 24
+                    }
+                  },
+                  {
+                    "parameter": null,
+                    "value": {
+                      "kind": "variable",
+                      "text": "@status",
+                      "span": {
+                        "start": 26,
+                        "end": 33
+                      }
+                    },
+                    "output": true,
+                    "span": {
+                      "start": 26,
+                      "end": 40
+                    }
+                  },
+                  {
+                    "parameter": null,
+                    "value": {
+                      "kind": "variable",
+                      "text": "@message",
+                      "span": {
+                        "start": 42,
+                        "end": 50
+                      }
+                    },
+                    "output": true,
+                    "span": {
+                      "start": 42,
+                      "end": 57
+                    }
+                  }
+                ],
+                "span": {
+                  "start": 0,
+                  "end": 57
+                }
+              },
+              "return_status": null,
+              "span": {
+                "start": 0,
+                "end": 57
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 57,
+                "end": 58
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 59
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 59
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "EXEC",
+        "start": 0,
+        "end": 4,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "dbo",
+        "start": 5,
+        "end": 8,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 4,
+            "end": 5
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 8,
+        "end": 9,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "read_status",
+        "start": 9,
+        "end": 20,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Variable",
+        "text": "@id",
+        "start": 21,
+        "end": 24,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 20,
+            "end": 21
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 24,
+        "end": 25,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Variable",
+        "text": "@status",
+        "start": 26,
+        "end": 33,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 25,
+            "end": 26
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "OUTPUT",
+        "start": 34,
+        "end": 40,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 33,
+            "end": 34
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 40,
+        "end": 41,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Variable",
+        "text": "@message",
+        "start": 42,
+        "end": 50,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 41,
+            "end": 42
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "OUTPUT",
+        "start": 51,
+        "end": 57,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 50,
+            "end": 51
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 57,
+        "end": 58,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 59,
+        "end": 59,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 58,
+            "end": 59
+          }
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "case_id": "procedural-execute-malformed",
+  "sql_file": "sql/procedural-execute-malformed.sql",
+  "snapshot_file": "snapshots/procedural-execute-malformed.json",
+  "provenance_classification": "hand_authored",
+  "dialect": "sqlserver-2022",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 5,
+  "corpus_revision": "2026.12.6",
+  "source_sha256": "5fe27fb4ea52dfaff5f0360e5aac397fc193c98f9b922e9809490b25844c4602",
+  "expected_acceptance": "rejected",
+  "review": {
+    "status": "approved",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "ip_review_id": "public-ip-review-v1",
+    "reviewers": [
+      "repository-review"
+    ]
+  }
+}

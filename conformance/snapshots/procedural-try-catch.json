@@ -1,0 +1,546 @@
+{
+  "manifest": {
+    "schema_version": 5,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 5,
+    "case_id": "procedural-try-catch",
+    "dialect": "sqlserver-2025",
+    "expected_acceptance": "accepted",
+    "source_sha256": "e95ab3264f0f803086c95799becdd87e6e7ad6037a32c2e6bd2b561dc000dfd2",
+    "observation_sha256": "106f7a73efd791e7c91cd85da8e96d1ad7f3a87d26ad3724a14f0a78abe64beb",
+    "corpus_revision": "2026.12.6",
+    "normalizer_revision": "public-neutral-normalizer-v5",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "try_catch",
+              "try_block": {
+                "statements": [
+                  {
+                    "kind": "raiserror",
+                    "message": {
+                      "kind": "literal",
+                      "literal_kind": "String",
+                      "text": "N'Failure %d'",
+                      "span": {
+                        "start": 25,
+                        "end": 38
+                      }
+                    },
+                    "severity": {
+                      "kind": "literal",
+                      "literal_kind": "Number",
+                      "text": "16",
+                      "span": {
+                        "start": 40,
+                        "end": 42
+                      }
+                    },
+                    "state": {
+                      "kind": "literal",
+                      "literal_kind": "Number",
+                      "text": "1",
+                      "span": {
+                        "start": 44,
+                        "end": 45
+                      }
+                    },
+                    "arguments": [
+                      {
+                        "kind": "variable",
+                        "text": "@code",
+                        "span": {
+                          "start": 47,
+                          "end": 52
+                        }
+                      }
+                    ],
+                    "options": [
+                      {
+                        "text": "LOG",
+                        "span": {
+                          "start": 59,
+                          "end": 62
+                        }
+                      },
+                      {
+                        "text": "NOWAIT",
+                        "span": {
+                          "start": 64,
+                          "end": 70
+                        }
+                      }
+                    ],
+                    "span": {
+                      "start": 14,
+                      "end": 70
+                    }
+                  },
+                  {
+                    "kind": "empty",
+                    "span": {
+                      "start": 70,
+                      "end": 71
+                    }
+                  }
+                ],
+                "span": {
+                  "start": 0,
+                  "end": 75
+                }
+              },
+              "catch_block": {
+                "statements": [
+                  {
+                    "kind": "throw",
+                    "error_number": {
+                      "kind": "literal",
+                      "literal_kind": "Number",
+                      "text": "50001",
+                      "span": {
+                        "start": 102,
+                        "end": 107
+                      }
+                    },
+                    "message": {
+                      "kind": "literal",
+                      "literal_kind": "String",
+                      "text": "N'Caught failure'",
+                      "span": {
+                        "start": 109,
+                        "end": 126
+                      }
+                    },
+                    "state": {
+                      "kind": "literal",
+                      "literal_kind": "Number",
+                      "text": "1",
+                      "span": {
+                        "start": 128,
+                        "end": 129
+                      }
+                    },
+                    "span": {
+                      "start": 96,
+                      "end": 129
+                    }
+                  },
+                  {
+                    "kind": "empty",
+                    "span": {
+                      "start": 129,
+                      "end": 130
+                    }
+                  }
+                ],
+                "span": {
+                  "start": 80,
+                  "end": 134
+                }
+              },
+              "span": {
+                "start": 0,
+                "end": 134
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 141
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 141
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "BEGIN",
+        "start": 0,
+        "end": 5,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRY",
+        "start": 6,
+        "end": 9,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 5,
+            "end": 6
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "RAISERROR",
+        "start": 14,
+        "end": 23,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 9,
+            "end": 10
+          },
+          {
+            "kind": "Whitespace",
+            "text": "    ",
+            "start": 10,
+            "end": 14
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 24,
+        "end": 25,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 23,
+            "end": 24
+          }
+        ]
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "N'Failure %d'",
+        "start": 25,
+        "end": 38,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 38,
+        "end": 39,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Number",
+        "text": "16",
+        "start": 40,
+        "end": 42,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 39,
+            "end": 40
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 42,
+        "end": 43,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Number",
+        "text": "1",
+        "start": 44,
+        "end": 45,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 43,
+            "end": 44
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 45,
+        "end": 46,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Variable",
+        "text": "@code",
+        "start": 47,
+        "end": 52,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 46,
+            "end": 47
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 52,
+        "end": 53,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 54,
+        "end": 58,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 53,
+            "end": 54
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "LOG",
+        "start": 59,
+        "end": 62,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 58,
+            "end": 59
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 62,
+        "end": 63,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "NOWAIT",
+        "start": 64,
+        "end": 70,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 63,
+            "end": 64
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 70,
+        "end": 71,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "END",
+        "start": 72,
+        "end": 75,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 71,
+            "end": 72
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRY",
+        "start": 76,
+        "end": 79,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 75,
+            "end": 76
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "BEGIN",
+        "start": 80,
+        "end": 85,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 79,
+            "end": 80
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "CATCH",
+        "start": 86,
+        "end": 91,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 85,
+            "end": 86
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "THROW",
+        "start": 96,
+        "end": 101,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 91,
+            "end": 92
+          },
+          {
+            "kind": "Whitespace",
+            "text": "    ",
+            "start": 92,
+            "end": 96
+          }
+        ]
+      },
+      {
+        "kind": "Number",
+        "text": "50001",
+        "start": 102,
+        "end": 107,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 101,
+            "end": 102
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 107,
+        "end": 108,
+        "leading_trivia": []
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "N'Caught failure'",
+        "start": 109,
+        "end": 126,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 108,
+            "end": 109
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 126,
+        "end": 127,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Number",
+        "text": "1",
+        "start": 128,
+        "end": 129,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 127,
+            "end": 128
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 129,
+        "end": 130,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "END",
+        "start": 131,
+        "end": 134,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 130,
+            "end": 131
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "CATCH",
+        "start": 135,
+        "end": 140,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 134,
+            "end": 135
+          }
+        ]
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 141,
+        "end": 141,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 140,
+            "end": 141
+          }
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

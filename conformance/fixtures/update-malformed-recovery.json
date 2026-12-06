@@ -1,6 +1,6 @@
 {
   "case_id": "update-malformed-recovery",
-  "corpus_revision": "2026.12.5",
+  "corpus_revision": "2026.12.6",
   "dialect": "sqlserver-2025",
   "expected_acceptance": "rejected",
   "profile_id": "public-neutral-v1",

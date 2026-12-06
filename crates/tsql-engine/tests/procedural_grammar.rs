@@ -223,6 +223,26 @@ fn parses_stored_dynamic_and_insert_execute_forms() {
     ));
 }
 
+#[test]
+fn parses_shared_execute_at_linked_server_and_round_trips() {
+    let sql = "EXECUTE @status = dbo.remote_proc @id = 1 AT ReportingServer; \
+               INSERT dbo.remote_rows EXECUTE ('SELECT 1') AT Linked01;";
+    let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2022);
+    assert_eq!(diagnostics, [], "{diagnostics:?}");
+    assert!(script.batches[0].statements.iter().any(|statement| {
+        matches!(
+            statement,
+            Statement::Execute(statement)
+                if statement
+                    .source
+                    .at_server
+                    .as_ref()
+                    .is_some_and(|name| name.parts[0].text == "ReportingServer")
+        )
+    }));
+    assert_round_trip(sql);
+}
+
 #[derive(Default)]
 struct ProceduralVisitor {
     statements: usize,
@@ -286,6 +306,7 @@ fn procedural_round_trips_are_semantically_stable() {
         "WAITFOR TIME '12:00:00'; target: GOTO target;",
         "DECLARE c CURSOR GLOBAL SCROLL FOR SELECT id FROM dbo.t; OPEN c; FETCH ABSOLUTE 2 FROM c INTO @id; CLOSE c; DEALLOCATE c;",
         "EXECUTE ('SELECT 1'); INSERT dbo.t(id) EXEC dbo.load @id = 1;",
+        "EXECUTE @status = dbo.remote_proc @id = 1 AT ReportingServer;",
     ] {
         assert_round_trip(sql);
     }

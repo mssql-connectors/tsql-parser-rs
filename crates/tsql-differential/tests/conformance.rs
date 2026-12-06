@@ -115,6 +115,24 @@ fn committed_corpus_loads_in_case_order() {
             "merge-malformed-action",
             "merge-missing-terminator",
             "merge-values-source",
+            "procedural-batches",
+            "procedural-control-flow",
+            "procedural-cursors",
+            "procedural-execute-at",
+            "procedural-execute-dynamic",
+            "procedural-execute-malformed",
+            "procedural-execute-named-default",
+            "procedural-execute-output",
+            "procedural-execute-parameters",
+            "procedural-execute-positional",
+            "procedural-execute-return",
+            "procedural-insert-exec",
+            "procedural-malformed-recovery",
+            "procedural-nesting-comments",
+            "procedural-transactions",
+            "procedural-try-catch",
+            "procedural-variables",
+            "procedural-waitfor-goto",
             "query-cte-sets",
             "query-functions-case-cast",
             "query-joins-apply",
@@ -132,7 +150,7 @@ fn committed_corpus_loads_in_case_order() {
             "update-malformed-recovery",
         ]
     );
-    assert_eq!(loaded.verification_report().fixture_count, 34);
+    assert_eq!(loaded.verification_report().fixture_count, 52);
 }
 
 #[test]

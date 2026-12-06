@@ -1,0 +1,6 @@
+BEGIN TRY
+    RAISERROR (N'Failure %d', 16, 1, @code) WITH LOG, NOWAIT;
+END TRY
+BEGIN CATCH
+    THROW 50001, N'Caught failure', 1;
+END CATCH

@@ -1,0 +1,466 @@
+{
+  "manifest": {
+    "schema_version": 5,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 5,
+    "case_id": "procedural-nesting-comments",
+    "dialect": "sqlserver-2022",
+    "expected_acceptance": "accepted",
+    "source_sha256": "dfe39ad7110f51afe6f90163c754dfd856b347095b52d3e646e326e234fcc924",
+    "observation_sha256": "730fd9f7c5d416489b8c34907e7520bf455fa1b0eace2a9a5ff6dd1ab951b7e9",
+    "corpus_revision": "2026.12.6",
+    "normalizer_revision": "public-neutral-normalizer-v5",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "block",
+              "statements": [
+                {
+                  "kind": "if",
+                  "condition": {
+                    "kind": "binary",
+                    "left": {
+                      "kind": "variable",
+                      "text": "@enabled",
+                      "span": {
+                        "start": 25,
+                        "end": 33
+                      }
+                    },
+                    "operator": "Equal",
+                    "right": {
+                      "kind": "literal",
+                      "literal_kind": "Number",
+                      "text": "1",
+                      "span": {
+                        "start": 36,
+                        "end": 37
+                      }
+                    },
+                    "span": {
+                      "start": 25,
+                      "end": 37
+                    }
+                  },
+                  "then_branch": {
+                    "kind": "block",
+                    "statements": [
+                      {
+                        "kind": "while",
+                        "condition": {
+                          "kind": "binary",
+                          "left": {
+                            "kind": "variable",
+                            "text": "@counter",
+                            "span": {
+                              "start": 85,
+                              "end": 93
+                            }
+                          },
+                          "operator": "Less",
+                          "right": {
+                            "kind": "literal",
+                            "literal_kind": "Number",
+                            "text": "3",
+                            "span": {
+                              "start": 96,
+                              "end": 97
+                            }
+                          },
+                          "span": {
+                            "start": 85,
+                            "end": 97
+                          }
+                        },
+                        "body": {
+                          "kind": "set",
+                          "target": {
+                            "text": "@counter",
+                            "span": {
+                              "start": 114,
+                              "end": 122
+                            }
+                          },
+                          "operator": "Add",
+                          "value": {
+                            "kind": "literal",
+                            "literal_kind": "Number",
+                            "text": "1",
+                            "span": {
+                              "start": 126,
+                              "end": 127
+                            }
+                          },
+                          "span": {
+                            "start": 110,
+                            "end": 127
+                          }
+                        },
+                        "span": {
+                          "start": 79,
+                          "end": 127
+                        }
+                      },
+                      {
+                        "kind": "empty",
+                        "span": {
+                          "start": 127,
+                          "end": 128
+                        }
+                      }
+                    ],
+                    "span": {
+                      "start": 42,
+                      "end": 136
+                    }
+                  },
+                  "else_branch": null,
+                  "span": {
+                    "start": 22,
+                    "end": 136
+                  }
+                }
+              ],
+              "span": {
+                "start": 12,
+                "end": 141
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 142
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 142
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "BEGIN",
+        "start": 12,
+        "end": 17,
+        "leading_trivia": [
+          {
+            "kind": "BlockComment",
+            "text": "/* outer */",
+            "start": 0,
+            "end": 11
+          },
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 11,
+            "end": 12
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "IF",
+        "start": 22,
+        "end": 24,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 17,
+            "end": 18
+          },
+          {
+            "kind": "Whitespace",
+            "text": "    ",
+            "start": 18,
+            "end": 22
+          }
+        ]
+      },
+      {
+        "kind": "Variable",
+        "text": "@enabled",
+        "start": 25,
+        "end": 33,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 24,
+            "end": 25
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 34,
+        "end": 35,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 33,
+            "end": 34
+          }
+        ]
+      },
+      {
+        "kind": "Number",
+        "text": "1",
+        "start": 36,
+        "end": 37,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 35,
+            "end": 36
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "BEGIN",
+        "start": 42,
+        "end": 47,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 37,
+            "end": 38
+          },
+          {
+            "kind": "Whitespace",
+            "text": "    ",
+            "start": 38,
+            "end": 42
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WHILE",
+        "start": 79,
+        "end": 84,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 47,
+            "end": 48
+          },
+          {
+            "kind": "Whitespace",
+            "text": "        ",
+            "start": 48,
+            "end": 56
+          },
+          {
+            "kind": "LineComment",
+            "text": "-- nested loop",
+            "start": 56,
+            "end": 70
+          },
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 70,
+            "end": 71
+          },
+          {
+            "kind": "Whitespace",
+            "text": "        ",
+            "start": 71,
+            "end": 79
+          }
+        ]
+      },
+      {
+        "kind": "Variable",
+        "text": "@counter",
+        "start": 85,
+        "end": 93,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 84,
+            "end": 85
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "<",
+        "start": 94,
+        "end": 95,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 93,
+            "end": 94
+          }
+        ]
+      },
+      {
+        "kind": "Number",
+        "text": "3",
+        "start": 96,
+        "end": 97,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 95,
+            "end": 96
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "SET",
+        "start": 110,
+        "end": 113,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 97,
+            "end": 98
+          },
+          {
+            "kind": "Whitespace",
+            "text": "            ",
+            "start": 98,
+            "end": 110
+          }
+        ]
+      },
+      {
+        "kind": "Variable",
+        "text": "@counter",
+        "start": 114,
+        "end": 122,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 113,
+            "end": 114
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "+=",
+        "start": 123,
+        "end": 125,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 122,
+            "end": 123
+          }
+        ]
+      },
+      {
+        "kind": "Number",
+        "text": "1",
+        "start": 126,
+        "end": 127,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 125,
+            "end": 126
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 127,
+        "end": 128,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "END",
+        "start": 133,
+        "end": 136,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 128,
+            "end": 129
+          },
+          {
+            "kind": "Whitespace",
+            "text": "    ",
+            "start": 129,
+            "end": 133
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 136,
+        "end": 137,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "END",
+        "start": 138,
+        "end": 141,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 137,
+            "end": 138
+          }
+        ]
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 142,
+        "end": 142,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 141,
+            "end": 142
+          }
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

@@ -434,7 +434,7 @@ impl ParserState<'_> {
     }
 
     fn postfix_precedence(&self, _left: &Expression) -> Option<u8> {
-        if self.at_keyword("COLLATE") || self.at_keyword("AT") {
+        if self.at_keyword("COLLATE") || (self.at_keyword("AT") && self.peek_keyword(1, "TIME")) {
             Some(80)
         } else if self.at_keyword("IS")
             || self.at_keyword("IN")

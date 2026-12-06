@@ -925,7 +925,7 @@ pub enum StatementFingerprint {
         span: SpanFingerprint,
     },
     Return {
-        value: Option<ExpressionFingerprint>,
+        value: Option<Box<ExpressionFingerprint>>,
         span: SpanFingerprint,
     },
     Block {
@@ -1002,8 +1002,8 @@ pub enum StatementFingerprint {
 pub enum DeclarationFingerprint {
     Variable {
         name: IdentifierFingerprint,
-        data_type: DataTypeFingerprint,
-        value: Option<ExpressionFingerprint>,
+        data_type: Option<DataTypeFingerprint>,
+        value: Option<Box<ExpressionFingerprint>>,
         cursor: bool,
         span: SpanFingerprint,
     },
@@ -1033,7 +1033,7 @@ pub enum CursorFingerprint {
     },
     Fetch {
         direction: String,
-        offset: Option<ExpressionFingerprint>,
+        offset: Option<Box<ExpressionFingerprint>>,
         global: bool,
         name: IdentifierFingerprint,
         into: Vec<IdentifierFingerprint>,
@@ -1049,6 +1049,7 @@ where
 }
 
 impl From<&Statement> for StatementFingerprint {
+    #[allow(clippy::too_many_lines)]
     fn from(statement: &Statement) -> Self {
         match statement {
             Statement::Empty { span } => Self::Empty {
@@ -1090,7 +1091,10 @@ impl From<&Statement> for StatementFingerprint {
                 span: statement.span.into(),
             },
             Statement::Return(statement) => Self::Return {
-                value: statement.value.as_ref().map(ExpressionFingerprint::from),
+                value: statement
+                    .value
+                    .as_ref()
+                    .map(|expression| Box::new(expression.into())),
                 span: statement.span.into(),
             },
             Statement::Block(statement) => Self::Block {
@@ -1196,8 +1200,10 @@ impl From<&tsql_model::Declaration> for DeclarationFingerprint {
                 span,
             } => Self::Variable {
                 name: name.into(),
-                data_type: data_type.into(),
-                value: value.as_ref().map(ExpressionFingerprint::from),
+                data_type: data_type.as_ref().map(DataTypeFingerprint::from),
+                value: value
+                    .as_deref()
+                    .map(|expression| Box::new(expression.into())),
                 cursor: *cursor,
                 span: (*span).into(),
             },
@@ -1255,7 +1261,9 @@ impl From<&tsql_model::CursorStatement> for CursorFingerprint {
                 ..
             } => Self::Fetch {
                 direction: format!("{direction:?}"),
-                offset: offset.as_ref().map(ExpressionFingerprint::from),
+                offset: offset
+                    .as_deref()
+                    .map(|expression| Box::new(expression.into())),
                 global: *global,
                 name: name.into(),
                 into: into.iter().map(IdentifierFingerprint::from).collect(),
@@ -1687,6 +1695,8 @@ pub struct ExecuteSourceFingerprint {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dynamic: Option<ExpressionFingerprint>,
     pub arguments: Vec<ExecuteArgumentFingerprint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_server: Option<NameFingerprint>,
     pub span: SpanFingerprint,
 }
 
@@ -1706,6 +1716,7 @@ impl From<&ExecuteSource> for ExecuteSourceFingerprint {
                 .iter()
                 .map(ExecuteArgumentFingerprint::from)
                 .collect(),
+            at_server: execute.at_server.as_ref().map(NameFingerprint::from),
             span: execute.span.into(),
         }
     }

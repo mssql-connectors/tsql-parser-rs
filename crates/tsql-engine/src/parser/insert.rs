@@ -269,9 +269,16 @@ impl ParserState<'_> {
         let end = arguments
             .last()
             .map_or(target.span().end, |argument| argument.span.end);
+        let at_server = if self.take_keyword("AT").is_some() {
+            self.parse_name("EXECUTE AT linked server")
+        } else {
+            None
+        };
+        let end = at_server.as_ref().map_or(end, |server| server.span.end);
         Ok(ExecuteSource {
             target,
             arguments,
+            at_server,
             span: Span::new(execute.span.start, end).expect("EXEC tokens preserve order"),
         })
     }

@@ -5,9 +5,13 @@ use tsql_parser::{Dialect, HandwrittenParser, Lexer, Parser, Source, SqlServerVe
 
 fn main() {
     let path = env::args().nth(1).expect("snapshot SQL path");
+    let dialect = match env::args().nth(2).as_deref() {
+        Some("sqlserver-2022") => Dialect::sql_server(SqlServerVersion::SqlServer2022),
+        Some("sqlserver-2025") | None => Dialect::sql_server(SqlServerVersion::SqlServer2025),
+        Some(profile) => panic!("unsupported snapshot dialect: {profile}"),
+    };
     let sql = fs::read_to_string(&path).expect("read SQL");
     let source = Source::new(path.clone(), path, sql);
-    let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
     let lexed = TsqlLexer.lex(&source, &dialect).expect("lex");
     let tokens = lexed.tokens.iter().map(TokenFingerprint::from).collect();
     let observation = if lexed

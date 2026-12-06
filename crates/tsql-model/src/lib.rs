@@ -540,8 +540,8 @@ pub struct DeclareStatement {
 pub enum Declaration {
     Variable {
         name: Identifier,
-        data_type: DataType,
-        value: Option<Expression>,
+        data_type: Option<DataType>,
+        value: Option<Box<Expression>>,
         cursor: bool,
         span: Span,
     },
@@ -886,6 +886,7 @@ pub struct InsertValueRow {
 pub struct ExecuteSource {
     pub target: ExecuteTarget,
     pub arguments: Vec<ExecuteArgument>,
+    pub at_server: Option<Name>,
     pub span: Span,
 }
 
@@ -960,7 +961,7 @@ pub enum CursorStatement {
     },
     Fetch {
         direction: FetchDirection,
-        offset: Option<Expression>,
+        offset: Option<Box<Expression>>,
         global: bool,
         name: Identifier,
         into: Vec<Identifier>,

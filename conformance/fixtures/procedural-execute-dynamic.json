@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "case_id": "procedural-execute-dynamic",
+  "sql_file": "sql/procedural-execute-dynamic.sql",
+  "snapshot_file": "snapshots/procedural-execute-dynamic.json",
+  "provenance_classification": "hand_authored",
+  "dialect": "sqlserver-2025",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 5,
+  "corpus_revision": "2026.12.6",
+  "source_sha256": "df25a529b5c190badbf97066ae191233b6debbd9db431fdb9983e68e6aeb5ae4",
+  "expected_acceptance": "accepted",
+  "review": {
+    "status": "approved",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "ip_review_id": "public-ip-review-v1",
+    "reviewers": [
+      "repository-review"
+    ]
+  }
+}

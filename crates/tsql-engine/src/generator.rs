@@ -59,6 +59,7 @@ fn render_batch(batch: &Batch) -> Result<String, EngineError> {
     Ok(output)
 }
 
+#[allow(clippy::too_many_lines)]
 fn render_statement(statement: &Statement) -> Result<String, EngineError> {
     match statement {
         Statement::Select(select) => render_select(select),
@@ -195,6 +196,11 @@ fn render_declare(statement: &tsql_model::DeclareStatement) -> Result<String, En
                 if *cursor {
                     output.push_str("CURSOR");
                 } else {
+                    let Some(data_type) = data_type else {
+                        return Err(EngineError::InvalidInput(
+                            "non-cursor variable declaration requires a data type".to_owned(),
+                        ));
+                    };
                     output.push_str(&render_data_type(data_type)?);
                 }
                 if let Some(value) = value {
@@ -328,6 +334,10 @@ fn render_execute_source(source: &ExecuteSource) -> Result<String, EngineError> 
                 output.push_str(" OUTPUT");
             }
         }
+    }
+    if let Some(server) = &source.at_server {
+        output.push_str(" AT ");
+        output.push_str(&render_name(server)?);
     }
     Ok(output)
 }

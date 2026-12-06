@@ -26,18 +26,24 @@ parser that handles the complete query/expression slice:
   conditional `WHEN MATCHED`, `WHEN NOT MATCHED [BY TARGET]`, and
   `WHEN NOT MATCHED BY SOURCE` clauses, supported UPDATE/INSERT/DELETE actions,
   OUTPUT, query options, and required statement terminators.
+- Procedural variables, `DECLARE`, compound `SET`, `SELECT` assignment, `PRINT`,
+  `RETURN`, `BEGIN`/`END`, `IF`/`ELSE`, `WHILE`, `BREAK`, `CONTINUE`,
+  `TRY`/`CATCH`, `THROW`, `RAISERROR`, transactions/savepoints, `WAITFOR` delay
+  or time, labels, `GOTO`, standalone/dynamic/positional/named/OUTPUT `EXECUTE`,
+  INSERT/EXEC interaction, and common cursor declaration/lifecycle/fetch forms.
 
-The public `parser-query-dml-v1` profile also handles multiple script
+The public `parser-procedural-v1` profile builds on `parser-query-dml-v1` and handles multiple script
 batches, explicit semicolon/empty boundaries, and line-leading case-insensitive
 `GO` separators. `GO` accepts an optional positive decimal repeat count; `GO` in
 comments, strings, identifiers, or non-leading line positions is ordinary input.
 Malformed supported framing produces ordered diagnostics and recoverable error
-nodes, while unsupported statement families fail explicitly. Cursor `CURRENT OF`
-forms remain explicitly unsupported because cursor lifecycle grammar is a
-separate milestone. The INSERT EXEC slice
-accepts a named procedure plus comma-delimited expressions or named variable
-arguments; dynamic command strings and the broader standalone EXEC grammar remain
-unsupported.
+nodes, while unsupported statement families fail explicitly. `SET` option
+configuration, WAITFOR/RECEIVE, cursor `CURRENT OF` DML targets, distributed
+transaction modifiers, and transaction `WITH MARK` options remain explicit
+unsupported errors rather than fabricated AST nodes. Standalone EXEC supports
+stored procedure names, dynamic strings/variables, optional return status,
+positional and named arguments, DEFAULT, and OUTPUT. INSERT/EXEC reuses the same
+AST and parser path.
 
 Syntax outside that slice returns an explicit unsupported error or a deterministic
 recovery diagnostic; it is never represented by a fabricated `Unknown` node.
@@ -106,13 +112,17 @@ Verify the committed, reviewed corpus independently of parser plugins:
 cargo run -p tsql-parser-cli -- verify conformance/manifest.json
 ```
 
-The DML/query corpus loader is deterministic and fails closed on malformed or unknown JSON,
+The DML/query/procedural corpus loader is deterministic and fails closed on malformed or unknown JSON,
 unsafe paths, schema/profile mismatches, duplicate cases, source or observation
 hash drift, and missing license/privacy/IP approval. Each manifest identifies
 the original or approved provenance class, dialect, expected acceptance, content
 hash, and frozen normalized snapshot. The committed SQL and JSON files are the
 only public CI inputs; no external implementation, source tree, service, tool,
-credential, or runtime is required by this harness. Corpus files are forced to
+credential, or runtime is required by this harness. The current corpus contains
+52 reviewed fixtures, including 18 original procedural fixtures split across
+SQL Server 2022 and 2025 profiles. Ten reviewed cases independently exercise
+standalone, dynamic, linked-server, parameter, return-status, INSERT/EXEC, and
+malformed EXECUTE forms. Corpus files are forced to
 LF by `.gitattributes` so byte spans and hashes are stable across checkouts.
 
 Library consumers can implement `Subject` for normalized parser comparisons or

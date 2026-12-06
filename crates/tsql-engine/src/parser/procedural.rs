@@ -1,6 +1,6 @@
 use tsql_api::EngineError;
 use tsql_model::{
-    BlockStatement, CursorAction, CursorOption, CursorStatement, CursorType, DataType, Declaration,
+    BlockStatement, CursorAction, CursorOption, CursorStatement, CursorType, Declaration,
     DeclareStatement, ExecuteArgument, ExecuteSource, ExecuteStatement, ExecuteTarget, Expression,
     FetchDirection, GotoStatement, Identifier, IfStatement, LabelStatement, PrintStatement,
     RaiserrorStatement, ReturnStatement, SetStatement, Span, Statement, ThrowStatement, TokenKind,
@@ -18,10 +18,7 @@ impl ParserState<'_> {
             .span
             .start;
         let mut declarations = Vec::new();
-        loop {
-            let Some(declaration) = self.parse_declaration()? else {
-                break;
-            };
+        while let Some(declaration) = self.parse_declaration()? {
             declarations.push(declaration);
             if self.take_punctuation(",").is_none() {
                 break;
@@ -52,7 +49,7 @@ impl ParserState<'_> {
                 let end = self.previous_span().end;
                 return Ok(Some(Declaration::Variable {
                     name,
-                    data_type: synthetic_cursor_type(start, end),
+                    data_type: None,
                     value: None,
                     cursor: true,
                     span: Span::new(start, end).expect("cursor variable tokens preserve order"),
@@ -60,7 +57,7 @@ impl ParserState<'_> {
             }
             let data_type = self.parse_data_type()?;
             let value = if self.take_operator("=").is_some() {
-                self.parse_expression(0)?
+                self.parse_expression(0)?.map(Box::new)
             } else {
                 None
             };
@@ -69,7 +66,7 @@ impl ParserState<'_> {
                 .map_or(data_type.span.end, |expression| expression.span().end);
             return Ok(Some(Declaration::Variable {
                 name,
-                data_type,
+                data_type: Some(data_type),
                 value,
                 cursor: false,
                 span: Span::new(start, end).expect("variable declaration tokens preserve order"),
@@ -364,7 +361,7 @@ impl ParserState<'_> {
         }))
     }
 
-    pub(super) fn parse_transaction_statement(&mut self) -> Result<Statement, EngineError> {
+    pub(super) fn parse_transaction_statement(&mut self) -> Statement {
         let start = self.current().span.start;
         let action = if self.take_keyword("BEGIN").is_some() {
             TransactionAction::Begin
@@ -385,17 +382,17 @@ impl ParserState<'_> {
             TransactionAction::Commit | TransactionAction::Rollback
         ) && self.take_keyword("WORK").is_some()
         {
-            return Ok(Statement::Transaction(TransactionStatement {
+            return Statement::Transaction(TransactionStatement {
                 action,
                 name: None,
                 span: Span::new(start, self.previous_span().end)
                     .expect("ROLLBACK WORK tokens preserve order"),
-            }));
+            });
         }
         let name = self
             .take_variable()
             .or_else(|| self.take_identifier_or_keyword());
-        Ok(Statement::Transaction(TransactionStatement {
+        Statement::Transaction(TransactionStatement {
             action,
             span: Span::new(
                 start,
@@ -404,7 +401,7 @@ impl ParserState<'_> {
             )
             .expect("transaction tokens preserve order"),
             name,
-        }))
+        })
     }
 
     pub(super) fn parse_waitfor_statement(&mut self) -> Result<Statement, EngineError> {
@@ -428,28 +425,28 @@ impl ParserState<'_> {
         }))
     }
 
-    pub(super) fn parse_goto_statement(&mut self) -> Result<Statement, EngineError> {
+    pub(super) fn parse_goto_statement(&mut self) -> Statement {
         let start = self.advance().span.start;
         let Some(label) = self.take_identifier() else {
-            return Ok(self.recover_statement(start));
+            return self.recover_statement(start);
         };
-        Ok(Statement::Goto(GotoStatement {
+        Statement::Goto(GotoStatement {
             span: Span::new(start, label.span.end).expect("GOTO tokens preserve order"),
             label,
-        }))
+        })
     }
 
-    pub(super) fn parse_label_statement(&mut self) -> Result<Statement, EngineError> {
+    pub(super) fn parse_label_statement(&mut self) -> Statement {
         let label = self
             .take_identifier()
             .expect("label dispatch guarantees identifier");
         let colon = self
             .expect_punctuation(":")
             .expect("label dispatch guarantees colon");
-        Ok(Statement::Label(LabelStatement {
+        Statement::Label(LabelStatement {
             span: Span::new(label.span.start, colon.span.end).expect("label tokens preserve order"),
             label,
-        }))
+        })
     }
 
     pub(super) fn parse_execute_statement(&mut self) -> Result<Statement, EngineError> {
@@ -466,6 +463,12 @@ impl ParserState<'_> {
         let end = arguments
             .last()
             .map_or(target.span().end, |argument| argument.span.end);
+        let at_server = if self.take_keyword("AT").is_some() {
+            self.parse_name("EXECUTE AT linked server")
+        } else {
+            None
+        };
+        let end = at_server.as_ref().map_or(end, |server| server.span.end);
         let span = Span::new(
             return_status
                 .as_ref()
@@ -477,6 +480,7 @@ impl ParserState<'_> {
             source: ExecuteSource {
                 target,
                 arguments,
+                at_server: at_server.clone(),
                 span: Span::new(execute_start, end).expect("EXECUTE source tokens preserve order"),
             },
             return_status,
@@ -517,7 +521,8 @@ impl ParserState<'_> {
             ExecuteTarget::Procedure(procedure)
         };
         let mut arguments = Vec::new();
-        while !self.is_statement_boundary() && !self.at_keyword("OPTION") {
+        while !self.is_statement_boundary() && !self.at_keyword("OPTION") && !self.at_keyword("AT")
+        {
             let parameter =
                 if self.current().kind == TokenKind::Variable && self.peek_operator(1, "=") {
                     let identifier = self.take_variable();
@@ -554,13 +559,13 @@ impl ParserState<'_> {
     pub(super) fn parse_cursor_statement(&mut self) -> Result<Statement, EngineError> {
         let start = self.current().span.start;
         if self.take_keyword("OPEN").is_some() {
-            return self.finish_cursor_action(start, CursorAction::Open);
+            return Ok(self.finish_cursor_action(start, CursorAction::Open));
         }
         if self.take_keyword("CLOSE").is_some() {
-            return self.finish_cursor_action(start, CursorAction::Close);
+            return Ok(self.finish_cursor_action(start, CursorAction::Close));
         }
         if self.take_keyword("DEALLOCATE").is_some() {
-            return self.finish_cursor_action(start, CursorAction::Deallocate);
+            return Ok(self.finish_cursor_action(start, CursorAction::Deallocate));
         }
         self.advance();
         let direction = if self.take_keyword("NEXT").is_some() {
@@ -582,7 +587,7 @@ impl ParserState<'_> {
             direction,
             FetchDirection::Absolute | FetchDirection::Relative
         ) {
-            self.parse_expression(0)?
+            self.parse_expression(0)?.map(Box::new)
         } else {
             None
         };
@@ -617,21 +622,17 @@ impl ParserState<'_> {
         }))
     }
 
-    fn finish_cursor_action(
-        &mut self,
-        start: usize,
-        action: CursorAction,
-    ) -> Result<Statement, EngineError> {
+    fn finish_cursor_action(&mut self, start: usize, action: CursorAction) -> Statement {
         let global = self.take_keyword("GLOBAL").is_some();
         let Some(name) = self.take_identifier().or_else(|| self.take_variable()) else {
-            return Ok(self.recover_statement(start));
+            return self.recover_statement(start);
         };
-        Ok(Statement::Cursor(CursorStatement::Action {
+        Statement::Cursor(CursorStatement::Action {
             action,
             global,
             span: Span::new(start, name.span.end).expect("cursor action tokens preserve order"),
             name,
-        }))
+        })
     }
 
     pub(super) fn starts_transaction(&self) -> bool {
@@ -677,20 +678,5 @@ impl ParserState<'_> {
     fn take_operator(&mut self, operator: &str) -> Option<tsql_model::Token> {
         (self.current().kind == TokenKind::Operator && self.current().text == operator)
             .then(|| self.advance())
-    }
-}
-
-fn synthetic_cursor_type(start: usize, end: usize) -> DataType {
-    let span = Span::new(start, end).expect("cursor type span is ordered");
-    DataType {
-        name: tsql_model::Name {
-            parts: vec![Identifier {
-                text: "CURSOR".to_owned(),
-                span,
-            }],
-            span,
-        },
-        arguments: Vec::new(),
-        span,
     }
 }
