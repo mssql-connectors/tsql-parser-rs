@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "case_id": "specialized-bulk-import",
+  "sql_file": "sql/specialized-bulk-import.sql",
+  "snapshot_file": "snapshots/specialized-bulk-import.json",
+  "provenance_classification": "hand_authored",
+  "dialect": "sqlserver-2022",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 7,
+  "corpus_revision": "2026.12.6",
+  "source_sha256": "8f35e669ceebdf006d98ff8db34d7990ce054c3eac0de0e43845fbd50cd4b71b",
+  "expected_acceptance": "accepted",
+  "review": {
+    "status": "approved",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "ip_review_id": "public-ip-review-v1",
+    "reviewers": [
+      "repository-review"
+    ]
+  }
+}

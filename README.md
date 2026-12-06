@@ -40,21 +40,30 @@ parser that handles the complete query/expression slice:
   certificates, symmetric/asymmetric keys), role membership, and
   `GRANT`/`DENY`/`REVOKE` permissions with object classes, column permissions,
   grant options, cascades, and `AS` principals.
+- Compound and platform types, including XML schema collections, spatial,
+  `hierarchyid`, native JSON and `vector` on SQL Server 2025, plus graph node,
+  edge, `$node_id`/`$edge_id`, edge constraints, and `MATCH` expressions.
+- JSON/XML rowsets (`OPENJSON`, `OPENXML`, and `OPENROWSET(BULK)`), including
+  `WITH` column schemas and path/`AS JSON` mapping.
+- `BULK INSERT`, database/log backup and restore, database/session statements,
+  external data-source/file-format/table and credential objects, DBCC/system,
+  and the declared trigger/maintenance utility commands.
 
-The public `parser-ddl-security-v1` profile builds on
-`parser-procedural-v1` and handles multiple script
+The public `parser-specialized-v1` profile builds on
+`parser-ddl-security-v1`, `parser-procedural-v1`, and handles multiple script
 batches, explicit semicolon/empty boundaries, and line-leading case-insensitive
 `GO` separators. `GO` accepts an optional positive decimal repeat count; `GO` in
 comments, strings, identifiers, or non-leading line positions is ordinary input.
 Malformed supported framing produces ordered diagnostics and recoverable error
-nodes, while unsupported statement families fail explicitly. `SET` option
-configuration, WAITFOR/RECEIVE, cursor `CURRENT OF` DML targets, distributed
+nodes, while unsupported statement families fail explicitly. WAITFOR/RECEIVE,
+cursor `CURRENT OF` DML targets, distributed
 transaction modifiers, and transaction `WITH MARK` options remain explicit
 unsupported errors rather than fabricated AST nodes. Standalone EXEC supports
 stored procedure names, dynamic strings/variables, optional return status,
 positional and named arguments, DEFAULT, and OUTPUT. INSERT/EXEC reuses the same
-AST and parser path. CLR/assembly DDL, database/server DDL, broad utility
-statements, graph/spatial types, and specialized key/backup/import variants remain
+AST and parser path. Specialized commands use typed, span-owning utility ASTs;
+malformed recognized commands recover to `Error` statements with ordered
+diagnostics. CLR/assembly DDL and Azure/Fabric/Synapse-only extensions remain
 explicitly unsupported. Native `JSON` and `VECTOR` column types are accepted only
 in the SQL Server 2025 profile.
 
@@ -125,15 +134,16 @@ Verify the committed, reviewed corpus independently of parser plugins:
 cargo run -p tsql-parser-cli -- verify conformance/manifest.json
 ```
 
-The query/DML/procedural/DDL/security corpus loader is deterministic and fails closed on malformed or unknown JSON,
+The complete parser corpus loader is deterministic and fails closed on malformed or unknown JSON,
 unsafe paths, schema/profile mismatches, duplicate cases, source or observation
 hash drift, and missing license/privacy/IP approval. Each manifest identifies
 the original or approved provenance class, dialect, expected acceptance, content
 hash, and frozen normalized snapshot. The committed SQL and JSON files are the
 only public CI inputs; no external implementation, source tree, service, tool,
 credential, or runtime is required by this harness. The current corpus contains
-61 reviewed fixtures, including 18 original procedural fixtures and 9 focused
-DDL/security fixtures split across SQL Server 2022 and 2025 profiles. Ten reviewed cases independently exercise
+71 reviewed fixtures, including 18 original procedural fixtures, 9 focused
+DDL/security fixtures, and 10 specialized-syntax fixtures split across SQL
+Server 2022 and 2025 profiles. Ten reviewed cases independently exercise
 standalone, dynamic, linked-server, parameter, return-status, INSERT/EXEC, and
 malformed EXECUTE forms. Corpus files are forced to
 LF by `.gitattributes` so byte spans and hashes are stable across checkouts.

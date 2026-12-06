@@ -63,6 +63,16 @@
     "fixtures/ddl-temporal-2025.json",
     "fixtures/ddl-security-principals.json",
     "fixtures/security-permissions.json",
-    "fixtures/ddl-malformed-recovery.json"
+    "fixtures/ddl-malformed-recovery.json",
+    "fixtures/specialized-bulk-import.json",
+    "fixtures/specialized-bulk-native.json",
+    "fixtures/specialized-backup.json",
+    "fixtures/specialized-restore.json",
+    "fixtures/specialized-database-session.json",
+    "fixtures/specialized-external-objects.json",
+    "fixtures/specialized-system-utility.json",
+    "fixtures/specialized-types-2025.json",
+    "fixtures/specialized-graph.json",
+    "fixtures/specialized-malformed-recovery.json"
   ]
 }

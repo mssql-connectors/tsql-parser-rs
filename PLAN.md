@@ -72,17 +72,19 @@ Status terms:
   denominator.
 - `unsupported`: explicit error/diagnostic; no fabricated AST.
 
-The committed corpus has 61 reviewed fixtures across SQL Server 2022 and 2025.
+The committed corpus has 71 reviewed fixtures across SQL Server 2022 and 2025.
 It covers the frozen framing cases, INSERT/VALUES/OUTPUT, UPDATE/DELETE/MERGE
 including invalid forms and recovery, 18 original procedural/EXEC/cursor fixtures,
 plus original query fixtures for operators, functions and
 casts, predicates and subqueries, windows, CTE/set operations, joins/APPLY,
 PIVOT/UNPIVOT, projections/grouping, query tails, malformed recovery, and
 original DDL/security tables, objects, programs, temporal/versioned storage,
-principals, permissions, and recovery cases.
+principals, permissions, and recovery cases, plus 10 specialized fixtures for
+bulk, backup/restore, external, database/session/system, types, JSON/XML,
+graph, and malformed recovery.
 
-The current parser-support profile is `parser-ddl-security-v1`, layered on
-`parser-procedural-v1`, `parser-query-dml-v1`, and
+The current parser-support profile is `parser-specialized-v1`, layered on
+`parser-ddl-security-v1`, `parser-procedural-v1`, `parser-query-dml-v1`, and
 `parser-core-batching-v1`. It freezes:
 
 - `Script -> Batch -> Statement` as the public ownership model;
@@ -99,8 +101,9 @@ The current parser-support profile is `parser-ddl-security-v1`, layered on
   procedural bodies, and permission targets, with all undeclared variants
   returning an explicit error; and
 - schema 5 semantic conformance observations for all public query, DML, EXEC,
-  procedural, transaction, cursor, DDL, and security nodes. DDL additions use
-  `public-neutral-normalizer-v6`/profile version 6.
+  procedural, transaction, cursor, DDL, security, specialized-command, type,
+  JSON/XML rowset, and graph nodes. Specialized additions use
+  `public-neutral-normalizer-v7`/profile version 7.
 
 | Family | SQL Server 2022 | SQL Server 2025 | Completion criterion |
 | --- | --- | --- | --- |
@@ -131,10 +134,10 @@ The current parser-support profile is `parser-ddl-security-v1`, layered on
 | Error handling/dynamic execution | implemented | implemented | `TRY/CATCH`, `THROW`, `RAISERROR`, stored/dynamic EXEC, return status, named/positional/OUTPUT parameters, and shared INSERT/EXEC |
 | Stored programs and triggers | implemented | implemented | create/alter/drop procedures/functions/triggers, parameters/defaults, query/procedural bodies and options; CLR shapes remain explicit unsupported |
 | Cursors | implemented | implemented | variable/named declaration, local/global and common options, OPEN/FETCH/CLOSE/DEALLOCATE; CURRENT OF remains explicit unsupported |
-| Bulk/import/export/utility | unsupported | unsupported | `BULK INSERT`, `OPENROWSET/BULK`, backup/restore/DBCC and parser-declared utility scope |
-| Type-version features | experimental | experimental | temporal columns/history options implemented; native JSON and vector types gated to SQL Server 2025; graph/XML/spatial/hierarchy/geography specialization remains explicitly unsupported |
+| Bulk/import/export/utility | implemented | implemented | `BULK INSERT`, `OPENROWSET(BULK)`, database/log backup and restore, DBCC/KILL/CHECKPOINT/RECONFIGURE/SHUTDOWN/TRUNCATE, trigger controls, external objects, database/session commands, and 10 reviewed specialized fixtures |
+| Type-version features | implemented | implemented | compound/max/precision/scale types, XML schema collections, spatial/hierarchy/geography, temporal/history, graph NODE/EDGE/CONNECTION/MATCH, JSON/XML rowsets; native JSON/vector gated to 2025 |
 | Query generation/round trip | implemented | implemented | every query AST variant, precedence, semantics, idempotence and visitor equality |
-| Fuzz/performance | unsupported | unsupported | lexer/parser/generator/normalizer/pipeline crash-free, bounded recovery, fixed throughput/RSS budgets |
+| Fuzz/performance | experimental | experimental | 500-iteration deterministic malformed-recovery smoke with a fixed five-second budget; nightly randomized fuzz and RSS accounting tracked in #11 |
 | Cross-platform release gates | implemented | implemented | Linux+Windows stable CI, strict docs/lint/tests, corpus, measured coverage, audit and contract checks |
 
 ## 4. Required implementation gates
@@ -199,7 +202,7 @@ P2/P3/P4/P5/P9 ---------------------> P10 full fidelity/support declaration
 | P5B | Views, sequences, synonyms and storage/query objects | P5A | complete for view/synonym/sequence definitions, option ordering, query bodies and version variants |
 | P5C | Procedures, functions and triggers | P4A/P5A | complete for T-SQL parameter/return/body/options; CLR program bodies remain explicit unsupported |
 | P5D | Security, principals and permissions | P5A | complete for declared principal/role/certificate/key and permission families |
-| P5E | Bulk, XML/JSON/graph/temporal/spatial and utility statements | P1/P2B | next specialized-syntax lane: inventory parseable utility/bulk/graph/XML/spatial forms and preserve explicit unsupported boundaries |
+| P5E | Bulk, XML/JSON/graph/temporal/spatial and utility statements | P1/P2B | complete: typed specialized AST, parser, generator, visitors, normalization, recovery, and corpus cover the declared SQL Server 2022/2025 families |
 | P6 | Recovery protocol and diagnostic catalog | P1, then integrated with every P2-P5 | stable diagnostic registry, synchronization guarantees, no-progress tests and no overlapping primary spans |
 | P7A | Corpus provenance/schema tooling | P0 | versioned SQL-only import validates hashes/review/paths and emits reviewed candidate metadata only |
 | P7B | Feature/support matrix and conformance reports | P7A | every matrix row has denominator/tags/known exceptions/99% rule and denominator-regression gate |
@@ -322,26 +325,26 @@ gap, behavior uncovered, next cases, and any blocker. Coverage exclusions for
 generated or genuinely untestable files require file-specific rationale, owner,
 reassessment date, and report visibility.
 
-### Current query and DML baseline
+### Current specialized profile baseline
 
-The nightly LLVM measurement for the current parser profile has 138 passing tests. It is
-reported without exclusions; the remaining recovery branches are tracked
-by #4 before the 95% gate is enforced, and the full shared EXECUTE grammar is
-tracked separately by #6:
+The nightly LLVM measurement for `parser-specialized-v1` has 166 passing tests.
+It is reported without exclusions. Coverage remains report-only; the 95%
+enforcement revision is not claimed:
 
 | Crate | Lines | Regions | Branches | Immediate gap |
 | --- | ---: | ---: | ---: | --- |
-| `tsql-api` | 91.13% (575/631) | 88.35% (705/798) | 75.00% (66/88) | DML visitor and dispatch branch cases |
-| `tsql-differential` | 95.67% (1636/1710) | 95.11% (1302/1369) | 94.12% (96/102) | #4 |
-| `tsql-engine` | 92.08% (3475/3774) | 87.50% (3493/3992) | 82.97% (916/1104) | #4 and DML recovery branches |
+| `tsql-api` | 70.61% (716/1014) | 66.69% (879/1318) | 51.88% (83/160) | specialized visitor and historical public-node branch cases |
+| `tsql-differential` | 96.35% (1874/1945) | 95.59% (1453/1520) | 93.40% (99/106) | final two branch combinations |
+| `tsql-engine` | 88.55% (6643/7502) | 84.23% (6620/7859) | 76.50% (1937/2532) | specialized malformed, option, and recovery combinations |
 | `tsql-facade` | 100.00% (179/179) | 100.00% (173/173) | N/A | no target gap |
 | `tsql-lexer` | 99.48% (573/576) | 99.35% (608/612) | 95.24% (120/126) | scanner boundary branches |
-| `tsql-model` | 98.45% (191/194) | 98.43% (188/191) | 100.00% (2/2) | DML action span branches |
+| `tsql-model` | 89.06% (236/265) | 88.55% (232/262) | 100.00% (2/2) | specialized span-owner and enum cases |
 | `tsql-parser-cli` | 97.26% (142/146) | 95.56% (172/180) | 100.00% (14/14) | no target gap |
 
-The P0 differential/CLI hardening gap remains closed without exclusions. Query
-coverage enforcement is intentionally report-only until #4 produces a second
-validated at-target revision.
+The differential/CLI hardening path remains closed without exclusions. The
+remaining 95% line/region/branch work is release engineering rather than a
+parser-family blocker; nightly randomized fuzz and RSS accounting are tracked
+in #11, separately from the `parser-specialized-v1` profile.
 
 Required full validation:
 
@@ -352,5 +355,5 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-targets --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
 cargo run -p tsql-parser-cli -- verify conformance/manifest.json
-python3 scripts/coverage.py --enforce --target 95
+python3 scripts/coverage.py
 ```

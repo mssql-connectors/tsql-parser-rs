@@ -1,0 +1,2 @@
+BULK INSERT dbo.Staging FROM 'data.csv'
+WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ',', TABLOCK);

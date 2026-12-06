@@ -1,0 +1,1387 @@
+{
+  "manifest": {
+    "schema_version": 5,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 7,
+    "case_id": "specialized-external-objects",
+    "dialect": "sqlserver-2022",
+    "expected_acceptance": "accepted",
+    "source_sha256": "577dfa26275906214a77c7a9802d8b52039183265cb22fd03f9f400ff7593d2a",
+    "observation_sha256": "e4b79a2bec5bd16098c2516b23c43d9cddf66c4e466249ddaa98810e886f3bf5",
+    "corpus_revision": "2026.12.6",
+    "normalizer_revision": "public-neutral-normalizer-v7",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "specialized",
+              "specialized_kind": "ExternalObject",
+              "tokens": [
+                {
+                  "token_kind": "Word",
+                  "text": "CREATE",
+                  "span": {
+                    "start": 0,
+                    "end": 6
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "EXTERNAL",
+                  "span": {
+                    "start": 7,
+                    "end": 15
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "DATA",
+                  "span": {
+                    "start": 16,
+                    "end": 20
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "SOURCE",
+                  "span": {
+                    "start": 21,
+                    "end": 27
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "lake",
+                  "span": {
+                    "start": 28,
+                    "end": 32
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "WITH",
+                  "span": {
+                    "start": 33,
+                    "end": 37
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": "(",
+                  "span": {
+                    "start": 38,
+                    "end": 39
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "TYPE",
+                  "span": {
+                    "start": 39,
+                    "end": 43
+                  }
+                },
+                {
+                  "token_kind": "Operator",
+                  "text": "=",
+                  "span": {
+                    "start": 44,
+                    "end": 45
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "HADOOP",
+                  "span": {
+                    "start": 46,
+                    "end": 52
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": ",",
+                  "span": {
+                    "start": 52,
+                    "end": 53
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "LOCATION",
+                  "span": {
+                    "start": 54,
+                    "end": 62
+                  }
+                },
+                {
+                  "token_kind": "Operator",
+                  "text": "=",
+                  "span": {
+                    "start": 63,
+                    "end": 64
+                  }
+                },
+                {
+                  "token_kind": "Literal",
+                  "text": "'abfss://lake@example'",
+                  "span": {
+                    "start": 65,
+                    "end": 87
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": ")",
+                  "span": {
+                    "start": 87,
+                    "end": 88
+                  }
+                }
+              ],
+              "span": {
+                "start": 0,
+                "end": 89
+              }
+            },
+            {
+              "kind": "specialized",
+              "specialized_kind": "ExternalObject",
+              "tokens": [
+                {
+                  "token_kind": "Word",
+                  "text": "CREATE",
+                  "span": {
+                    "start": 90,
+                    "end": 96
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "EXTERNAL",
+                  "span": {
+                    "start": 97,
+                    "end": 105
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "FILE",
+                  "span": {
+                    "start": 106,
+                    "end": 110
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "FORMAT",
+                  "span": {
+                    "start": 111,
+                    "end": 117
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "csv_format",
+                  "span": {
+                    "start": 118,
+                    "end": 128
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "WITH",
+                  "span": {
+                    "start": 129,
+                    "end": 133
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": "(",
+                  "span": {
+                    "start": 134,
+                    "end": 135
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "FORMAT_TYPE",
+                  "span": {
+                    "start": 135,
+                    "end": 146
+                  }
+                },
+                {
+                  "token_kind": "Operator",
+                  "text": "=",
+                  "span": {
+                    "start": 147,
+                    "end": 148
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "DELIMITEDTEXT",
+                  "span": {
+                    "start": 149,
+                    "end": 162
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": ",",
+                  "span": {
+                    "start": 162,
+                    "end": 163
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "FORMAT_OPTIONS",
+                  "span": {
+                    "start": 164,
+                    "end": 178
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": "(",
+                  "span": {
+                    "start": 179,
+                    "end": 180
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "FIELD_TERMINATOR",
+                  "span": {
+                    "start": 180,
+                    "end": 196
+                  }
+                },
+                {
+                  "token_kind": "Operator",
+                  "text": "=",
+                  "span": {
+                    "start": 197,
+                    "end": 198
+                  }
+                },
+                {
+                  "token_kind": "Literal",
+                  "text": "','",
+                  "span": {
+                    "start": 199,
+                    "end": 202
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": ")",
+                  "span": {
+                    "start": 202,
+                    "end": 203
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": ")",
+                  "span": {
+                    "start": 203,
+                    "end": 204
+                  }
+                }
+              ],
+              "span": {
+                "start": 90,
+                "end": 205
+              }
+            },
+            {
+              "kind": "specialized",
+              "specialized_kind": "ExternalObject",
+              "tokens": [
+                {
+                  "token_kind": "Word",
+                  "text": "CREATE",
+                  "span": {
+                    "start": 206,
+                    "end": 212
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "EXTERNAL",
+                  "span": {
+                    "start": 213,
+                    "end": 221
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "TABLE",
+                  "span": {
+                    "start": 222,
+                    "end": 227
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "dbo",
+                  "span": {
+                    "start": 228,
+                    "end": 231
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": ".",
+                  "span": {
+                    "start": 231,
+                    "end": 232
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "RemoteOrder",
+                  "span": {
+                    "start": 232,
+                    "end": 243
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": "(",
+                  "span": {
+                    "start": 244,
+                    "end": 245
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "id",
+                  "span": {
+                    "start": 245,
+                    "end": 247
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "int",
+                  "span": {
+                    "start": 248,
+                    "end": 251
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": ",",
+                  "span": {
+                    "start": 251,
+                    "end": 252
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "total",
+                  "span": {
+                    "start": 253,
+                    "end": 258
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "decimal",
+                  "span": {
+                    "start": 259,
+                    "end": 266
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": "(",
+                  "span": {
+                    "start": 266,
+                    "end": 267
+                  }
+                },
+                {
+                  "token_kind": "Literal",
+                  "text": "19",
+                  "span": {
+                    "start": 267,
+                    "end": 269
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": ",",
+                  "span": {
+                    "start": 269,
+                    "end": 270
+                  }
+                },
+                {
+                  "token_kind": "Literal",
+                  "text": "2",
+                  "span": {
+                    "start": 271,
+                    "end": 272
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": ")",
+                  "span": {
+                    "start": 272,
+                    "end": 273
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": ")",
+                  "span": {
+                    "start": 273,
+                    "end": 274
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "WITH",
+                  "span": {
+                    "start": 275,
+                    "end": 279
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": "(",
+                  "span": {
+                    "start": 280,
+                    "end": 281
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "DATA_SOURCE",
+                  "span": {
+                    "start": 281,
+                    "end": 292
+                  }
+                },
+                {
+                  "token_kind": "Operator",
+                  "text": "=",
+                  "span": {
+                    "start": 293,
+                    "end": 294
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "lake",
+                  "span": {
+                    "start": 295,
+                    "end": 299
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": ",",
+                  "span": {
+                    "start": 299,
+                    "end": 300
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "LOCATION",
+                  "span": {
+                    "start": 301,
+                    "end": 309
+                  }
+                },
+                {
+                  "token_kind": "Operator",
+                  "text": "=",
+                  "span": {
+                    "start": 310,
+                    "end": 311
+                  }
+                },
+                {
+                  "token_kind": "Literal",
+                  "text": "'orders.csv'",
+                  "span": {
+                    "start": 312,
+                    "end": 324
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": ",",
+                  "span": {
+                    "start": 324,
+                    "end": 325
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "FILE_FORMAT",
+                  "span": {
+                    "start": 326,
+                    "end": 337
+                  }
+                },
+                {
+                  "token_kind": "Operator",
+                  "text": "=",
+                  "span": {
+                    "start": 338,
+                    "end": 339
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "csv_format",
+                  "span": {
+                    "start": 340,
+                    "end": 350
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": ")",
+                  "span": {
+                    "start": 350,
+                    "end": 351
+                  }
+                }
+              ],
+              "span": {
+                "start": 206,
+                "end": 352
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 353
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 353
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "CREATE",
+        "start": 0,
+        "end": 6,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "EXTERNAL",
+        "start": 7,
+        "end": 15,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 6,
+            "end": 7
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "DATA",
+        "start": 16,
+        "end": 20,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 15,
+            "end": 16
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "SOURCE",
+        "start": 21,
+        "end": 27,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 20,
+            "end": 21
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "lake",
+        "start": 28,
+        "end": 32,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 27,
+            "end": 28
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 33,
+        "end": 37,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 32,
+            "end": 33
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 38,
+        "end": 39,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 37,
+            "end": 38
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TYPE",
+        "start": 39,
+        "end": 43,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 44,
+        "end": 45,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 43,
+            "end": 44
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "HADOOP",
+        "start": 46,
+        "end": 52,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 45,
+            "end": 46
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 52,
+        "end": 53,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "LOCATION",
+        "start": 54,
+        "end": 62,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 53,
+            "end": 54
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 63,
+        "end": 64,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 62,
+            "end": 63
+          }
+        ]
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "'abfss://lake@example'",
+        "start": 65,
+        "end": 87,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 64,
+            "end": 65
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 87,
+        "end": 88,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 88,
+        "end": 89,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "CREATE",
+        "start": 90,
+        "end": 96,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 89,
+            "end": 90
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "EXTERNAL",
+        "start": 97,
+        "end": 105,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 96,
+            "end": 97
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "FILE",
+        "start": 106,
+        "end": 110,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 105,
+            "end": 106
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "FORMAT",
+        "start": 111,
+        "end": 117,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 110,
+            "end": 111
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "csv_format",
+        "start": 118,
+        "end": 128,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 117,
+            "end": 118
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 129,
+        "end": 133,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 128,
+            "end": 129
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 134,
+        "end": 135,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 133,
+            "end": 134
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "FORMAT_TYPE",
+        "start": 135,
+        "end": 146,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 147,
+        "end": 148,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 146,
+            "end": 147
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "DELIMITEDTEXT",
+        "start": 149,
+        "end": 162,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 148,
+            "end": 149
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 162,
+        "end": 163,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "FORMAT_OPTIONS",
+        "start": 164,
+        "end": 178,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 163,
+            "end": 164
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 179,
+        "end": 180,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 178,
+            "end": 179
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "FIELD_TERMINATOR",
+        "start": 180,
+        "end": 196,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 197,
+        "end": 198,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 196,
+            "end": 197
+          }
+        ]
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "','",
+        "start": 199,
+        "end": 202,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 198,
+            "end": 199
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 202,
+        "end": 203,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 203,
+        "end": 204,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 204,
+        "end": 205,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "CREATE",
+        "start": 206,
+        "end": 212,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 205,
+            "end": 206
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "EXTERNAL",
+        "start": 213,
+        "end": 221,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 212,
+            "end": 213
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TABLE",
+        "start": 222,
+        "end": 227,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 221,
+            "end": 222
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "dbo",
+        "start": 228,
+        "end": 231,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 227,
+            "end": 228
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 231,
+        "end": 232,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "RemoteOrder",
+        "start": 232,
+        "end": 243,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 244,
+        "end": 245,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 243,
+            "end": 244
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "id",
+        "start": 245,
+        "end": 247,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "int",
+        "start": 248,
+        "end": 251,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 247,
+            "end": 248
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 251,
+        "end": 252,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "total",
+        "start": 253,
+        "end": 258,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 252,
+            "end": 253
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "decimal",
+        "start": 259,
+        "end": 266,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 258,
+            "end": 259
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 266,
+        "end": 267,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Number",
+        "text": "19",
+        "start": 267,
+        "end": 269,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 269,
+        "end": 270,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Number",
+        "text": "2",
+        "start": 271,
+        "end": 272,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 270,
+            "end": 271
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 272,
+        "end": 273,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 273,
+        "end": 274,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 275,
+        "end": 279,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 274,
+            "end": 275
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 280,
+        "end": 281,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 279,
+            "end": 280
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "DATA_SOURCE",
+        "start": 281,
+        "end": 292,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 293,
+        "end": 294,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 292,
+            "end": 293
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "lake",
+        "start": 295,
+        "end": 299,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 294,
+            "end": 295
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 299,
+        "end": 300,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "LOCATION",
+        "start": 301,
+        "end": 309,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 300,
+            "end": 301
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 310,
+        "end": 311,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 309,
+            "end": 310
+          }
+        ]
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "'orders.csv'",
+        "start": 312,
+        "end": 324,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 311,
+            "end": 312
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 324,
+        "end": 325,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "FILE_FORMAT",
+        "start": 326,
+        "end": 337,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 325,
+            "end": 326
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 338,
+        "end": 339,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 337,
+            "end": 338
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "csv_format",
+        "start": 340,
+        "end": 350,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 339,
+            "end": 340
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 350,
+        "end": 351,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 351,
+        "end": 352,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 353,
+        "end": 353,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 352,
+            "end": 353
+          }
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

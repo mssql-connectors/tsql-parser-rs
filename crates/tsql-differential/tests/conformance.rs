@@ -153,13 +153,23 @@ fn committed_corpus_loads_in_case_order() {
             "query-window-functions",
             "security-permissions",
             "select-literal",
+            "specialized-backup",
+            "specialized-bulk-import",
+            "specialized-bulk-native",
+            "specialized-database-session",
+            "specialized-external-objects",
+            "specialized-graph",
+            "specialized-malformed-recovery",
+            "specialized-restore",
+            "specialized-system-utility",
+            "specialized-types-2025",
             "unterminated-string",
             "update-assignments",
             "update-comments-trivia",
             "update-malformed-recovery",
         ]
     );
-    assert_eq!(loaded.verification_report().fixture_count, 61);
+    assert_eq!(loaded.verification_report().fixture_count, 71);
 }
 
 #[test]

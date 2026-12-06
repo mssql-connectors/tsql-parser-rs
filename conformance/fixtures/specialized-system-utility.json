@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "case_id": "specialized-system-utility",
+  "sql_file": "sql/specialized-system-utility.sql",
+  "snapshot_file": "snapshots/specialized-system-utility.json",
+  "provenance_classification": "hand_authored",
+  "dialect": "sqlserver-2022",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 7,
+  "corpus_revision": "2026.12.6",
+  "source_sha256": "72b8875da6fd82ad1b0d3293905d473d716c058a84a4b23c1ffede755ec8fa3d",
+  "expected_acceptance": "accepted",
+  "review": {
+    "status": "approved",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "ip_review_id": "public-ip-review-v1",
+    "reviewers": [
+      "repository-review"
+    ]
+  }
+}

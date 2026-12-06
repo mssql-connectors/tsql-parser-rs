@@ -1,0 +1,420 @@
+{
+  "manifest": {
+    "schema_version": 5,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 7,
+    "case_id": "specialized-malformed-recovery",
+    "dialect": "sqlserver-2025",
+    "expected_acceptance": "accepted",
+    "source_sha256": "5422aa73d05ea783674340621ac6def0cb3b1da51b1faa60c4210e042dae5f87",
+    "observation_sha256": "4bfd59a896376c5ec216f5a78e74939ca7a9a1a35914f67c706a96c8daf1b324",
+    "corpus_revision": "2026.12.6",
+    "normalizer_revision": "public-neutral-normalizer-v7",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "error",
+              "code": "PARSER_RECOVERED_ERROR",
+              "message": "specialized statement syntax is malformed",
+              "span": {
+                "start": 0,
+                "end": 26
+              }
+            },
+            {
+              "kind": "select",
+              "with_clause": null,
+              "modifier": null,
+              "top": null,
+              "items": [
+                {
+                  "expression": {
+                    "kind": "literal",
+                    "literal_kind": "Number",
+                    "text": "1",
+                    "span": {
+                      "start": 34,
+                      "end": 35
+                    }
+                  },
+                  "alias": null,
+                  "span": {
+                    "start": 34,
+                    "end": 35
+                  }
+                }
+              ],
+              "into": null,
+              "from": [],
+              "where_clause": null,
+              "group_by": [],
+              "having": null,
+              "set_operands": [],
+              "order_by": [],
+              "offset_fetch": null,
+              "for_clause": null,
+              "option": [],
+              "span": {
+                "start": 27,
+                "end": 35
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 35,
+                "end": 36
+              }
+            },
+            {
+              "kind": "error",
+              "code": "PARSER_RECOVERED_ERROR",
+              "message": "specialized statement syntax is malformed",
+              "span": {
+                "start": 37,
+                "end": 61
+              }
+            },
+            {
+              "kind": "error",
+              "code": "PARSER_RECOVERED_ERROR",
+              "message": "specialized statement syntax is malformed",
+              "span": {
+                "start": 62,
+                "end": 87
+              }
+            },
+            {
+              "kind": "select",
+              "with_clause": null,
+              "modifier": null,
+              "top": null,
+              "items": [
+                {
+                  "expression": {
+                    "kind": "literal",
+                    "literal_kind": "Number",
+                    "text": "2",
+                    "span": {
+                      "start": 95,
+                      "end": 96
+                    }
+                  },
+                  "alias": null,
+                  "span": {
+                    "start": 95,
+                    "end": 96
+                  }
+                }
+              ],
+              "into": null,
+              "from": [],
+              "where_clause": null,
+              "group_by": [],
+              "having": null,
+              "set_operands": [],
+              "order_by": [],
+              "offset_fetch": null,
+              "for_clause": null,
+              "option": [],
+              "span": {
+                "start": 88,
+                "end": 96
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 96,
+                "end": 97
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 98
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 98
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Identifier",
+        "text": "BULK",
+        "start": 0,
+        "end": 4,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "INSERT",
+        "start": 5,
+        "end": 11,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 4,
+            "end": 5
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "dbo",
+        "start": 12,
+        "end": 15,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 11,
+            "end": 12
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 15,
+        "end": 16,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "BadTarget",
+        "start": 16,
+        "end": 25,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 25,
+        "end": 26,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "SELECT",
+        "start": 27,
+        "end": 33,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 26,
+            "end": 27
+          }
+        ]
+      },
+      {
+        "kind": "Number",
+        "text": "1",
+        "start": 34,
+        "end": 35,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 33,
+            "end": 34
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 35,
+        "end": 36,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "BACKUP",
+        "start": 37,
+        "end": 43,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 36,
+            "end": 37
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "DATABASE",
+        "start": 44,
+        "end": 52,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 43,
+            "end": 44
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "[Sales]",
+        "start": 53,
+        "end": 60,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 52,
+            "end": 53
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 60,
+        "end": 61,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "RESTORE",
+        "start": 62,
+        "end": 69,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 61,
+            "end": 62
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "DATABASE",
+        "start": 70,
+        "end": 78,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 69,
+            "end": 70
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "[Sales]",
+        "start": 79,
+        "end": 86,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 78,
+            "end": 79
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 86,
+        "end": 87,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "SELECT",
+        "start": 88,
+        "end": 94,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 87,
+            "end": 88
+          }
+        ]
+      },
+      {
+        "kind": "Number",
+        "text": "2",
+        "start": 95,
+        "end": 96,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 94,
+            "end": 95
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 96,
+        "end": 97,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 98,
+        "end": 98,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 97,
+            "end": 98
+          }
+        ]
+      }
+    ],
+    "diagnostics": [
+      {
+        "severity": "Error",
+        "code": "PARSER_RECOVERED_ERROR",
+        "start": 0,
+        "end": 26
+      },
+      {
+        "severity": "Error",
+        "code": "PARSER_RECOVERED_ERROR",
+        "start": 37,
+        "end": 61
+      },
+      {
+        "severity": "Error",
+        "code": "PARSER_RECOVERED_ERROR",
+        "start": 62,
+        "end": 87
+      }
+    ]
+  }
+}

@@ -1,0 +1,446 @@
+{
+  "manifest": {
+    "schema_version": 5,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 7,
+    "case_id": "specialized-bulk-native",
+    "dialect": "sqlserver-2022",
+    "expected_acceptance": "accepted",
+    "source_sha256": "bc08e882243a4ebf38170377410f2bbd689474f88db76096b4844687d395ab5a",
+    "observation_sha256": "13f4913d9f3d7d96da786188ac8e3ed9f88087cb4a141112d47d6092dcab5463",
+    "corpus_revision": "2026.12.6",
+    "normalizer_revision": "public-neutral-normalizer-v7",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "specialized",
+              "specialized_kind": "Bulk",
+              "tokens": [
+                {
+                  "token_kind": "Word",
+                  "text": "BULK",
+                  "span": {
+                    "start": 0,
+                    "end": 4
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "INSERT",
+                  "span": {
+                    "start": 5,
+                    "end": 11
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "dbo",
+                  "span": {
+                    "start": 12,
+                    "end": 15
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": ".",
+                  "span": {
+                    "start": 15,
+                    "end": 16
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "Events",
+                  "span": {
+                    "start": 16,
+                    "end": 22
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "FROM",
+                  "span": {
+                    "start": 23,
+                    "end": 27
+                  }
+                },
+                {
+                  "token_kind": "Literal",
+                  "text": "'events.dat'",
+                  "span": {
+                    "start": 28,
+                    "end": 40
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "WITH",
+                  "span": {
+                    "start": 41,
+                    "end": 45
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": "(",
+                  "span": {
+                    "start": 46,
+                    "end": 47
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "DATAFILETYPE",
+                  "span": {
+                    "start": 47,
+                    "end": 59
+                  }
+                },
+                {
+                  "token_kind": "Operator",
+                  "text": "=",
+                  "span": {
+                    "start": 60,
+                    "end": 61
+                  }
+                },
+                {
+                  "token_kind": "Literal",
+                  "text": "'native'",
+                  "span": {
+                    "start": 62,
+                    "end": 70
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": ",",
+                  "span": {
+                    "start": 70,
+                    "end": 71
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "CHECK_CONSTRAINTS",
+                  "span": {
+                    "start": 72,
+                    "end": 89
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": ",",
+                  "span": {
+                    "start": 89,
+                    "end": 90
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "BATCHSIZE",
+                  "span": {
+                    "start": 91,
+                    "end": 100
+                  }
+                },
+                {
+                  "token_kind": "Operator",
+                  "text": "=",
+                  "span": {
+                    "start": 101,
+                    "end": 102
+                  }
+                },
+                {
+                  "token_kind": "Literal",
+                  "text": "1000",
+                  "span": {
+                    "start": 103,
+                    "end": 107
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": ")",
+                  "span": {
+                    "start": 107,
+                    "end": 108
+                  }
+                }
+              ],
+              "span": {
+                "start": 0,
+                "end": 109
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 110
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 110
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Identifier",
+        "text": "BULK",
+        "start": 0,
+        "end": 4,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "INSERT",
+        "start": 5,
+        "end": 11,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 4,
+            "end": 5
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "dbo",
+        "start": 12,
+        "end": 15,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 11,
+            "end": 12
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 15,
+        "end": 16,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "Events",
+        "start": 16,
+        "end": 22,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "FROM",
+        "start": 23,
+        "end": 27,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 22,
+            "end": 23
+          }
+        ]
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "'events.dat'",
+        "start": 28,
+        "end": 40,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 27,
+            "end": 28
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 41,
+        "end": 45,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 40,
+            "end": 41
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 46,
+        "end": 47,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 45,
+            "end": 46
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "DATAFILETYPE",
+        "start": 47,
+        "end": 59,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 60,
+        "end": 61,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 59,
+            "end": 60
+          }
+        ]
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "'native'",
+        "start": 62,
+        "end": 70,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 61,
+            "end": 62
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 70,
+        "end": 71,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "CHECK_CONSTRAINTS",
+        "start": 72,
+        "end": 89,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 71,
+            "end": 72
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 89,
+        "end": 90,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "BATCHSIZE",
+        "start": 91,
+        "end": 100,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 90,
+            "end": 91
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 101,
+        "end": 102,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 100,
+            "end": 101
+          }
+        ]
+      },
+      {
+        "kind": "Number",
+        "text": "1000",
+        "start": 103,
+        "end": 107,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 102,
+            "end": 103
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 107,
+        "end": 108,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 108,
+        "end": 109,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 110,
+        "end": 110,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 109,
+            "end": 110
+          }
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

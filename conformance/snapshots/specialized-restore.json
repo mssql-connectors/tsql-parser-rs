@@ -1,0 +1,520 @@
+{
+  "manifest": {
+    "schema_version": 5,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 7,
+    "case_id": "specialized-restore",
+    "dialect": "sqlserver-2022",
+    "expected_acceptance": "accepted",
+    "source_sha256": "583c831c8579b5e1987a0de0acbae1e2b7a6be1216ec3e39281a348486e3fc10",
+    "observation_sha256": "01ce144b3b01721f1a9a9e422809f27fbd0a522c359c6ce6327982dc72e0f120",
+    "corpus_revision": "2026.12.6",
+    "normalizer_revision": "public-neutral-normalizer-v7",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "specialized",
+              "specialized_kind": "BackupRestore",
+              "tokens": [
+                {
+                  "token_kind": "Word",
+                  "text": "RESTORE",
+                  "span": {
+                    "start": 0,
+                    "end": 7
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "DATABASE",
+                  "span": {
+                    "start": 8,
+                    "end": 16
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "[Sales]",
+                  "span": {
+                    "start": 17,
+                    "end": 24
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "FROM",
+                  "span": {
+                    "start": 25,
+                    "end": 29
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "DISK",
+                  "span": {
+                    "start": 30,
+                    "end": 34
+                  }
+                },
+                {
+                  "token_kind": "Operator",
+                  "text": "=",
+                  "span": {
+                    "start": 35,
+                    "end": 36
+                  }
+                },
+                {
+                  "token_kind": "Literal",
+                  "text": "'sales.bak'",
+                  "span": {
+                    "start": 37,
+                    "end": 48
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "WITH",
+                  "span": {
+                    "start": 49,
+                    "end": 53
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "RECOVERY",
+                  "span": {
+                    "start": 54,
+                    "end": 62
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": ",",
+                  "span": {
+                    "start": 62,
+                    "end": 63
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "REPLACE",
+                  "span": {
+                    "start": 64,
+                    "end": 71
+                  }
+                }
+              ],
+              "span": {
+                "start": 0,
+                "end": 72
+              }
+            },
+            {
+              "kind": "specialized",
+              "specialized_kind": "BackupRestore",
+              "tokens": [
+                {
+                  "token_kind": "Word",
+                  "text": "RESTORE",
+                  "span": {
+                    "start": 73,
+                    "end": 80
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "LOG",
+                  "span": {
+                    "start": 81,
+                    "end": 84
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "[Sales]",
+                  "span": {
+                    "start": 85,
+                    "end": 92
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "FROM",
+                  "span": {
+                    "start": 93,
+                    "end": 97
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "URL",
+                  "span": {
+                    "start": 98,
+                    "end": 101
+                  }
+                },
+                {
+                  "token_kind": "Operator",
+                  "text": "=",
+                  "span": {
+                    "start": 102,
+                    "end": 103
+                  }
+                },
+                {
+                  "token_kind": "Literal",
+                  "text": "'https://example.test/sales.log.bak'",
+                  "span": {
+                    "start": 104,
+                    "end": 140
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "WITH",
+                  "span": {
+                    "start": 141,
+                    "end": 145
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "NORECOVERY",
+                  "span": {
+                    "start": 146,
+                    "end": 156
+                  }
+                }
+              ],
+              "span": {
+                "start": 73,
+                "end": 157
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 158
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 158
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Identifier",
+        "text": "RESTORE",
+        "start": 0,
+        "end": 7,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "DATABASE",
+        "start": 8,
+        "end": 16,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 7,
+            "end": 8
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "[Sales]",
+        "start": 17,
+        "end": 24,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 16,
+            "end": 17
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "FROM",
+        "start": 25,
+        "end": 29,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 24,
+            "end": 25
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "DISK",
+        "start": 30,
+        "end": 34,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 29,
+            "end": 30
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 35,
+        "end": 36,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 34,
+            "end": 35
+          }
+        ]
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "'sales.bak'",
+        "start": 37,
+        "end": 48,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 36,
+            "end": 37
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 49,
+        "end": 53,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 48,
+            "end": 49
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "RECOVERY",
+        "start": 54,
+        "end": 62,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 53,
+            "end": 54
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 62,
+        "end": 63,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "REPLACE",
+        "start": 64,
+        "end": 71,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 63,
+            "end": 64
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 71,
+        "end": 72,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "RESTORE",
+        "start": 73,
+        "end": 80,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 72,
+            "end": 73
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "LOG",
+        "start": 81,
+        "end": 84,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 80,
+            "end": 81
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "[Sales]",
+        "start": 85,
+        "end": 92,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 84,
+            "end": 85
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "FROM",
+        "start": 93,
+        "end": 97,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 92,
+            "end": 93
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "URL",
+        "start": 98,
+        "end": 101,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 97,
+            "end": 98
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 102,
+        "end": 103,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 101,
+            "end": 102
+          }
+        ]
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "'https://example.test/sales.log.bak'",
+        "start": 104,
+        "end": 140,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 103,
+            "end": 104
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 141,
+        "end": 145,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 140,
+            "end": 141
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "NORECOVERY",
+        "start": 146,
+        "end": 156,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 145,
+            "end": 146
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 156,
+        "end": 157,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 158,
+        "end": 158,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 157,
+            "end": 158
+          }
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

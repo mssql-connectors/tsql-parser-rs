@@ -1,0 +1,5 @@
+CREATE EXTERNAL DATA SOURCE lake WITH (TYPE = HADOOP, LOCATION = 'abfss://lake@example');
+CREATE EXTERNAL FILE FORMAT csv_format
+WITH (FORMAT_TYPE = DELIMITEDTEXT, FORMAT_OPTIONS (FIELD_TERMINATOR = ','));
+CREATE EXTERNAL TABLE dbo.RemoteOrder (id int, total decimal(19, 2))
+WITH (DATA_SOURCE = lake, LOCATION = 'orders.csv', FILE_FORMAT = csv_format);

@@ -1,0 +1,2 @@
+BULK INSERT dbo.Events FROM 'events.dat'
+WITH (DATAFILETYPE = 'native', CHECK_CONSTRAINTS, BATCHSIZE = 1000);

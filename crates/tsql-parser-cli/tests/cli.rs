@@ -130,7 +130,24 @@ fn corpus_verification_executes_the_concrete_pipeline() {
     let stdout = text(&output.stdout);
     assert!(stdout.contains("VALID select-literal"));
     assert!(stdout.contains("VALID procedural-execute-dynamic"));
-    assert!(stdout.contains("verified 61 fixture(s)"));
+    assert!(stdout.contains("VALID specialized-graph"));
+    assert!(stdout.contains("verified 71 fixture(s)"));
+}
+
+#[test]
+fn cli_parses_and_generates_specialized_scripts() {
+    let sql = "USE sales;\nGO\nBACKUP DATABASE sales TO DISK = 'sales.bak' WITH COMPRESSION;";
+    let parsed = cli().args(["parse", sql]).output().expect("run parser");
+    assert!(parsed.status.success(), "{}", text(&parsed.stderr));
+    assert_eq!(text(&parsed.stdout), "parsed 2 statement(s)\n");
+
+    let generated = cli()
+        .args(["generate", sql])
+        .output()
+        .expect("run generator");
+    assert!(generated.status.success(), "{}", text(&generated.stderr));
+    assert!(text(&generated.stdout).contains("USE sales"));
+    assert!(text(&generated.stdout).contains("BACKUP DATABASE sales"));
 }
 
 #[test]

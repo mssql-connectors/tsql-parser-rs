@@ -1,0 +1,564 @@
+{
+  "manifest": {
+    "schema_version": 5,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 7,
+    "case_id": "specialized-database-session",
+    "dialect": "sqlserver-2022",
+    "expected_acceptance": "accepted",
+    "source_sha256": "7f56cd4f75908602417999bc7e2e386d46d9a7b664c41ddae9c19b39790a98e0",
+    "observation_sha256": "ba8442c57a561329e0379152a503130ff9621d165f57a8312ab3655de2092aca",
+    "corpus_revision": "2026.12.6",
+    "normalizer_revision": "public-neutral-normalizer-v7",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "specialized",
+              "specialized_kind": "Database",
+              "tokens": [
+                {
+                  "token_kind": "Word",
+                  "text": "USE",
+                  "span": {
+                    "start": 0,
+                    "end": 3
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "[Sales]",
+                  "span": {
+                    "start": 4,
+                    "end": 11
+                  }
+                }
+              ],
+              "span": {
+                "start": 0,
+                "end": 12
+              }
+            },
+            {
+              "kind": "specialized",
+              "specialized_kind": "Database",
+              "tokens": [
+                {
+                  "token_kind": "Word",
+                  "text": "CREATE",
+                  "span": {
+                    "start": 13,
+                    "end": 19
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "DATABASE",
+                  "span": {
+                    "start": 20,
+                    "end": 28
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "[Archive]",
+                  "span": {
+                    "start": 29,
+                    "end": 38
+                  }
+                }
+              ],
+              "span": {
+                "start": 13,
+                "end": 39
+              }
+            },
+            {
+              "kind": "specialized",
+              "specialized_kind": "Database",
+              "tokens": [
+                {
+                  "token_kind": "Word",
+                  "text": "ALTER",
+                  "span": {
+                    "start": 40,
+                    "end": 45
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "DATABASE",
+                  "span": {
+                    "start": 46,
+                    "end": 54
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "[Sales]",
+                  "span": {
+                    "start": 55,
+                    "end": 62
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "SET",
+                  "span": {
+                    "start": 63,
+                    "end": 66
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "RECOVERY",
+                  "span": {
+                    "start": 67,
+                    "end": 75
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "SIMPLE",
+                  "span": {
+                    "start": 76,
+                    "end": 82
+                  }
+                }
+              ],
+              "span": {
+                "start": 40,
+                "end": 83
+              }
+            },
+            {
+              "kind": "specialized",
+              "specialized_kind": "Session",
+              "tokens": [
+                {
+                  "token_kind": "Word",
+                  "text": "SET",
+                  "span": {
+                    "start": 84,
+                    "end": 87
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "ANSI_NULLS",
+                  "span": {
+                    "start": 88,
+                    "end": 98
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "ON",
+                  "span": {
+                    "start": 99,
+                    "end": 101
+                  }
+                }
+              ],
+              "span": {
+                "start": 84,
+                "end": 102
+              }
+            },
+            {
+              "kind": "specialized",
+              "specialized_kind": "Session",
+              "tokens": [
+                {
+                  "token_kind": "Word",
+                  "text": "SET",
+                  "span": {
+                    "start": 103,
+                    "end": 106
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "IDENTITY_INSERT",
+                  "span": {
+                    "start": 107,
+                    "end": 122
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "dbo",
+                  "span": {
+                    "start": 123,
+                    "end": 126
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": ".",
+                  "span": {
+                    "start": 126,
+                    "end": 127
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "Orders",
+                  "span": {
+                    "start": 127,
+                    "end": 133
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "ON",
+                  "span": {
+                    "start": 134,
+                    "end": 136
+                  }
+                }
+              ],
+              "span": {
+                "start": 103,
+                "end": 137
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 138
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 138
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Identifier",
+        "text": "USE",
+        "start": 0,
+        "end": 3,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "[Sales]",
+        "start": 4,
+        "end": 11,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 3,
+            "end": 4
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 11,
+        "end": 12,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "CREATE",
+        "start": 13,
+        "end": 19,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 12,
+            "end": 13
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "DATABASE",
+        "start": 20,
+        "end": 28,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 19,
+            "end": 20
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "[Archive]",
+        "start": 29,
+        "end": 38,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 28,
+            "end": 29
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 38,
+        "end": 39,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "ALTER",
+        "start": 40,
+        "end": 45,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 39,
+            "end": 40
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "DATABASE",
+        "start": 46,
+        "end": 54,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 45,
+            "end": 46
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "[Sales]",
+        "start": 55,
+        "end": 62,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 54,
+            "end": 55
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "SET",
+        "start": 63,
+        "end": 66,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 62,
+            "end": 63
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "RECOVERY",
+        "start": 67,
+        "end": 75,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 66,
+            "end": 67
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "SIMPLE",
+        "start": 76,
+        "end": 82,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 75,
+            "end": 76
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 82,
+        "end": 83,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "SET",
+        "start": 84,
+        "end": 87,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 83,
+            "end": 84
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "ANSI_NULLS",
+        "start": 88,
+        "end": 98,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 87,
+            "end": 88
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "ON",
+        "start": 99,
+        "end": 101,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 98,
+            "end": 99
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 101,
+        "end": 102,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "SET",
+        "start": 103,
+        "end": 106,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 102,
+            "end": 103
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "IDENTITY_INSERT",
+        "start": 107,
+        "end": 122,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 106,
+            "end": 107
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "dbo",
+        "start": 123,
+        "end": 126,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 122,
+            "end": 123
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 126,
+        "end": 127,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "Orders",
+        "start": 127,
+        "end": 133,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "ON",
+        "start": 134,
+        "end": 136,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 133,
+            "end": 134
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 136,
+        "end": 137,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 138,
+        "end": 138,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 137,
+            "end": 138
+          }
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

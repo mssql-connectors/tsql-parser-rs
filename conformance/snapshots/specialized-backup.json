@@ -1,0 +1,557 @@
+{
+  "manifest": {
+    "schema_version": 5,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 7,
+    "case_id": "specialized-backup",
+    "dialect": "sqlserver-2022",
+    "expected_acceptance": "accepted",
+    "source_sha256": "07a2d7529db7c415abe941e4cbb30ab379310e04a3ea93f888cab0653b5ed7a4",
+    "observation_sha256": "47740e1c408cfba5965b0812c11bbb64b9f087ff95c52c491466d798608076da",
+    "corpus_revision": "2026.12.6",
+    "normalizer_revision": "public-neutral-normalizer-v7",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "specialized",
+              "specialized_kind": "BackupRestore",
+              "tokens": [
+                {
+                  "token_kind": "Word",
+                  "text": "BACKUP",
+                  "span": {
+                    "start": 0,
+                    "end": 6
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "DATABASE",
+                  "span": {
+                    "start": 7,
+                    "end": 15
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "[Sales]",
+                  "span": {
+                    "start": 16,
+                    "end": 23
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "TO",
+                  "span": {
+                    "start": 24,
+                    "end": 26
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "DISK",
+                  "span": {
+                    "start": 27,
+                    "end": 31
+                  }
+                },
+                {
+                  "token_kind": "Operator",
+                  "text": "=",
+                  "span": {
+                    "start": 32,
+                    "end": 33
+                  }
+                },
+                {
+                  "token_kind": "Literal",
+                  "text": "'sales.bak'",
+                  "span": {
+                    "start": 34,
+                    "end": 45
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "WITH",
+                  "span": {
+                    "start": 46,
+                    "end": 50
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "COMPRESSION",
+                  "span": {
+                    "start": 51,
+                    "end": 62
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": ",",
+                  "span": {
+                    "start": 62,
+                    "end": 63
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "CHECKSUM",
+                  "span": {
+                    "start": 64,
+                    "end": 72
+                  }
+                },
+                {
+                  "token_kind": "Punctuation",
+                  "text": ",",
+                  "span": {
+                    "start": 72,
+                    "end": 73
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "STATS",
+                  "span": {
+                    "start": 74,
+                    "end": 79
+                  }
+                },
+                {
+                  "token_kind": "Operator",
+                  "text": "=",
+                  "span": {
+                    "start": 80,
+                    "end": 81
+                  }
+                },
+                {
+                  "token_kind": "Literal",
+                  "text": "10",
+                  "span": {
+                    "start": 82,
+                    "end": 84
+                  }
+                }
+              ],
+              "span": {
+                "start": 0,
+                "end": 85
+              }
+            },
+            {
+              "kind": "specialized",
+              "specialized_kind": "BackupRestore",
+              "tokens": [
+                {
+                  "token_kind": "Word",
+                  "text": "BACKUP",
+                  "span": {
+                    "start": 86,
+                    "end": 92
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "LOG",
+                  "span": {
+                    "start": 93,
+                    "end": 96
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "[Sales]",
+                  "span": {
+                    "start": 97,
+                    "end": 104
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "TO",
+                  "span": {
+                    "start": 105,
+                    "end": 107
+                  }
+                },
+                {
+                  "token_kind": "Word",
+                  "text": "URL",
+                  "span": {
+                    "start": 108,
+                    "end": 111
+                  }
+                },
+                {
+                  "token_kind": "Operator",
+                  "text": "=",
+                  "span": {
+                    "start": 112,
+                    "end": 113
+                  }
+                },
+                {
+                  "token_kind": "Literal",
+                  "text": "'https://example.test/sales.log.bak'",
+                  "span": {
+                    "start": 114,
+                    "end": 150
+                  }
+                }
+              ],
+              "span": {
+                "start": 86,
+                "end": 151
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 152
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 152
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Identifier",
+        "text": "BACKUP",
+        "start": 0,
+        "end": 6,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "DATABASE",
+        "start": 7,
+        "end": 15,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 6,
+            "end": 7
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "[Sales]",
+        "start": 16,
+        "end": 23,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 15,
+            "end": 16
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TO",
+        "start": 24,
+        "end": 26,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 23,
+            "end": 24
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "DISK",
+        "start": 27,
+        "end": 31,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 26,
+            "end": 27
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 32,
+        "end": 33,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 31,
+            "end": 32
+          }
+        ]
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "'sales.bak'",
+        "start": 34,
+        "end": 45,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 33,
+            "end": 34
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 46,
+        "end": 50,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 45,
+            "end": 46
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "COMPRESSION",
+        "start": 51,
+        "end": 62,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 50,
+            "end": 51
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 62,
+        "end": 63,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "CHECKSUM",
+        "start": 64,
+        "end": 72,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 63,
+            "end": 64
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 72,
+        "end": 73,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "STATS",
+        "start": 74,
+        "end": 79,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 73,
+            "end": 74
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 80,
+        "end": 81,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 79,
+            "end": 80
+          }
+        ]
+      },
+      {
+        "kind": "Number",
+        "text": "10",
+        "start": 82,
+        "end": 84,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 81,
+            "end": 82
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 84,
+        "end": 85,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "BACKUP",
+        "start": 86,
+        "end": 92,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 85,
+            "end": 86
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "LOG",
+        "start": 93,
+        "end": 96,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 92,
+            "end": 93
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "[Sales]",
+        "start": 97,
+        "end": 104,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 96,
+            "end": 97
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TO",
+        "start": 105,
+        "end": 107,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 104,
+            "end": 105
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "URL",
+        "start": 108,
+        "end": 111,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 107,
+            "end": 108
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 112,
+        "end": 113,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 111,
+            "end": 112
+          }
+        ]
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "'https://example.test/sales.log.bak'",
+        "start": 114,
+        "end": 150,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 113,
+            "end": 114
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 150,
+        "end": 151,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 152,
+        "end": 152,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 151,
+            "end": 152
+          }
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}
