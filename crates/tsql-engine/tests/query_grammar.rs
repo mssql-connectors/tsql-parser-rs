@@ -1,4 +1,4 @@
-use tsql_api::{Generator, Lexer, Parser};
+use tsql_api::{walk_script, AstVisitor, Generator, Lexer, Parser};
 use tsql_engine::{HandwrittenGenerator, HandwrittenParser};
 use tsql_lexer::TsqlLexer;
 use tsql_model::{
@@ -15,8 +15,18 @@ fn parse(
     let parsed = HandwrittenParser
         .parse(&source, &dialect, lexed)
         .expect("query parses");
+    walk_script(&mut NoopVisitor, &parsed.script);
+    if parsed.diagnostics.is_empty() {
+        HandwrittenGenerator
+            .generate(&parsed.script, &dialect)
+            .expect("valid query AST generates");
+    }
     (parsed.script, parsed.diagnostics)
 }
+
+struct NoopVisitor;
+
+impl AstVisitor for NoopVisitor {}
 
 fn select(sql: &str) -> SelectStatement {
     let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025);
@@ -257,6 +267,51 @@ fn malformed_query_forms_recover_with_diagnostics() {
         "SELECT * FROM a JOIN b",
         "SELECT 1 ORDER 1",
         "SELECT 1 OFFSET 2 ROWS FETCH 5 ROWS ONLY",
+        "WITH SELECT 1",
+        "WITH q(1) AS (SELECT 1) SELECT 1",
+        "WITH q AS SELECT 1",
+        "WITH q AS (SELECT 1 SELECT 1",
+        "SELECT TOP () 1",
+        "SELECT TOP (1 1",
+        "SELECT alias =",
+        "SELECT 1 AS",
+        "SELECT CAST(1 int)",
+        "SELECT CAST(1 AS)",
+        "SELECT CAST(1 AS decimal(,2))",
+        "SELECT CONVERT(, 1)",
+        "SELECT CONVERT(int,)",
+        "SELECT TRY_CAST( AS int)",
+        "SELECT TRY_CONVERT(int, 1,)",
+        "SELECT f(1,)",
+        "SELECT f(DISTINCT)",
+        "SELECT CASE END",
+        "SELECT CASE 1 WHEN THEN 2 END",
+        "SELECT CASE WHEN 1 THEN END",
+        "SELECT CASE WHEN 1 THEN 2 ELSE END",
+        "SELECT a NOT (1)",
+        "SELECT a IN (SELECT)",
+        "SELECT a BETWEEN 1 2",
+        "SELECT a LIKE 'x' ESCAPE",
+        "SELECT EXISTS SELECT 1",
+        "SELECT SUM(x) OVER PARTITION BY y",
+        "SELECT SUM(x) OVER (PARTITION y ORDER x)",
+        "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN 1 NOPE AND CURRENT ROW)",
+        "SELECT SUM(x) OVER (GROUPS)",
+        "SELECT * FROM",
+        "SELECT * FROM (SELECT 1 FROM t) ",
+        "SELECT * FROM (a",
+        "SELECT * FROM a LEFT JOIN b",
+        "SELECT * FROM a RIGHT JOIN b USING ()",
+        "SELECT * FROM a PIVOT (SUM(v) FOR k IN ()) p",
+        "SELECT 1 GROUP a",
+        "SELECT 1 HAVING",
+        "SELECT 1 OFFSET ROWS",
+        "SELECT 1 OFFSET 1 ROWS FETCH NEXT ROWS ONLY",
+        "SELECT 1 FOR JSON",
+        "SELECT 1 FOR XML",
+        "SELECT 1 FOR XML RAW(",
+        "SELECT 1 OPTION ()",
+        "SELECT 1 OPTION (MAXDOP)",
     ] {
         let (_, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025);
         assert!(!diagnostics.is_empty(), "expected recovery for {sql}");
@@ -267,6 +322,10 @@ fn malformed_query_forms_recover_with_diagnostics() {
 fn all_deep_query_shapes_round_trip() {
     for sql in [
         "SELECT CASE WHEN a > 1 THEN f(a) ELSE NULL END FROM t",
+        "SELECT result = f(a), b AS 'quoted alias'",
+        "SELECT TRY_CAST(value AS int), f(ALL x), g(DISTINCT y), h() OVER ()",
+        "SELECT SUM(x) OVER (ORDER BY y GROUPS 1 FOLLOWING), AVG(x) OVER (RANGE UNBOUNDED FOLLOWING)",
+        "SELECT +a, -a, ~a, NOT a, a OR b, a AND b, a = b, a <> b, a < b, a <= b, a > b, a >= b, a !< b, a !> b, a + b, a - b, a * b, a / b, a % b, a & b, a | b, a ^ b, a -> b",
         "SELECT ROW_NUMBER() OVER (ORDER BY a ROWS BETWEEN UNBOUNDED PRECEDING AND 1 FOLLOWING) FROM t",
         "SELECT * FROM t LEFT JOIN u ON t.id = u.id CROSS APPLY dbo.f(t.id) f",
         "SELECT a FROM t PIVOT (SUM(v) FOR k IN ([x], [y])) p",
@@ -274,6 +333,11 @@ fn all_deep_query_shapes_round_trip() {
         "SELECT * FROM t FOR XML PATH('row'), TYPE, ROOT('result'), ELEMENTS XSINIL, BINARY BASE64",
         "SELECT * FROM t WITH (NOLOCK, INDEX(1)) OPTION (MAXDOP 2, HASH JOIN, USE HINT('x'))",
         "SELECT a FROM t UNION ALL SELECT b FROM u INTERSECT SELECT c FROM v",
+        "WITH q(x,y) AS (SELECT a,b FROM t), r AS (SELECT * FROM q) SELECT ALL TOP (5) PERCENT WITH TIES x FROM r, (SELECT id FROM u) d(id) CROSS JOIN dbo.make(r.x) m INNER JOIN v USING (id) ORDER BY x ASC, y DESC OFFSET 1 ROW FETCH FIRST 1 ROW ONLY FOR XML RAW('item'), TYPE",
+        "SELECT * FROM a RIGHT JOIN b ON a.id=b.id FULL OUTER JOIN c ON b.id=c.id CROSS JOIN d",
+        "SELECT 1 FOR JSON AUTO",
+        "SELECT 1 FOR XML AUTO, BINARY BASE64",
+        "SELECT 1 FOR XML EXPLICIT, ROOT('r')",
     ] {
         assert_round_trip(sql);
     }

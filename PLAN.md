@@ -309,25 +309,25 @@ gap, behavior uncovered, next cases, and any blocker. Coverage exclusions for
 generated or genuinely untestable files require file-specific rationale, owner,
 reassessment date, and report visibility.
 
-### Current parser-core baseline
+### Current query baseline
 
-The local nightly LLVM measurement after P1 has 115 tests and satisfies the
-enforced 95% line/region/branch target without exclusions:
+The nightly LLVM measurement for `parser-query-v1` has 119 passing tests. It is
+reported without exclusions; the newly added query recovery branches remain
+tracked by #4 before the 95% gate is enforced:
 
 | Crate | Lines | Regions | Branches | Immediate gap |
 | --- | ---: | ---: | ---: | --- |
-| `tsql-api` | 98.00% (245/250) | 96.43% (270/280) | 100.00% (6/6) | no target gap |
-| `tsql-differential` | 96.31% (1070/1111) | 95.16% (982/1032) | 95.00% (95/100) | no target gap |
-| `tsql-engine` | 99.36% (1085/1092) | 98.85% (1033/1045) | 95.05% (211/222) | no target gap |
+| `tsql-api` | 98.68% (447/453) | 98.20% (545/555) | 95.65% (44/46) | no target gap |
+| `tsql-differential` | 94.44% (1376/1457) | 94.41% (1182/1252) | 94.12% (96/102) | #4 |
+| `tsql-engine` | 94.90% (2419/2549) | 90.52% (2482/2742) | 88.17% (626/710) | #4 |
 | `tsql-facade` | 100.00% (179/179) | 100.00% (173/173) | N/A | no target gap |
 | `tsql-lexer` | 99.47% (565/568) | 99.33% (589/593) | 95.31% (122/128) | three boundary branches in scanner helpers |
-| `tsql-model` | 100.00% (143/143) | 100.00% (142/142) | 100.00% (2/2) | no target gap |
+| `tsql-model` | 100.00% (164/164) | 100.00% (163/163) | 100.00% (2/2) | no target gap |
 | `tsql-parser-cli` | 98.63% (144/146) | 97.22% (175/180) | 100.00% (14/14) | no target gap |
 
-The P0 differential/CLI hardening gap is closed without exclusions. Coverage
-enforcement is validated locally with `coverage.py --enforce --target 95`; CI
-remains report-only until a second validated at-target revision satisfies the
-existing policy.
+The P0 differential/CLI hardening gap remains closed without exclusions. Query
+coverage enforcement is intentionally report-only until #4 produces a second
+validated at-target revision.
 
 Required full validation:
 

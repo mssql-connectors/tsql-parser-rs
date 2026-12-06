@@ -34,17 +34,37 @@ impl ParserState<'_> {
         let top = self.parse_top_clause()?;
         let mut items = Vec::new();
         loop {
+            let leading_alias = if self.at_identifier() && self.peek_operator(1, "=") {
+                let name = self
+                    .take_identifier()
+                    .expect("identifier was checked before consuming alias");
+                let name_start = name.span.start;
+                let equals = self.advance();
+                Some(Alias {
+                    name,
+                    explicit: true,
+                    span: Span::new(name_start, equals.span.end)
+                        .expect("alias tokens preserve order"),
+                })
+            } else {
+                None
+            };
             let Some(expression) = self.parse_expression(0)? else {
                 self.synchronize_after_expression();
                 break;
             };
-            let alias = self.parse_alias();
-            let end = alias.as_ref().map_or(expression.span(), |alias| alias.span);
-            let start = expression.span().start;
+            let alias = leading_alias.or_else(|| self.parse_alias());
+            let start = alias
+                .as_ref()
+                .filter(|alias| alias.span.start < expression.span().start)
+                .map_or(expression.span().start, |alias| alias.span.start);
+            let end = alias.as_ref().map_or(expression.span().end, |alias| {
+                alias.span.end.max(expression.span().end)
+            });
             items.push(SelectItem {
                 expression,
                 alias,
-                span: Span::new(start, end.end).expect("select item tokens preserve order"),
+                span: Span::new(start, end).expect("select item tokens preserve order"),
             });
             if self.take_punctuation(",").is_none() {
                 break;
@@ -231,17 +251,17 @@ impl ParserState<'_> {
     fn parse_alias(&mut self) -> Option<Alias> {
         if self.take_keyword("AS").is_some() {
             let as_span = self.previous_span();
-            let name = self.take_identifier()?;
+            let Some(name) = self.take_select_alias_identifier() else {
+                self.expected_token("alias", self.current().span);
+                return None;
+            };
             return Some(Alias {
                 explicit: true,
                 span: Span::new(as_span.start, name.span.end).expect("alias tokens preserve order"),
                 name,
             });
         }
-        let name = self
-            .at_identifier()
-            .then(|| self.take_identifier())
-            .flatten()?;
+        let name = self.take_select_alias_identifier()?;
         Some(Alias {
             explicit: false,
             span: name.span,
@@ -335,10 +355,12 @@ impl ParserState<'_> {
 
     fn parse_source_joins(&mut self, mut left: FromSource) -> Result<FromSource, EngineError> {
         loop {
-            let apply_type = if self.take_keyword("CROSS").is_some() && self.at_keyword("APPLY") {
+            let apply_type = if self.at_keyword("CROSS") && self.peek_keyword(1, "APPLY") {
+                self.advance();
                 self.advance();
                 Some(ApplyType::Cross)
-            } else if self.take_keyword("OUTER").is_some() && self.at_keyword("APPLY") {
+            } else if self.at_keyword("OUTER") && self.peek_keyword(1, "APPLY") {
+                self.advance();
                 self.advance();
                 Some(ApplyType::Outer)
             } else {
@@ -690,6 +712,9 @@ impl ParserState<'_> {
         }
         let _ = self.expect_punctuation("(");
         let mut options = Vec::new();
+        if self.at_punctuation(")") {
+            self.expected_token("query option", self.current().span);
+        }
         while !self.at_punctuation(")") {
             options.push(self.parse_query_option()?);
             if self.take_punctuation(",").is_none() {
@@ -743,6 +768,15 @@ impl ParserState<'_> {
             if let Some(argument) = self.parse_expression(0)? {
                 arguments.push(argument);
             }
+        }
+        if arguments.is_empty()
+            && words.first().is_some_and(|word| {
+                ["MAXDOP", "MAXRECURSION", "QUERYTRACEON"]
+                    .iter()
+                    .any(|name| word.text.eq_ignore_ascii_case(name))
+            })
+        {
+            self.expected_expression(self.current().span);
         }
         let end = self.previous_span().end.max(start);
         if arguments.is_empty() && words.is_empty() && self.position < self.tokens.len() {
@@ -824,6 +858,21 @@ impl ParserState<'_> {
 
     pub(super) fn at_identifier(&self) -> bool {
         self.current().kind == TokenKind::Identifier
+    }
+
+    fn take_select_alias_identifier(&mut self) -> Option<Identifier> {
+        if matches!(
+            self.current().kind,
+            TokenKind::Identifier | TokenKind::StringLiteral
+        ) {
+            let token = self.advance();
+            Some(Identifier {
+                text: token.text,
+                span: token.span,
+            })
+        } else {
+            None
+        }
     }
 
     fn query_end(&self, fallback: usize) -> usize {

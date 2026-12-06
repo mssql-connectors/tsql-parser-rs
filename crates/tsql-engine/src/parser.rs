@@ -166,6 +166,12 @@ impl<'a> ParserState<'a> {
             .is_some_and(|token| token.kind == TokenKind::Punctuation && token.text == text)
     }
 
+    pub(super) fn peek_operator(&self, offset: usize, text: &str) -> bool {
+        self.tokens
+            .get(self.position.saturating_add(offset))
+            .is_some_and(|token| token.kind == TokenKind::Operator && token.text == text)
+    }
+
     pub(super) fn is_go_separator(&self) -> bool {
         if !Self::is_keyword(self.current(), "GO") {
             return false;

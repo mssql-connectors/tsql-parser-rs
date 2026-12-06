@@ -306,6 +306,8 @@ impl ParserState<'_> {
                     break;
                 }
             }
+        } else if distinct || all {
+            self.expected_expression(self.current().span);
         }
         let close = self.expect_punctuation(")");
         let mut function = FunctionCall {

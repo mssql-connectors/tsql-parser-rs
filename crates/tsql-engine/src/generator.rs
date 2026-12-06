@@ -815,11 +815,18 @@ const fn binary_text(operator: BinaryOperator) -> &'static str {
 #[cfg(test)]
 mod tests {
     use tsql_api::{Generator, Lexer, Parser};
-    use tsql_model::{Dialect, Script, Source, SqlServerVersion};
+    use tsql_model::{
+        Alias, Batch, Dialect, Expression, FromSource, GoSeparator, InValues, Literal, LiteralKind,
+        QueryOption, Script, SelectItem, SelectStatement, Source, Span, SqlServerVersion,
+        Statement, WithClause,
+    };
 
     use crate::HandwrittenParser;
 
-    use super::HandwrittenGenerator;
+    use super::{
+        render_alias, render_expression, render_from_source, render_query_option,
+        HandwrittenGenerator,
+    };
     use tsql_lexer::TsqlLexer;
 
     fn dialect() -> Dialect {
@@ -861,5 +868,161 @@ mod tests {
                 .expect("empty script"),
             ""
         );
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn rejects_invalid_public_query_ast_shapes_explicitly() {
+        let span = Span::empty(0);
+        let dialect = dialect();
+        for statement in [
+            Statement::Error {
+                code: "x".to_owned(),
+                message: "x".to_owned(),
+                span,
+            },
+            Statement::Unknown { span },
+        ] {
+            let script = Script {
+                batches: vec![Batch {
+                    statements: vec![statement],
+                    separator: None,
+                    span,
+                }],
+                span,
+            };
+            assert!(HandwrittenGenerator.generate(&script, &dialect).is_err());
+        }
+        let invalid_go = Script {
+            batches: vec![Batch {
+                statements: Vec::new(),
+                separator: Some(GoSeparator {
+                    repeat_count: Some(0),
+                    span,
+                }),
+                span,
+            }],
+            span,
+        };
+        assert!(HandwrittenGenerator
+            .generate(&invalid_go, &dialect)
+            .is_err());
+
+        let mut empty_select = base_select();
+        empty_select.items.clear();
+        assert!(super::render_select(&empty_select).is_err());
+
+        let mut empty_ctes = base_select();
+        empty_ctes.with_clause = Some(WithClause {
+            ctes: Vec::new(),
+            span,
+        });
+        assert!(super::render_select(&empty_ctes).is_err());
+
+        assert!(render_alias(&Alias {
+            name: tsql_model::Identifier {
+                text: String::new(),
+                span,
+            },
+            explicit: false,
+            span,
+        })
+        .is_err());
+        assert!(render_query_option(&QueryOption {
+            words: Vec::new(),
+            arguments: Vec::new(),
+            parenthesized: false,
+            span,
+        })
+        .is_err());
+        assert!(super::render_name(&tsql_model::Name {
+            parts: Vec::new(),
+            span,
+        })
+        .is_err());
+
+        let literal = Expression::Literal(Literal {
+            kind: LiteralKind::Number,
+            text: "1".to_owned(),
+            span,
+        });
+        assert!(render_expression(
+            &Expression::Case {
+                operand: None,
+                branches: Vec::new(),
+                else_result: None,
+                span,
+            },
+            0,
+        )
+        .is_err());
+        assert!(render_expression(
+            &Expression::In {
+                expression: Box::new(literal.clone()),
+                not: false,
+                values: InValues::Expressions(Vec::new()),
+                span,
+            },
+            0,
+        )
+        .is_err());
+
+        let named = FromSource::Named {
+            name: tsql_model::Name {
+                parts: vec![tsql_model::Identifier {
+                    text: "t".to_owned(),
+                    span,
+                }],
+                span,
+            },
+            alias: None,
+            hints: Vec::new(),
+            span,
+        };
+        assert!(render_from_source(&FromSource::Join {
+            left: Box::new(named.clone()),
+            join_type: tsql_model::JoinType::Inner,
+            right: Box::new(named),
+            condition: None,
+            span,
+        })
+        .is_err());
+        assert!(render_expression(
+            &Expression::Name(tsql_model::Name {
+                parts: Vec::new(),
+                span,
+            }),
+            0,
+        )
+        .is_err());
+    }
+
+    fn base_select() -> SelectStatement {
+        let span = Span::empty(0);
+        SelectStatement {
+            with_clause: None,
+            modifier: None,
+            top: None,
+            items: vec![SelectItem {
+                expression: Expression::Literal(Literal {
+                    kind: LiteralKind::Number,
+                    text: "1".to_owned(),
+                    span,
+                }),
+                alias: None,
+                span,
+            }],
+            into: None,
+            from: Vec::new(),
+            where_clause: None,
+            group_by: Vec::new(),
+            having: None,
+            order_by: Vec::new(),
+            offset_fetch: None,
+            for_clause: None,
+            option: Vec::new(),
+            set_operands: Vec::new(),
+            span,
+        }
     }
 }
