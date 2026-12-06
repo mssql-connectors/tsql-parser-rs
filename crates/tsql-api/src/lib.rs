@@ -1,7 +1,10 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use tsql_model::{Diagnostic, Dialect, Script, Source, Statement, Token};
+use tsql_model::{
+    Diagnostic, Dialect, Expression, Identifier, Literal, Name, OrderByItem, Script, SelectItem,
+    SelectStatement, Source, Statement, Token,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum EngineError {
@@ -75,18 +78,79 @@ pub trait AstVisitor {
     fn visit_script(&mut self, _script: &Script) {}
 
     fn visit_statement(&mut self, _statement: &Statement) {}
+
+    fn visit_select_statement(&mut self, _statement: &SelectStatement) {}
+
+    fn visit_select_item(&mut self, _item: &SelectItem) {}
+
+    fn visit_order_by_item(&mut self, _item: &OrderByItem) {}
+
+    fn visit_expression(&mut self, _expression: &Expression) {}
+
+    fn visit_literal(&mut self, _literal: &Literal) {}
+
+    fn visit_name(&mut self, _name: &Name) {}
+
+    fn visit_identifier(&mut self, _identifier: &Identifier) {}
 }
 
 pub fn walk_script(visitor: &mut dyn AstVisitor, script: &Script) {
     visitor.visit_script(script);
     for statement in &script.statements {
         visitor.visit_statement(statement);
+        if let Statement::Select(select) = statement {
+            walk_select_statement(visitor, select);
+        }
+    }
+}
+
+fn walk_select_statement(visitor: &mut dyn AstVisitor, statement: &SelectStatement) {
+    visitor.visit_select_statement(statement);
+    for item in &statement.items {
+        visitor.visit_select_item(item);
+        walk_expression(visitor, &item.expression);
+    }
+    if let Some(from) = &statement.from {
+        walk_name(visitor, from);
+    }
+    if let Some(predicate) = &statement.where_clause {
+        walk_expression(visitor, predicate);
+    }
+    for item in &statement.order_by {
+        visitor.visit_order_by_item(item);
+        walk_expression(visitor, &item.expression);
+    }
+}
+
+fn walk_name(visitor: &mut dyn AstVisitor, name: &Name) {
+    visitor.visit_name(name);
+    for part in &name.parts {
+        visitor.visit_identifier(part);
+    }
+}
+
+fn walk_expression(visitor: &mut dyn AstVisitor, expression: &Expression) {
+    visitor.visit_expression(expression);
+    match expression {
+        Expression::Literal(literal) => visitor.visit_literal(literal),
+        Expression::Name(name) => walk_name(visitor, name),
+        Expression::Unary { operand, .. } => walk_expression(visitor, operand),
+        Expression::Binary { left, right, .. } => {
+            walk_expression(visitor, left);
+            walk_expression(visitor, right);
+        }
+        Expression::Parenthesized { expression, .. } => {
+            walk_expression(visitor, expression);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use tsql_model::Script;
+    use tsql_model::{
+        BinaryOperator, Expression, Identifier, Literal, LiteralKind, Name, Script, SelectItem,
+        SelectStatement, Span, Statement,
+    };
 
     use super::{walk_script, AstVisitor};
 
@@ -94,6 +158,9 @@ mod tests {
     struct Counter {
         scripts: usize,
         statements: usize,
+        expressions: usize,
+        names: usize,
+        identifiers: usize,
     }
 
     impl AstVisitor for Counter {
@@ -104,6 +171,18 @@ mod tests {
         fn visit_statement(&mut self, _statement: &tsql_model::Statement) {
             self.statements += 1;
         }
+
+        fn visit_expression(&mut self, _expression: &Expression) {
+            self.expressions += 1;
+        }
+
+        fn visit_name(&mut self, _name: &Name) {
+            self.names += 1;
+        }
+
+        fn visit_identifier(&mut self, _identifier: &Identifier) {
+            self.identifiers += 1;
+        }
     }
 
     #[test]
@@ -112,5 +191,44 @@ mod tests {
         walk_script(&mut counter, &Script::empty());
         assert_eq!(counter.scripts, 1);
         assert_eq!(counter.statements, 0);
+    }
+
+    #[test]
+    fn visitor_walks_expression_children_depth_first() {
+        let span = Span::new(0, 1).expect("valid span");
+        let expression = Expression::Binary {
+            left: Box::new(Expression::Literal(Literal {
+                kind: LiteralKind::Number,
+                text: "1".to_owned(),
+                span,
+            })),
+            operator: BinaryOperator::Add,
+            right: Box::new(Expression::Name(Name {
+                parts: vec![Identifier {
+                    text: "value".to_owned(),
+                    span,
+                }],
+                span,
+            })),
+            span,
+        };
+        let script = Script {
+            statements: vec![Statement::Select(SelectStatement {
+                items: vec![SelectItem { expression, span }],
+                from: None,
+                where_clause: None,
+                order_by: Vec::new(),
+                span,
+            })],
+            span,
+        };
+        let mut counter = Counter::default();
+
+        walk_script(&mut counter, &script);
+
+        assert_eq!(counter.statements, 1);
+        assert_eq!(counter.expressions, 3);
+        assert_eq!(counter.names, 1);
+        assert_eq!(counter.identifiers, 1);
     }
 }

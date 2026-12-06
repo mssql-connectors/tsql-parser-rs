@@ -165,6 +165,7 @@ impl Script {
 pub enum Statement {
     Empty { span: Span },
     Unknown { span: Span },
+    Select(SelectStatement),
 }
 
 impl Statement {
@@ -172,17 +173,137 @@ impl Statement {
     pub const fn span(&self) -> Span {
         match self {
             Self::Empty { span } | Self::Unknown { span } => *span,
+            Self::Select(select) => select.span,
         }
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LiteralKind {
+    Number,
+    String,
+    Null,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Literal {
+    pub kind: LiteralKind,
+    pub text: String,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Identifier {
+    pub text: String,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Name {
+    pub parts: Vec<Identifier>,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum UnaryOperator {
+    Plus,
+    Minus,
+    BitwiseNot,
+    Not,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BinaryOperator {
+    Or,
+    And,
+    Equal,
+    NotEqual,
+    Less,
+    LessOrEqual,
+    Greater,
+    GreaterOrEqual,
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Modulo,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Expression {
+    Literal(Literal),
+    Name(Name),
+    Unary {
+        operator: UnaryOperator,
+        operand: Box<Self>,
+        span: Span,
+    },
+    Binary {
+        left: Box<Self>,
+        operator: BinaryOperator,
+        right: Box<Self>,
+        span: Span,
+    },
+    Parenthesized {
+        expression: Box<Self>,
+        span: Span,
+    },
+}
+
+impl Expression {
+    #[must_use]
+    pub const fn span(&self) -> Span {
+        match self {
+            Self::Literal(literal) => literal.span,
+            Self::Name(name) => name.span,
+            Self::Unary { span, .. }
+            | Self::Binary { span, .. }
+            | Self::Parenthesized { span, .. } => *span,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SelectItem {
+    pub expression: Expression,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OrderByItem {
+    pub expression: Expression,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SelectStatement {
+    pub items: Vec<SelectItem>,
+    pub from: Option<Name>,
+    pub where_clause: Option<Expression>,
+    pub order_by: Vec<OrderByItem>,
+    pub span: Span,
+}
+
 #[cfg(test)]
 mod tests {
-    use super::Span;
+    use super::{Expression, Literal, LiteralKind, Span, Statement};
 
     #[test]
     fn span_rejects_reversed_offsets() {
         assert!(Span::new(2, 1).is_none());
         assert_eq!(Span::new(1, 2), Some(Span { start: 1, end: 2 }));
+    }
+
+    #[test]
+    fn statement_and_expression_report_their_owned_spans() {
+        let span = Span::new(2, 7).expect("valid span");
+        let expression = Expression::Literal(Literal {
+            kind: LiteralKind::Number,
+            text: "12345".to_owned(),
+            span,
+        });
+
+        assert_eq!(expression.span(), span);
+        assert_eq!(Statement::Unknown { span }.span(), span);
     }
 }
