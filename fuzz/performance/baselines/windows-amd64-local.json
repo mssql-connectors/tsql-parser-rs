@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "platform": "Windows-AMD64",
+  "host_label": "local-development",
+  "observed_on_utc": "2026-12-06",
+  "budget_policy": "report-only",
+  "required_runs": 2,
+  "measurements": [
+    {
+      "elapsed_seconds": 0.1960378,
+      "fixture": "query-mix.sql",
+      "iterations": 5000,
+      "peak_rss_bytes": 5292032,
+      "run": 1,
+      "statements": 15000,
+      "statements_per_second": 76515.85561560067
+    },
+    {
+      "elapsed_seconds": 0.1954304,
+      "fixture": "query-mix.sql",
+      "iterations": 5000,
+      "peak_rss_bytes": 5292032,
+      "run": 2,
+      "statements": 15000,
+      "statements_per_second": 76753.66780193869
+    },
+    {
+      "elapsed_seconds": 0.0729931,
+      "fixture": "procedural-mix.sql",
+      "iterations": 5000,
+      "peak_rss_bytes": 5148672,
+      "run": 1,
+      "statements": 15000,
+      "statements_per_second": 205498.8759211487
+    },
+    {
+      "elapsed_seconds": 0.0746853,
+      "fixture": "procedural-mix.sql",
+      "iterations": 5000,
+      "peak_rss_bytes": 5140480,
+      "run": 2,
+      "statements": 15000,
+      "statements_per_second": 200842.73612076274
+    }
+  ]
+}

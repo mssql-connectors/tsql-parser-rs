@@ -187,6 +187,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tsql-fuzz"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tsql-differential",
+ "tsql-parser",
+]
+
+[[package]]
 name = "tsql-lexer"
 version = "0.1.0"
 dependencies = [

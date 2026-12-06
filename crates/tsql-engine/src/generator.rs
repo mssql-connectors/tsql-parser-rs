@@ -39,8 +39,17 @@ impl Generator for HandwrittenGenerator {
 fn render_batch(batch: &Batch) -> Result<String, EngineError> {
     let mut output = String::new();
     for statement in &batch.statements {
-        let rendered = render_statement(statement)?;
-        if !output.is_empty() && !matches!(statement, Statement::Empty { .. }) {
+        if matches!(statement, Statement::Empty { .. }) {
+            if !output.is_empty() && !output.ends_with(';') {
+                output.push(';');
+            }
+            continue;
+        }
+        let mut rendered = render_statement(statement)?;
+        if requires_canonical_terminator(statement) && !rendered.ends_with(';') {
+            rendered.push(';');
+        }
+        if !output.is_empty() {
             output.push('\n');
         }
         output.push_str(&rendered);
@@ -61,6 +70,20 @@ fn render_batch(batch: &Batch) -> Result<String, EngineError> {
         }
     }
     Ok(output)
+}
+
+fn requires_canonical_terminator(statement: &Statement) -> bool {
+    matches!(
+        statement,
+        Statement::Merge(_)
+            | Statement::Ddl(_)
+            | Statement::Permission(_)
+            | Statement::Specialized(_)
+            | Statement::Block(_)
+            | Statement::If(_)
+            | Statement::While(_)
+            | Statement::TryCatch(_)
+    )
 }
 
 #[allow(clippy::too_many_lines)]
@@ -189,6 +212,9 @@ fn render_specialized(statement: &SpecializedStatement) -> Result<String, Engine
     for (index, token) in statement.tokens.iter().enumerate() {
         let previous = index.checked_sub(1).map(|index| &statement.tokens[index]);
         append_specialized_token(&mut output, previous, token);
+    }
+    if !output.ends_with(';') {
+        output.push(';');
     }
     Ok(output)
 }
@@ -1068,7 +1094,7 @@ fn render_block(block: &tsql_model::BlockStatement) -> Result<String, EngineErro
     let mut output = String::from("BEGIN");
     for statement in &block.statements {
         output.push('\n');
-        output.push_str(&indent_lines(&render_statement(statement)?));
+        output.push_str(&render_statement(statement)?);
     }
     output.push_str("\nEND");
     Ok(output)
@@ -1552,6 +1578,7 @@ fn render_merge(statement: &MergeStatement) -> Result<String, EngineError> {
         }
         output.push(')');
     }
+    output.push(';');
     Ok(output)
 }
 

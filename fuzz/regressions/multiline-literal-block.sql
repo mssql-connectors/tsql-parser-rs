@@ -1,0 +1,2 @@
+BEGIN PRINT'
+'END

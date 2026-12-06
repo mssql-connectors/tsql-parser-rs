@@ -44,6 +44,8 @@ tsql-lexer  tsql-engine (parser + generator)
               ^
               |
       tsql-differential is composed only through public values and traits
+             +
+             +--> tsql-fuzz is a release-only randomized/metrics driver
 ```
 
 Dependency direction is fixed:
@@ -57,8 +59,17 @@ Dependency direction is fixed:
 - `tsql-differential` owns approved corpus, snapshot, normalization, and metrics
   contracts; it never depends on the concrete facade.
 - `tsql-parser-cli` owns commands and exit codes.
+- `tsql-fuzz` depends only on public parser, facade, and normalization surfaces;
+  it owns deterministic mutation, invariant checks, reproductions, and metrics.
 
 New production crates require an ownership statement and dependency review.
+
+Release hardening is complete only when deterministic PR/push smoke is bounded,
+Linux and Windows nightly randomized runs are bounded and artifact-producing,
+all discovered crashes or invariant failures have approved minimized fixtures,
+and two fixture baselines for throughput and peak RSS have been observed per
+platform. Performance thresholds remain report-only until two stable CI
+baselines have been reviewed.
 
 ## 3. Measured support matrix
 

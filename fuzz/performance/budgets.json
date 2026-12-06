@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "policy": "report-only",
+  "required_stable_baselines": 2,
+  "platforms": {
+    "Linux": {
+      "minimum_statements_per_second": null,
+      "maximum_peak_rss_bytes": null,
+      "baseline_status": "pending-two-stable-ci-runs"
+    },
+    "Windows": {
+      "minimum_statements_per_second": null,
+      "maximum_peak_rss_bytes": null,
+      "baseline_status": "pending-two-stable-ci-runs"
+    }
+  }
+}

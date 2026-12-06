@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "fixtures": [
+    {
+      "id": "panic-incomplete-with",
+      "path": "incomplete-with.sql",
+      "source_sha256": "4292813f4175e536d01a01de68c79a96495bf5aa2a60f6f7f0171b5eadd6b146",
+      "found_by_seed": 1729,
+      "failure_class": "panic"
+    },
+    {
+      "id": "round-trip-multiline-literal-block",
+      "path": "multiline-literal-block.sql",
+      "source_sha256": "eec24b816a30af04e62683ed62261b6bd26e3dd4d82a91e2e0ff837dd37c3449",
+      "found_by_seed": 3405691582,
+      "failure_class": "semantic-round-trip"
+    },
+    {
+      "id": "panic-missing-source-name",
+      "path": "select-missing-source-name.sql",
+      "source_sha256": "31cd6145ac5829ef0e92bc97689788db32492ab1f16a1c606c8640df921ad622",
+      "found_by_seed": 322323232,
+      "failure_class": "panic"
+    },
+    {
+      "id": "round-trip-specialized-separator",
+      "path": "specialized-followed-by-select.sql",
+      "source_sha256": "40e953c9be7c38d5f5a50d8128d772530ac8aa9bd16fe1b43ef5293c64ae62aa",
+      "found_by_seed": 1729,
+      "failure_class": "semantic-round-trip"
+    }
+  ],
+  "review": {
+    "status": "approved",
+    "license_review_id": "original-generated-v1",
+    "privacy_review_id": "no-private-data-v1",
+    "ip_review_id": "original-harness-v1",
+    "reviewers": [
+      "repository-review"
+    ]
+  }
+}

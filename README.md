@@ -153,3 +153,76 @@ Library consumers can implement `Subject` for normalized parser comparisons or
 operate on public Rust values and files only. `RoundTripSubject` defines AST round-trip, diagnostic-equivalence, and
 formatting-idempotence. The default implementation now supports generation for
 the current AST slice and rejects every unsupported AST shape explicitly.
+
+## Release fuzzing and resource reporting
+
+`tsql-fuzz` is an original, dependency-free-at-runtime T-SQL mutator. It uses a
+seeded local PRNG and runs the public lexer, parser, generator, normalizer, and
+conformance-value entry points. Every case checks exact token/trivia
+reconstruction, deterministic normalization, panic freedom, semantic
+parse/generate/reparse stability, and generator idempotence. Panic and invariant
+failures are captured and minimized under the reproduction directory. Input is
+accepted only as UTF-8; invalid bytes are rejected without reaching the parser.
+The reviewed minimized regressions live in `fuzz/regressions`.
+
+Run the deterministic PR/push-equivalent smoke:
+
+```bash
+python scripts/fuzz.py \
+  --seed 322323232 \
+  --iterations 500 \
+  --max-runtime-ms 5000 \
+  --timeout-seconds 15 \
+  --reproduction-dir target/fuzz-smoke
+```
+
+Run a longer reproducible local pass:
+
+```bash
+python scripts/fuzz.py \
+  --seed 1729 \
+  --iterations 100000 \
+  --max-input-bytes 8192 \
+  --max-runtime-ms 600000 \
+  --timeout-seconds 630 \
+  --reproduction-dir target/nightly-fuzz
+```
+
+`max-runtime-ms` bounds completed work inside the harness, while the Python
+timeout provides a hard kill for nontermination. `current-input.sql` remains in
+the reproduction directory after a hard timeout. Panic and invariant failures
+also produce a minimized `.sql` input and a JSON report. Promote a reviewed
+failure only after its source hash, seed, failure class, and review metadata
+are recorded in `fuzz/regressions/manifest.json`.
+
+Measure exactly two throughput/RSS runs for each maintained performance fixture:
+
+```bash
+python scripts/performance.py --iterations 5000 --runs 2
+```
+
+The command writes `target/performance/metrics.json` and
+`target/performance/performance-summary.md`. Statements/second measures the
+parse pipeline; peak RSS is sampled from `/proc` on Linux or
+`GetProcessMemoryInfo` on Windows without a private or third-party parser.
+Unsupported host platforms fail explicitly rather than substituting a metric.
+The `fuzz/performance` fixtures and `fuzz/performance/budgets.json` are
+versioned inputs; the JSON policy is intentionally report-only until two stable
+Linux and Windows CI baselines have been reviewed. A real local Windows/AMD64
+two-run observation is preserved in
+`fuzz/performance/baselines/windows-amd64-local.json`; it is not a universal
+budget.
+
+Acceptance criteria for release hardening are:
+
+1. `cargo fmt`, Clippy with `-D warnings`, all workspace targets/features tests,
+   rustdoc with `-D warnings`, and reviewed corpus verification remain clean.
+2. The fixed-seed 500-case smoke completes on Linux and Windows for every push
+   and pull request.
+3. The scheduled Linux and Windows jobs complete three bounded 100,000-case
+   seeds and upload every summary or minimized reproduction.
+4. Every discovered crash or semantic invariant failure is represented by an
+   approved, hash-checked minimized fixture.
+5. Each performance fixture has two throughput and peak-RSS observations per
+   platform; values are artifacts and comparisons, not enforced universal
+   thresholds until two stable baselines are reviewed.

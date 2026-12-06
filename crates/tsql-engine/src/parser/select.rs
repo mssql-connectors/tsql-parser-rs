@@ -173,7 +173,8 @@ impl ParserState<'_> {
         } else {
             (Vec::new(), None, None, Vec::new())
         };
-        let end = self.query_end(select.span.end);
+        let select_start = start.min(select.span.start);
+        let end = self.query_end(select.span.end).max(select_start);
         Ok(SelectStatement {
             with_clause,
             modifier,
@@ -189,8 +190,7 @@ impl ParserState<'_> {
             for_clause,
             option,
             set_operands,
-            span: Span::new(start.min(select.span.start), end)
-                .expect("SELECT tokens preserve order"),
+            span: Span::new(select_start, end).expect("SELECT tokens preserve order"),
         })
     }
 
@@ -430,12 +430,17 @@ impl ParserState<'_> {
                     alias.as_ref().map_or(name.span.end, |alias| alias.span.end),
                     |hint| hint.span.end,
                 );
+                let parsed_start = source_start(&self.tokens, self.position);
+                let span_start = if parsed_start > end {
+                    name.span.start
+                } else {
+                    parsed_start
+                };
                 FromSource::Named {
                     name,
                     alias,
                     hints,
-                    span: Span::new(source_start(&self.tokens, self.position), end)
-                        .expect("table source tokens preserve order"),
+                    span: Span::new(span_start, end).expect("table source tokens preserve order"),
                 }
             }
         };

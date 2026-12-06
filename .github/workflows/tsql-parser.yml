@@ -35,6 +35,21 @@ jobs:
         run: >-
           cargo run --quiet -p tsql-parser-cli --
           verify conformance/manifest.json
+      - name: Deterministic fuzz smoke
+        run: >-
+          python scripts/fuzz.py
+          --seed 322323232
+          --iterations 500
+          --max-runtime-ms 5000
+          --timeout-seconds 15
+          --reproduction-dir target/fuzz-smoke
+      - name: Upload fuzz smoke artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tsql-fuzz-smoke-${{ runner.os }}
+          path: target/fuzz-smoke
+          if-no-files-found: error
 
   coverage:
     name: Coverage report

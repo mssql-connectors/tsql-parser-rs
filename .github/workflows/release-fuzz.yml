@@ -1,0 +1,68 @@
+name: Nightly release fuzz and resources
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nightly-fuzz:
+    name: Bounded fuzz ${{ matrix.os }} seed ${{ matrix.seed }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+        seed: [1, 1729, 3405691582]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run randomized deterministic fuzz
+        run: >-
+          python scripts/fuzz.py
+          --seed ${{ matrix.seed }}
+          --iterations 100000
+          --max-input-bytes 8192
+          --max-runtime-ms 600000
+          --timeout-seconds 630
+          --reproduction-dir target/nightly-fuzz/${{ matrix.os }}-${{ matrix.seed }}
+      - name: Upload fuzz reports and reproductions
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-fuzz-${{ matrix.os }}-${{ matrix.seed }}
+          path: target/nightly-fuzz/${{ matrix.os }}-${{ matrix.seed }}
+          if-no-files-found: error
+
+  performance:
+    name: Throughput and RSS ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Measure two fixture baselines
+        run: python scripts/performance.py --iterations 5000 --runs 2
+      - name: Upload performance baseline
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tsql-performance-${{ matrix.os }}
+          path: |
+            target/performance/metrics.json
+            target/performance/performance-summary.md
+          if-no-files-found: error
