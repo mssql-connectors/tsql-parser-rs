@@ -184,6 +184,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tsql-lexer"
+version = "0.1.0"
+dependencies = [
+ "tsql-api",
+ "tsql-model",
+]
+
+[[package]]
 name = "tsql-model"
 version = "0.1.0"
 
@@ -193,6 +201,7 @@ version = "0.1.0"
 dependencies = [
  "tsql-api",
  "tsql-engine",
+ "tsql-lexer",
  "tsql-model",
 ]
 

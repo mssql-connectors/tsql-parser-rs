@@ -4,6 +4,7 @@ members = [
     "crates/tsql-differential",
     "crates/tsql-engine",
     "crates/tsql-facade",
+    "crates/tsql-lexer",
     "crates/tsql-model",
     "crates/tsql-parser-cli",
 ]

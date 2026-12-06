@@ -8,7 +8,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
 
-    let parser = TsqlParser::unsupported();
+    let parser = TsqlParser::default();
     let source = Source::new("cli", "stdin", sql);
     let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
 

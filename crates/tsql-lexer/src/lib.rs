@@ -1,0 +1,784 @@
+use tsql_api::{EngineError, LexOutput, Lexer};
+use tsql_model::{
+    Diagnostic, DiagnosticSeverity, Dialect, Source, Span, Token, TokenKind, Trivia, TriviaKind,
+};
+
+const NAME: &str = "handwritten-lexer";
+const KEYWORDS: &[&str] = &[
+    "ADD",
+    "ALL",
+    "ALTER",
+    "AND",
+    "AS",
+    "ASC",
+    "AUTHORIZATION",
+    "BEGIN",
+    "BETWEEN",
+    "BREAK",
+    "BY",
+    "CASE",
+    "CHECK",
+    "CLOSE",
+    "COLUMN",
+    "COMMIT",
+    "CONSTRAINT",
+    "CONTINUE",
+    "CREATE",
+    "CURRENT",
+    "CURSOR",
+    "DATABASE",
+    "DECLARE",
+    "DEFAULT",
+    "DELETE",
+    "DESC",
+    "DISTINCT",
+    "DROP",
+    "ELSE",
+    "END",
+    "ESCAPE",
+    "EXEC",
+    "EXECUTE",
+    "EXISTS",
+    "FETCH",
+    "FOR",
+    "FOREIGN",
+    "FROM",
+    "FULL",
+    "FUNCTION",
+    "GO",
+    "GOTO",
+    "GRANT",
+    "GROUP",
+    "HAVING",
+    "IDENTITY",
+    "IF",
+    "IN",
+    "INDEX",
+    "INNER",
+    "INSERT",
+    "INTERSECT",
+    "INTO",
+    "IS",
+    "JOIN",
+    "KEY",
+    "LEFT",
+    "LIKE",
+    "MERGE",
+    "NOT",
+    "NULL",
+    "ON",
+    "OPEN",
+    "OR",
+    "ORDER",
+    "OUTER",
+    "OVER",
+    "PRIMARY",
+    "PRINT",
+    "PROCEDURE",
+    "RETURN",
+    "REVERT",
+    "REVOKE",
+    "RIGHT",
+    "ROLLBACK",
+    "SAVE",
+    "SCHEMA",
+    "SELECT",
+    "SET",
+    "SOME",
+    "TABLE",
+    "THEN",
+    "TOP",
+    "TRAN",
+    "TRANSACTION",
+    "TRIGGER",
+    "TRUNCATE",
+    "UNION",
+    "UNIQUE",
+    "UPDATE",
+    "VALUES",
+    "VIEW",
+    "WHEN",
+    "WHERE",
+    "WHILE",
+    "WITH",
+];
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TsqlLexer;
+
+impl Lexer for TsqlLexer {
+    fn name(&self) -> &'static str {
+        NAME
+    }
+
+    fn lex(&self, source: &Source, _dialect: &Dialect) -> Result<LexOutput, EngineError> {
+        let mut lexer = Scanner::new(&source.text);
+        Ok(lexer.lex())
+    }
+}
+
+struct Scanner<'a> {
+    source: &'a str,
+    offset: usize,
+    diagnostics: Vec<Diagnostic>,
+}
+
+impl<'a> Scanner<'a> {
+    fn new(source: &'a str) -> Self {
+        Self {
+            source,
+            offset: 0,
+            diagnostics: Vec::new(),
+        }
+    }
+
+    fn lex(&mut self) -> LexOutput {
+        let mut tokens = Vec::new();
+
+        loop {
+            let leading_trivia = self.scan_trivia();
+            if self.offset == self.source.len() {
+                tokens.push(Token {
+                    kind: TokenKind::Eof,
+                    span: Span::empty(self.offset),
+                    text: String::new(),
+                    leading_trivia,
+                });
+                break;
+            }
+
+            let start = self.offset;
+            let kind = self.scan_token();
+            tokens.push(Token {
+                kind,
+                span: Span {
+                    start,
+                    end: self.offset,
+                },
+                text: self.source[start..self.offset].to_owned(),
+                leading_trivia,
+            });
+        }
+
+        LexOutput {
+            tokens,
+            diagnostics: std::mem::take(&mut self.diagnostics),
+        }
+    }
+
+    fn scan_trivia(&mut self) -> Vec<Trivia> {
+        let mut trivia = Vec::new();
+
+        while self.offset < self.source.len() {
+            let start = self.offset;
+            let kind = if self.starts_with("\r\n") {
+                self.offset += 2;
+                TriviaKind::Newline
+            } else if self.current() == Some('\r') || self.current() == Some('\n') {
+                self.bump();
+                TriviaKind::Newline
+            } else if self.starts_with("--") {
+                self.offset += 2;
+                while self.offset < self.source.len()
+                    && self.current() != Some('\r')
+                    && self.current() != Some('\n')
+                {
+                    self.bump();
+                }
+                TriviaKind::LineComment
+            } else if self.starts_with("/*") {
+                self.scan_block_comment();
+                TriviaKind::BlockComment
+            } else if self.current().is_some_and(char::is_whitespace) {
+                while self.current().is_some_and(char::is_whitespace)
+                    && self.current() != Some('\r')
+                    && self.current() != Some('\n')
+                {
+                    self.bump();
+                }
+                TriviaKind::Whitespace
+            } else {
+                break;
+            };
+
+            trivia.push(Trivia {
+                kind,
+                span: Span {
+                    start,
+                    end: self.offset,
+                },
+                text: self.source[start..self.offset].to_owned(),
+            });
+        }
+
+        trivia
+    }
+
+    fn scan_block_comment(&mut self) {
+        let start = self.offset;
+        self.offset += 2;
+        let mut depth = 1_u32;
+
+        while self.offset < self.source.len() {
+            if self.starts_with("/*") {
+                depth = depth.saturating_add(1);
+                self.offset += 2;
+            } else if self.starts_with("*/") {
+                self.offset += 2;
+                depth -= 1;
+                if depth == 0 {
+                    return;
+                }
+            } else {
+                self.bump();
+            }
+        }
+
+        self.add_diagnostic(
+            "TSQL_LEX_UNTERMINATED_BLOCK_COMMENT",
+            "block comment is not terminated",
+            start,
+            self.offset,
+        );
+    }
+
+    fn scan_token(&mut self) -> TokenKind {
+        let start = self.offset;
+        let Some(current) = self.current() else {
+            return TokenKind::Eof;
+        };
+
+        if (current == 'N' || current == 'n')
+            && self.source[self.offset + current.len_utf8()..].starts_with('\'')
+        {
+            self.bump();
+            self.scan_quoted('\'', "STRING");
+            return TokenKind::StringLiteral;
+        }
+
+        if current == '\'' {
+            self.scan_quoted('\'', "STRING");
+            return TokenKind::StringLiteral;
+        }
+
+        if current == '"' {
+            self.scan_quoted('"', "QUOTED_IDENTIFIER");
+            return TokenKind::Identifier;
+        }
+
+        if current == '[' {
+            self.scan_bracketed_identifier();
+            return TokenKind::Identifier;
+        }
+
+        if current == '@' {
+            self.scan_variable();
+            return TokenKind::Variable;
+        }
+
+        if is_identifier_start(current) {
+            self.bump();
+            while self.current().is_some_and(is_identifier_continue) {
+                self.bump();
+            }
+            let text = &self.source[start..self.offset];
+            return if is_keyword(text) {
+                TokenKind::Keyword
+            } else {
+                TokenKind::Identifier
+            };
+        }
+
+        if current.is_ascii_digit()
+            || (current == '.' && self.next().is_some_and(|ch| ch.is_ascii_digit()))
+        {
+            self.scan_number();
+            return TokenKind::Number;
+        }
+
+        if let Some(kind) = self.scan_operator_or_punctuation() {
+            return kind;
+        }
+
+        self.bump();
+        self.add_diagnostic(
+            "TSQL_LEX_UNEXPECTED_CHARACTER",
+            "unexpected character",
+            start,
+            self.offset,
+        );
+        TokenKind::Unknown
+    }
+
+    fn scan_quoted(&mut self, delimiter: char, name: &str) {
+        let start = self.offset;
+        if self.current() != Some(delimiter) {
+            self.bump();
+        }
+        self.bump();
+
+        loop {
+            match self.current() {
+                None => {
+                    let code = if name == "STRING" {
+                        "TSQL_LEX_UNTERMINATED_STRING"
+                    } else {
+                        "TSQL_LEX_UNTERMINATED_QUOTED_IDENTIFIER"
+                    };
+                    let message = if name == "STRING" {
+                        "string literal is not terminated"
+                    } else {
+                        "quoted identifier is not terminated"
+                    };
+                    self.add_diagnostic(code, message, start, self.offset);
+                    return;
+                }
+                Some(ch) if ch == delimiter => {
+                    self.bump();
+                    if self.current() == Some(delimiter) {
+                        self.bump();
+                    } else {
+                        return;
+                    }
+                }
+                Some(_) => {
+                    self.bump();
+                }
+            }
+        }
+    }
+
+    fn scan_bracketed_identifier(&mut self) {
+        let start = self.offset;
+        self.bump();
+
+        loop {
+            match self.current() {
+                None => {
+                    self.add_diagnostic(
+                        "TSQL_LEX_UNTERMINATED_BRACKETED_IDENTIFIER",
+                        "bracketed identifier is not terminated",
+                        start,
+                        self.offset,
+                    );
+                    return;
+                }
+                Some(']') => {
+                    self.bump();
+                    if self.current() == Some(']') {
+                        self.bump();
+                    } else {
+                        return;
+                    }
+                }
+                Some(_) => {
+                    self.bump();
+                }
+            }
+        }
+    }
+
+    fn scan_variable(&mut self) {
+        let start = self.offset;
+        self.bump();
+        if self.current() == Some('@') {
+            self.bump();
+        }
+        if !self.current().is_some_and(is_identifier_start_for_variable) {
+            self.add_diagnostic(
+                "TSQL_LEX_INVALID_VARIABLE",
+                "variable must have a name",
+                start,
+                self.offset,
+            );
+            return;
+        }
+
+        while self.current().is_some_and(is_identifier_continue) {
+            self.bump();
+        }
+    }
+
+    fn scan_number(&mut self) {
+        let start = self.offset;
+
+        if self.starts_with("0x") || self.starts_with("0X") {
+            self.offset += 2;
+            let digits_start = self.offset;
+            while self.current().is_some_and(|ch| ch.is_ascii_hexdigit()) {
+                self.bump();
+            }
+            if self.offset == digits_start {
+                self.add_diagnostic(
+                    "TSQL_LEX_INVALID_HEX_LITERAL",
+                    "hex literal must contain at least one hexadecimal digit",
+                    start,
+                    self.offset,
+                );
+            }
+            return;
+        }
+
+        while self.current().is_some_and(|ch| ch.is_ascii_digit()) {
+            self.bump();
+        }
+        if self.current() == Some('.') {
+            self.bump();
+            while self.current().is_some_and(|ch| ch.is_ascii_digit()) {
+                self.bump();
+            }
+        }
+        if matches!(self.current(), Some('e' | 'E')) {
+            self.bump();
+            if matches!(self.current(), Some('+' | '-')) {
+                self.bump();
+            }
+            let digits_start = self.offset;
+            while self.current().is_some_and(|ch| ch.is_ascii_digit()) {
+                self.bump();
+            }
+            if self.offset == digits_start {
+                self.add_diagnostic(
+                    "TSQL_LEX_INVALID_EXPONENT",
+                    "exponent must contain at least one decimal digit",
+                    start,
+                    self.offset,
+                );
+            }
+        }
+    }
+
+    fn scan_operator_or_punctuation(&mut self) -> Option<TokenKind> {
+        const OPERATORS: [&str; 22] = [
+            "::", "!=", "!<", "!>", "<=", ">=", "<>", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
+            "^=", "&&", "||", "->", "+", "-", "*", "/",
+        ];
+        const SHORT_OPERATORS: [&str; 10] = ["%", "=", "&", "|", "^", "~", "<", ">", "!", "?"];
+        const PUNCTUATION: [&str; 8] = ["(", ")", ",", ";", ".", ":", "[", "]"];
+
+        for operator in OPERATORS.into_iter().chain(SHORT_OPERATORS) {
+            if self.starts_with(operator) {
+                self.offset += operator.len();
+                return Some(TokenKind::Operator);
+            }
+        }
+        for punctuation in PUNCTUATION {
+            if self.starts_with(punctuation) {
+                self.offset += punctuation.len();
+                return Some(TokenKind::Punctuation);
+            }
+        }
+        None
+    }
+
+    fn add_diagnostic(&mut self, code: &str, message: &str, start: usize, end: usize) {
+        self.diagnostics.push(Diagnostic {
+            severity: DiagnosticSeverity::Error,
+            code: code.to_owned(),
+            message: message.to_owned(),
+            span: Some(Span { start, end }),
+        });
+    }
+
+    fn current(&self) -> Option<char> {
+        self.source[self.offset..].chars().next()
+    }
+
+    fn next(&self) -> Option<char> {
+        let mut chars = self.source[self.offset..].chars();
+        chars.next()?;
+        chars.next()
+    }
+
+    fn bump(&mut self) {
+        if let Some(ch) = self.current() {
+            self.offset += ch.len_utf8();
+        }
+    }
+
+    fn starts_with(&self, value: &str) -> bool {
+        self.source[self.offset..].starts_with(value)
+    }
+}
+
+fn is_identifier_start(ch: char) -> bool {
+    ch.is_alphabetic() || matches!(ch, '_' | '#')
+}
+
+fn is_identifier_start_for_variable(ch: char) -> bool {
+    is_identifier_start(ch) && ch != '#'
+}
+
+fn is_identifier_continue(ch: char) -> bool {
+    is_identifier_start(ch)
+        || ch.is_ascii_digit()
+        || matches!(ch, '@' | '$')
+        || (!ch.is_ascii() && !ch.is_whitespace())
+}
+
+fn is_keyword(text: &str) -> bool {
+    KEYWORDS
+        .iter()
+        .any(|keyword| text.eq_ignore_ascii_case(keyword))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fmt::Write;
+
+    use tsql_api::Lexer;
+    use tsql_model::{Dialect, Source, SqlServerVersion, TokenKind, TriviaKind};
+
+    use super::TsqlLexer;
+
+    fn lex(text: &str) -> tsql_api::LexOutput {
+        let source = Source::new("test", "test.sql", text);
+        let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
+        TsqlLexer
+            .lex(&source, &dialect)
+            .expect("in-memory UTF-8 must lex")
+    }
+
+    #[test]
+    fn lexes_representative_tsql_without_losing_text() {
+        let source = " SELECT /* outer /* inner */ end */\r\nN'it''s', @local, @@GLOBAL, 1.5e+2, 0xCAFE, [a]]b], \"quo\"\"te\";";
+        let output = lex(source);
+        let rendered: String = output
+            .tokens
+            .iter()
+            .flat_map(|token| {
+                token
+                    .leading_trivia
+                    .iter()
+                    .map(|trivia| trivia.text.as_str())
+            })
+            .chain(output.tokens.iter().map(|token| token.text.as_str()))
+            .collect();
+
+        let expected_kinds = [
+            TokenKind::Keyword,
+            TokenKind::StringLiteral,
+            TokenKind::Punctuation,
+            TokenKind::Variable,
+            TokenKind::Punctuation,
+            TokenKind::Variable,
+            TokenKind::Punctuation,
+            TokenKind::Number,
+            TokenKind::Punctuation,
+            TokenKind::Number,
+            TokenKind::Punctuation,
+            TokenKind::Identifier,
+            TokenKind::Punctuation,
+            TokenKind::Identifier,
+            TokenKind::Punctuation,
+            TokenKind::Eof,
+        ];
+        assert_eq!(
+            output
+                .tokens
+                .iter()
+                .map(|token| token.kind)
+                .collect::<Vec<_>>(),
+            expected_kinds
+        );
+        assert_eq!(output.diagnostics.len(), 0);
+        assert_eq!(
+            rendered.len(),
+            source.len(),
+            "token and trivia projections must retain all source bytes"
+        );
+    }
+
+    #[test]
+    fn reconstructs_the_source_in_exact_token_order() {
+        for source in [
+            "",
+            " \tSELECT\r\n  value -- note\rFROM t",
+            "/*a /* nested */ b*/\n[数据库]]名] = N'こんにちは''世界';",
+            "αβ$1 + .5e-2 <= @@版本",
+        ] {
+            let output = lex(source);
+            let mut reconstructed = String::new();
+            for token in output.tokens {
+                for trivia in token.leading_trivia {
+                    reconstructed.push_str(&trivia.text);
+                }
+                reconstructed.push_str(&token.text);
+            }
+            assert_eq!(reconstructed, source);
+        }
+    }
+
+    #[test]
+    fn distinguishes_trivia_kinds_and_attaches_them_to_the_next_token() {
+        let output = lex(" \r\n\t-- line\r/* block */SELECT");
+        assert_eq!(
+            output.tokens[0]
+                .leading_trivia
+                .iter()
+                .map(|trivia| trivia.kind)
+                .collect::<Vec<_>>(),
+            vec![
+                TriviaKind::Whitespace,
+                TriviaKind::Newline,
+                TriviaKind::Whitespace,
+                TriviaKind::LineComment,
+                TriviaKind::Newline,
+                TriviaKind::BlockComment,
+            ]
+        );
+    }
+
+    #[test]
+    fn recognizes_operators_and_punctuation_with_longest_match() {
+        let output = lex(":: != !< !> <= >= <> += -= *= /= %= &= |= ^= && || -> + - * / % = & | ^ ~ < > ! ? () , ; . :");
+        let texts: Vec<_> = output.tokens[..output.tokens.len() - 1]
+            .iter()
+            .map(|token| token.text.as_str())
+            .collect();
+        assert_eq!(
+            texts,
+            vec![
+                "::", "!=", "!<", "!>", "<=", ">=", "<>", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
+                "^=", "&&", "||", "->", "+", "-", "*", "/", "%", "=", "&", "|", "^", "~", "<", ">",
+                "!", "?", "(", ")", ",", ";", ".", ":",
+            ]
+        );
+    }
+
+    #[test]
+    fn reports_stable_unterminated_diagnostics() {
+        let cases = [
+            (
+                "'value",
+                "TSQL_LEX_UNTERMINATED_STRING",
+                "string literal is not terminated",
+            ),
+            (
+                "[identifier",
+                "TSQL_LEX_UNTERMINATED_BRACKETED_IDENTIFIER",
+                "bracketed identifier is not terminated",
+            ),
+            (
+                "\"identifier",
+                "TSQL_LEX_UNTERMINATED_QUOTED_IDENTIFIER",
+                "quoted identifier is not terminated",
+            ),
+            (
+                "/* outer /* inner */",
+                "TSQL_LEX_UNTERMINATED_BLOCK_COMMENT",
+                "block comment is not terminated",
+            ),
+        ];
+
+        for (source, code, message) in cases {
+            let output = lex(source);
+            assert_eq!(output.diagnostics.len(), 1, "{source}");
+            assert_eq!(output.diagnostics[0].code, code, "{source}");
+            assert_eq!(output.diagnostics[0].message, message, "{source}");
+            assert_eq!(
+                output.diagnostics[0]
+                    .span
+                    .map(|span| (span.start, span.end)),
+                Some((0, source.len())),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn diagnoses_malformed_numbers_variables_and_unknown_characters() {
+        let cases = [
+            ("0x", "TSQL_LEX_INVALID_HEX_LITERAL"),
+            ("1e+", "TSQL_LEX_INVALID_EXPONENT"),
+            ("@", "TSQL_LEX_INVALID_VARIABLE"),
+            ("💥", "TSQL_LEX_UNEXPECTED_CHARACTER"),
+        ];
+
+        for (source, expected_code) in cases {
+            let output = lex(source);
+            assert_eq!(
+                output
+                    .diagnostics
+                    .first()
+                    .map(|diagnostic| diagnostic.code.as_str()),
+                Some(expected_code),
+                "{source}"
+            );
+            assert!(output
+                .tokens
+                .last()
+                .is_some_and(|token| token.kind == TokenKind::Eof));
+        }
+    }
+
+    #[test]
+    fn accepts_unicode_delimiters_and_identifiers_at_utf8_boundaries() {
+        let source = "SELECT naïve, 数据, Привет, [空 格], '🙂' N'문자열'";
+        let output = lex(source);
+        assert_eq!(output.diagnostics.len(), 0);
+
+        for token in &output.tokens {
+            assert!(source.is_char_boundary(token.span.start));
+            assert!(source.is_char_boundary(token.span.end));
+            assert_eq!(&source[token.span.start..token.span.end], token.text);
+            for trivia in &token.leading_trivia {
+                assert!(source.is_char_boundary(trivia.span.start));
+                assert!(source.is_char_boundary(trivia.span.end));
+                assert_eq!(&source[trivia.span.start..trivia.span.end], trivia.text);
+            }
+        }
+    }
+
+    #[test]
+    fn arbitrary_utf8_smoke_never_panics_or_loses_boundaries() {
+        let alphabet = [
+            'a', 'Z', '0', '\'', '[', ']', '/', '*', '\n', '🙂', '中', '@',
+        ];
+        let mut state = 0x00C0_FFEE_u32;
+        let mut input = String::new();
+
+        for _ in 0..1_024 {
+            for _ in 0..64 {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                input.push(alphabet[(state as usize) % alphabet.len()]);
+            }
+            let output = lex(&input);
+            let mut seen_end = 0;
+            for token in &output.tokens {
+                for trivia in &token.leading_trivia {
+                    assert_eq!(trivia.span.start, seen_end);
+                    seen_end = trivia.span.end;
+                }
+                assert_eq!(token.span.start, seen_end);
+                seen_end = token.span.end;
+            }
+            assert_eq!(seen_end, input.len());
+            input.clear();
+        }
+    }
+
+    #[test]
+    fn diagnostic_order_is_deterministic() {
+        let output = lex("@ 'x [y /* z 0x");
+        let rendered = output
+            .diagnostics
+            .iter()
+            .fold(String::new(), |mut text, item| {
+                writeln!(
+                    text,
+                    "{} {}: {}",
+                    item.span.expect("lexer diagnostics have spans").start,
+                    item.code,
+                    item.message
+                )
+                .expect("writing to a string cannot fail");
+                text
+            });
+        assert_eq!(
+            rendered,
+            "0 TSQL_LEX_INVALID_VARIABLE: variable must have a name\n\
+             2 TSQL_LEX_UNTERMINATED_STRING: string literal is not terminated\n"
+        );
+    }
+}

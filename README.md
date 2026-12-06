@@ -1,15 +1,17 @@
 # T-SQL parser workspace
 
 This workspace is the original, contract-first bootstrap for a T-SQL lexer/parser.
-It currently compiles and demonstrates dependency injection, but deliberately has
-no production grammar: parsing through the default engine returns an explicit
-unsupported error instead of inventing a result.
+It includes an original, handwritten source-safe lexer and dependency injection
+for the remaining stages. Parsing still deliberately has no production grammar:
+the default engine lexes input and then returns an explicit parser unsupported
+error instead of inventing a result.
 
 ## Layout
 
 - `tsql-model`: value contracts for sources, spans, tokens/trivia, diagnostics,
   dialects, and a minimal AST;
 - `tsql-api`: lexer, parser, generator, and visitor interfaces;
+- `tsql-lexer`: default UTF-8-safe lexer with exact source and trivia retention;
 - `tsql-engine`: plugin composition and explicit unsupported implementations;
 - `tsql-facade`: stable public facade and re-exports;
 - `tsql-differential`: normalized, versioned compatibility-snapshot contracts;
@@ -26,13 +28,13 @@ cargo clippy --manifest-path tsql-parser/Cargo.toml --all-targets --all-features
 cargo test --manifest-path tsql-parser/Cargo.toml --all-targets
 ```
 
-Run the unsupported smoke flow from this workspace:
+Run the parser smoke flow from this workspace:
 
 ```bash
 cargo run --manifest-path tsql-parser/Cargo.toml -p tsql-parser-cli -- "SELECT 1;"
 ```
 
-It exits nonzero with `unsupported: lexer` until a lexer plugin is supplied.
+It lexes the input and exits nonzero with `unsupported: parser`.
 
 Public conformance runs consume only SQL-only fixtures and sanitized normalized
 snapshots committed to this repository after license, privacy, and provenance
