@@ -140,7 +140,7 @@ fn corpus_mismatch_is_reported_with_both_sides() {
     let mut snapshot: tsql_differential::FrozenSnapshot =
         serde_json::from_str(&fs::read_to_string(&snapshot_path).expect("read snapshot"))
             .expect("parse snapshot");
-    snapshot.observation.ast.statements[0] =
+    snapshot.observation.ast.batches[0].statements[0] =
         tsql_differential::StatementFingerprint::Unknown { span: None };
     snapshot.manifest.observation_sha256 = snapshot
         .observation

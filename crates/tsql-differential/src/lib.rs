@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tsql_api::{EngineError, LexOutput, ParseOutput};
 use tsql_model::{
-    Dialect, Expression, Identifier, Name, OrderByItem, SelectItem, SelectStatement, Source, Span,
-    Statement,
+    Batch, Dialect, Expression, GoSeparator, Identifier, Name, OrderByItem, SelectItem,
+    SelectStatement, Source, Span, Statement,
 };
 
 pub use corpus::{
@@ -73,7 +73,46 @@ impl From<&tsql_model::Trivia> for TriviaFingerprint {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AstFingerprint {
+    pub batches: Vec<BatchFingerprint>,
+    pub span: SpanFingerprint,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BatchFingerprint {
     pub statements: Vec<StatementFingerprint>,
+    pub separator: Option<GoSeparatorFingerprint>,
+    pub span: SpanFingerprint,
+}
+
+impl From<&Batch> for BatchFingerprint {
+    fn from(batch: &Batch) -> Self {
+        Self {
+            statements: batch
+                .statements
+                .iter()
+                .map(StatementFingerprint::from)
+                .collect(),
+            separator: batch.separator.as_ref().map(GoSeparatorFingerprint::from),
+            span: batch.span.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct GoSeparatorFingerprint {
+    pub repeat_count: Option<u32>,
+    pub span: SpanFingerprint,
+}
+
+impl From<&GoSeparator> for GoSeparatorFingerprint {
+    fn from(separator: &GoSeparator) -> Self {
+        Self {
+            repeat_count: separator.repeat_count,
+            span: separator.span.into(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -230,6 +269,11 @@ pub enum StatementFingerprint {
     Unknown {
         span: Option<SpanFingerprint>,
     },
+    Error {
+        code: String,
+        message: String,
+        span: SpanFingerprint,
+    },
     Select {
         items: Vec<SelectItemFingerprint>,
         from: Option<NameFingerprint>,
@@ -247,6 +291,15 @@ impl From<&Statement> for StatementFingerprint {
             },
             Statement::Unknown { span } => Self::Unknown {
                 span: Some((*span).into()),
+            },
+            Statement::Error {
+                code,
+                message,
+                span,
+            } => Self::Error {
+                code: code.clone(),
+                message: message.clone(),
+                span: (*span).into(),
             },
             Statement::Select(statement) => Self::from(statement),
         }
@@ -298,12 +351,13 @@ impl NormalizedObservation {
     pub fn from_parse(output: &ParseOutput, tokens: Vec<TokenFingerprint>) -> Self {
         Self {
             ast: AstFingerprint {
-                statements: output
+                batches: output
                     .script
-                    .statements
+                    .batches
                     .iter()
-                    .map(StatementFingerprint::from)
+                    .map(BatchFingerprint::from)
                     .collect(),
+                span: output.script.span.into(),
             },
             tokens,
             diagnostics: output
@@ -323,7 +377,12 @@ impl NormalizedObservation {
     pub fn from_lexical_failure(lexed: &LexOutput) -> Self {
         Self {
             ast: AstFingerprint {
-                statements: vec![StatementFingerprint::Unknown { span: None }],
+                batches: vec![BatchFingerprint {
+                    statements: vec![StatementFingerprint::Unknown { span: None }],
+                    separator: None,
+                    span: Span::new(0, 0).expect("empty span is valid").into(),
+                }],
+                span: Span::new(0, 0).expect("empty span is valid").into(),
             },
             tokens: lexed.tokens.iter().map(TokenFingerprint::from).collect(),
             diagnostics: lexed
@@ -616,16 +675,16 @@ fn normalize_diagnostic_code(code: &str) -> String {
 mod tests {
     use tsql_api::{EngineError, LexOutput, ParseOutput};
     use tsql_model::{
-        Diagnostic, DiagnosticSeverity, Dialect, Script, SelectStatement, Source, Span,
+        Batch, Diagnostic, DiagnosticSeverity, Dialect, Script, SelectStatement, Source, Span,
         SqlServerVersion, Statement, Token, TokenKind, Trivia, TriviaKind,
     };
 
     use super::{
         dialect_id, normalize_diagnostic_code, parse_dialect, sha256_hex, AstFingerprint,
-        ComparisonCase, ComparisonOutcome, DiagnosticFingerprint, DifferentialHarness,
-        FrozenSnapshot, MissingSnapshotStore, NormalizedObservation, ReviewMetadata, ReviewStatus,
-        SnapshotManifest, SnapshotStore, StatementFingerprint, Subject, TokenFingerprint,
-        SNAPSHOT_SCHEMA_VERSION,
+        BatchFingerprint, ComparisonCase, ComparisonOutcome, DiagnosticFingerprint,
+        DifferentialHarness, FrozenSnapshot, MissingSnapshotStore, NormalizedObservation,
+        ReviewMetadata, ReviewStatus, SnapshotManifest, SnapshotStore, StatementFingerprint,
+        Subject, TokenFingerprint, SNAPSHOT_SCHEMA_VERSION,
     };
 
     fn dialect(version: SqlServerVersion) -> Dialect {
@@ -653,13 +712,18 @@ mod tests {
     fn observation() -> NormalizedObservation {
         NormalizedObservation {
             ast: AstFingerprint {
-                statements: vec![StatementFingerprint::Select {
-                    items: Vec::new(),
-                    from: None,
-                    where_clause: None,
-                    order_by: Vec::new(),
+                batches: vec![BatchFingerprint {
+                    statements: vec![StatementFingerprint::Select {
+                        items: Vec::new(),
+                        from: None,
+                        where_clause: None,
+                        order_by: Vec::new(),
+                        span: Span::empty(0).into(),
+                    }],
+                    separator: None,
                     span: Span::empty(0).into(),
                 }],
+                span: Span::empty(0).into(),
             },
             tokens: vec![TokenFingerprint {
                 kind: "Keyword".to_owned(),
@@ -730,17 +794,21 @@ mod tests {
         let span = Span::new(0, 1).expect("range");
         let output = ParseOutput {
             script: Script {
-                statements: vec![
-                    Statement::Empty { span },
-                    Statement::Unknown { span },
-                    Statement::Select(SelectStatement {
-                        items: Vec::new(),
-                        from: None,
-                        where_clause: None,
-                        order_by: Vec::new(),
-                        span,
-                    }),
-                ],
+                batches: vec![Batch {
+                    statements: vec![
+                        Statement::Empty { span },
+                        Statement::Unknown { span },
+                        Statement::Select(SelectStatement {
+                            items: Vec::new(),
+                            from: None,
+                            where_clause: None,
+                            order_by: Vec::new(),
+                            span,
+                        }),
+                    ],
+                    separator: None,
+                    span,
+                }],
                 span,
             },
             diagnostics: vec![
@@ -768,7 +836,7 @@ mod tests {
 
         let normalized = NormalizedObservation::from_parse(&output, tokens);
         assert!(matches!(
-            normalized.ast.statements.as_slice(),
+            normalized.ast.batches[0].statements.as_slice(),
             [
                 StatementFingerprint::Empty { .. },
                 StatementFingerprint::Unknown { .. },
@@ -818,7 +886,7 @@ mod tests {
 
         let normalized = NormalizedObservation::from_lexical_failure(&lexed);
         assert!(matches!(
-            normalized.ast.statements.as_slice(),
+            normalized.ast.batches[0].statements.as_slice(),
             [StatementFingerprint::Unknown { span: None }]
         ));
         assert_eq!(normalized.tokens[0].kind, "Unknown");
@@ -870,7 +938,7 @@ mod tests {
                 7 => invalid.manifest.dialect = "sqlserver-2022".to_owned(),
                 8 => invalid.manifest.source_sha256 = "wrong".to_owned(),
                 9 => {
-                    invalid.observation.ast.statements[0] =
+                    invalid.observation.ast.batches[0].statements[0] =
                         StatementFingerprint::Unknown { span: None };
                 }
                 10 => invalid.manifest.review.status = ReviewStatus::Rejected,
@@ -901,7 +969,7 @@ mod tests {
             .starts_with("MATCH "));
 
         let mut actual = expected.observation.clone();
-        actual.ast.statements[0] = StatementFingerprint::Unknown { span: None };
+        actual.ast.batches[0].statements[0] = StatementFingerprint::Unknown { span: None };
         let mismatch =
             DifferentialHarness::new(StaticSubject(actual), StaticSnapshots(expected.clone()))
                 .compare(&case)

@@ -1,4 +1,4 @@
-use tsql_api::{EngineError, LexOutput, ParseOutput, Parser};
+use tsql_api::{EngineError, LexOutput, Lexer, ParseOutput, Parser};
 use tsql_model::{
     BinaryOperator, Diagnostic, Dialect, Expression, LiteralKind, Source, Span, SqlServerVersion,
     Statement, Token, TokenKind, Trivia, TriviaKind, UnaryOperator,
@@ -56,10 +56,26 @@ fn parse(sql: &str, tokens: &[(&str, TokenKind)]) -> Result<ParseOutput, EngineE
 }
 
 fn select(output: &ParseOutput) -> &tsql_model::SelectStatement {
-    let Some(Statement::Select(select)) = output.script.statements.first() else {
+    let Some(Statement::Select(select)) = output
+        .script
+        .batches
+        .first()
+        .and_then(|batch| batch.statements.first())
+    else {
         panic!("expected one SELECT statement");
     };
     select
+}
+
+fn parse_text(sql: &str) -> ParseOutput {
+    let source = Source::new("framing-test", "query.sql", sql);
+    let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
+    let lexed = tsql_lexer::TsqlLexer
+        .lex(&source, &dialect)
+        .expect("UTF-8 source should lex");
+    HandwrittenParser
+        .parse(&source, &dialect, lexed)
+        .expect("supported framing should parse")
 }
 
 #[test]
@@ -238,8 +254,12 @@ fn parses_literals_names_and_select_clauses() {
     assert_eq!(statement.order_by.len(), 2);
     assert_eq!(
         statement.span.end,
-        "SELECT NULL, 'x', dbo.tbl.id FROM dbo.tbl WHERE id = 4 ORDER BY dbo.tbl.id, 1;".len()
+        "SELECT NULL, 'x', dbo.tbl.id FROM dbo.tbl WHERE id = 4 ORDER BY dbo.tbl.id, 1".len()
     );
+    assert!(matches!(
+        output.script.batches[0].statements.last(),
+        Some(Statement::Empty { span }) if span.start == statement.span.end && span.end == span.start + 1
+    ));
 }
 
 #[test]
@@ -362,7 +382,7 @@ fn reports_unconsumed_input_deterministically() {
     assert_eq!(first, second);
     assert_eq!(
         diagnostic_codes(&first.diagnostics),
-        ["PARSER_UNCONSUMED_INPUT"]
+        ["PARSER_RECOVERED_ERROR"]
     );
     assert_eq!(
         first.diagnostics[0].span,
@@ -487,7 +507,7 @@ fn parser_recovers_missing_clauses_and_names_without_fabricating_nodes() {
         ("SELECT FROM", "PARSER_EXPECTED_TOKEN"),
         ("SELECT 1 WHERE", "PARSER_EXPECTED_EXPRESSION"),
         ("SELECT a.", "PARSER_EXPECTED_TOKEN"),
-        ("SELECT , 1", "PARSER_UNCONSUMED_INPUT"),
+        ("SELECT , 1", "PARSER_RECOVERED_ERROR"),
     ];
 
     for (sql, expected_code) in cases {
@@ -520,7 +540,13 @@ fn parser_recovers_missing_clauses_and_names_without_fabricating_nodes() {
             "missing {expected_code} for {sql}: {:?}",
             output.diagnostics
         );
-        assert!(output.script.statements.len() <= 1);
+        let statement_count: usize = output
+            .script
+            .batches
+            .iter()
+            .map(|batch| batch.statements.len())
+            .sum();
+        assert!(statement_count <= 2);
     }
 }
 
@@ -546,7 +572,7 @@ fn unsupported_wildcards_and_unknown_operators_follow_distinct_contracts() {
     assert!(output
         .diagnostics
         .iter()
-        .any(|diagnostic| diagnostic.code == "PARSER_UNCONSUMED_INPUT"));
+        .any(|diagnostic| diagnostic.code == "PARSER_RECOVERED_ERROR"));
 }
 
 #[test]
@@ -606,8 +632,8 @@ fn recovery_stops_at_each_clause_and_punctuation_boundary() {
         )
         .expect("recovery boundary should not panic");
         assert!(matches!(
-            output.script.statements.as_slice(),
-            [Statement::Select(_)]
+            output.script.batches[0].statements.as_slice(),
+            statements if statements.iter().any(|statement| matches!(statement, Statement::Select(_)))
         ));
     }
 }
@@ -717,7 +743,7 @@ fn rejects_gaps_and_tampered_trivia_in_injected_token_streams() {
 #[test]
 fn accepts_an_empty_stream_and_rejects_empty_nonempty_source_tokens() {
     let empty = parse("", &[]).expect("empty source is a valid empty script");
-    assert_eq!(empty.script.statements.len(), 0);
+    assert_eq!(empty.script.batches.len(), 0);
     assert_eq!(empty.script.span, Span::empty(0));
 
     let source = Source::new("invalid", "query.sql", "SELECT");
@@ -785,11 +811,173 @@ fn rejects_eof_before_the_final_token_and_invalid_spans() {
 #[test]
 fn parser_state_fallbacks_are_progress_safe() {
     let source = Source::new("state", "query.sql", "");
-    let mut state = ParserState::new(&source, Vec::new());
+    let mut state = ParserState::new(&source, Vec::new(), Vec::new());
     assert_eq!(state.current().kind, TokenKind::Eof);
     assert_eq!(state.previous_span(), Span::empty(0));
     assert_eq!(state.advance().kind, TokenKind::Eof);
     assert_eq!(state.position, 0);
+}
+
+#[test]
+fn parses_multiple_batches_repeated_go_and_statement_boundaries() {
+    let sql = "SELECT 1;\r\nGO 2\r\nselect 2\r\ngo\r\nSELECT 3;";
+    let output = parse_text(sql);
+
+    assert!(output.diagnostics.is_empty());
+    assert_eq!(output.script.batches.len(), 3);
+    assert_eq!(
+        output.script.batches[0]
+            .separator
+            .as_ref()
+            .and_then(|separator| separator.repeat_count),
+        Some(2)
+    );
+    assert_eq!(output.script.batches[1].separator.is_some(), true);
+    assert_eq!(
+        output.script.batches[1]
+            .separator
+            .as_ref()
+            .and_then(|separator| separator.repeat_count),
+        None
+    );
+    assert_eq!(output.script.batches[2].separator, None);
+    assert_eq!(
+        output
+            .script
+            .batches
+            .iter()
+            .map(|batch| batch.statements.len())
+            .collect::<Vec<_>>(),
+        [2, 1, 2]
+    );
+    assert_eq!(
+        output.script.span,
+        Span::new(0, sql.len()).expect("script span")
+    );
+}
+
+#[test]
+fn go_is_only_a_boundary_on_its_own_line() {
+    for sql in [
+        "SELECT 'GO';",
+        "SELECT [GO];",
+        "SELECT GO;",
+        "SELECT 1 /* GO */;",
+        "SELECT 1 -- GO\n;",
+    ] {
+        let output = parse_text(sql);
+        assert_eq!(output.script.batches.len(), 1, "{sql}");
+        assert!(
+            output.script.batches[0].separator.is_none(),
+            "inline GO became a separator in {sql}"
+        );
+    }
+
+    let identifier = parse_text("SELECT 1\nGO_identifier;");
+    assert_eq!(identifier.script.batches.len(), 1);
+    assert!(identifier
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == "PARSER_RECOVERED_ERROR"));
+}
+
+#[test]
+fn handles_comments_and_trivia_without_reclassifying_go() {
+    let sql = "/* leading GO */\nSELECT 'GO'; -- trailing GO\n\tgO 3 -- repeat\nSELECT 2;";
+    let output = parse_text(sql);
+
+    assert_eq!(output.script.batches.len(), 2);
+    assert_eq!(
+        output.script.batches[0]
+            .separator
+            .as_ref()
+            .and_then(|separator| separator.repeat_count),
+        Some(3)
+    );
+    assert!(output.diagnostics.is_empty());
+}
+
+#[test]
+fn diagnoses_missing_and_invalid_go_repeat_counts() {
+    let cases = [
+        ("GO 0\nSELECT 1;", "PARSER_INVALID_GO_REPEAT"),
+        ("GO -1\nSELECT 1;", "PARSER_INVALID_GO_REPEAT"),
+        ("GO 1.5\nSELECT 1;", "PARSER_INVALID_GO_REPEAT"),
+        (
+            "GO 999999999999999999999999\nSELECT 1;",
+            "PARSER_INVALID_GO_REPEAT",
+        ),
+        ("GO +\nSELECT 1;", "PARSER_INVALID_GO_REPEAT"),
+    ];
+
+    for (sql, code) in cases {
+        let output = parse_text(sql);
+        assert_eq!(output.script.batches.len(), 2, "{sql}");
+        assert_eq!(
+            output.script.batches[0]
+                .separator
+                .as_ref()
+                .and_then(|separator| separator.repeat_count),
+            None,
+            "{sql}"
+        );
+        assert!(
+            output
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == code),
+            "{sql}: {:?}",
+            output.diagnostics
+        );
+    }
+}
+
+#[test]
+fn recovers_into_semicolon_and_go_delimited_statements() {
+    let output = parse_text("SELECT , 1; SELECT 2\nGO\nSELECT (;\nSELECT 4;");
+    let statement_kinds: Vec<_> = output
+        .script
+        .batches
+        .iter()
+        .flat_map(|batch| batch.statements.iter())
+        .map(|statement| match statement {
+            Statement::Select(_) => "select",
+            Statement::Empty { .. } => "empty",
+            Statement::Error { .. } => "error",
+            Statement::Unknown { .. } => "unknown",
+        })
+        .collect();
+
+    assert_eq!(
+        statement_kinds,
+        ["select", "error", "empty", "select", "select", "empty", "select", "empty"]
+    );
+    assert!(output
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == "PARSER_EXPECTED_EXPRESSION"));
+    assert!(output
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == "PARSER_EXPECTED_TOKEN"));
+}
+
+#[test]
+fn malformed_inputs_terminate_without_panics() {
+    for sql in [
+        "",
+        "SELECT",
+        "SELECT ;",
+        "SELECT (",
+        "SELECT 'unterminated",
+        "/* unterminated",
+        "GO 0",
+        "SELECT 1\nGO\n",
+        "\0",
+        "SELECT 1;;;;",
+    ] {
+        let _ = parse_text(sql);
+    }
 }
 
 fn diagnostic_codes(diagnostics: &[Diagnostic]) -> Vec<&str> {

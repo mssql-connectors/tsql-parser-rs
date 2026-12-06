@@ -447,7 +447,8 @@ fn comparison_report_preserves_expected_and_actual_sides() {
         .to_comparison_case()
         .expect("validated fixture should convert");
     let mut actual = fixture.snapshot.observation.clone();
-    actual.ast.statements[0] = tsql_differential::StatementFingerprint::Unknown { span: None };
+    actual.ast.batches[0].statements[0] =
+        tsql_differential::StatementFingerprint::Unknown { span: None };
     let outcome = DifferentialHarness::new(
         StaticSubject {
             observation: actual,

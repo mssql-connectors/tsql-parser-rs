@@ -1,6 +1,6 @@
 use tsql_api::{EngineError, Generator};
 use tsql_model::{
-    BinaryOperator, Dialect, Expression, Literal, Name, Script, SelectStatement, Statement,
+    Batch, BinaryOperator, Dialect, Expression, Literal, Name, Script, SelectStatement, Statement,
     UnaryOperator,
 };
 
@@ -13,19 +13,57 @@ impl Generator for HandwrittenGenerator {
     }
 
     fn generate(&self, script: &Script, _dialect: &Dialect) -> Result<String, EngineError> {
-        if script.statements.is_empty() {
+        if script.batches.is_empty() {
             return Ok(String::new());
         }
-        if script.statements.len() != 1 {
-            return Err(EngineError::Unsupported("multiple statements"));
-        }
 
-        match &script.statements[0] {
-            Statement::Select(select) => render_select(select),
-            Statement::Empty { .. } => Err(EngineError::Unsupported("empty statement")),
-            Statement::Unknown { .. } => Err(EngineError::Unsupported("unknown statement")),
+        let mut output = String::new();
+        for batch in &script.batches {
+            let rendered = render_batch(batch)?;
+            if !output.is_empty() && !rendered.is_empty() {
+                output.push('\n');
+            }
+            output.push_str(&rendered);
+        }
+        Ok(output)
+    }
+}
+
+fn render_batch(batch: &Batch) -> Result<String, EngineError> {
+    let mut output = String::new();
+    for (index, statement) in batch.statements.iter().enumerate() {
+        let rendered = match statement {
+            Statement::Select(select) => render_select(select)?,
+            Statement::Empty { .. } => ";".to_owned(),
+            Statement::Error { .. } => {
+                return Err(EngineError::Unsupported("error statement"));
+            }
+            Statement::Unknown { .. } => {
+                return Err(EngineError::Unsupported("unknown statement"));
+            }
+        };
+        if index > 0 && matches!(statement, Statement::Select(_)) {
+            output.push('\n');
+        }
+        output.push_str(&rendered);
+    }
+
+    if let Some(separator) = &batch.separator {
+        if !output.is_empty() && !output.ends_with('\n') {
+            output.push('\n');
+        }
+        output.push_str("GO");
+        if let Some(count) = separator.repeat_count {
+            if count == 0 {
+                return Err(EngineError::InvalidInput(
+                    "GO repeat count must be positive".to_owned(),
+                ));
+            }
+            output.push(' ');
+            output.push_str(&count.to_string());
         }
     }
+    Ok(output)
 }
 
 fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
@@ -195,7 +233,7 @@ mod tests {
             .expect("current AST must generate");
         assert_eq!(
             generated,
-            "SELECT - (a + 1), 'x', NULL FROM dbo.tbl WHERE enabled = 1 ORDER BY a, 1"
+            "SELECT - (a + 1), 'x', NULL FROM dbo.tbl WHERE enabled = 1 ORDER BY a, 1;"
         );
         assert_eq!(
             HandwrittenGenerator
@@ -221,6 +259,22 @@ mod tests {
     }
 
     #[test]
+    fn generates_multiple_batches_semicolons_and_repeated_go() {
+        let script = parse("SELECT 1;\nGO 3\nSELECT 2\nGO\n;");
+        let generated = HandwrittenGenerator
+            .generate(&script, &dialect())
+            .expect("batch AST must generate");
+
+        assert_eq!(generated, "SELECT 1;\nGO 3\nSELECT 2\nGO\n;");
+        assert_eq!(
+            HandwrittenGenerator
+                .generate(&parse(&generated), &dialect())
+                .expect("regenerate batches"),
+            generated
+        );
+    }
+
+    #[test]
     fn rejects_unrepresentable_public_ast_shapes() {
         assert_eq!(
             HandwrittenGenerator
@@ -234,29 +288,39 @@ mod tests {
             span: tsql_model::Span::empty(0),
         };
         let script = Script {
-            statements: vec![tsql_model::Statement::Select(tsql_model::SelectStatement {
-                items: vec![tsql_model::SelectItem {
-                    expression: tsql_model::Expression::Name(empty_name),
-                    span: tsql_model::Span::empty(0),
-                }],
-                from: None,
-                where_clause: None,
-                order_by: Vec::new(),
+            batches: vec![tsql_model::Batch {
+                statements: vec![tsql_model::Statement::Select(tsql_model::SelectStatement {
+                    items: vec![tsql_model::SelectItem {
+                        expression: tsql_model::Expression::Name(empty_name),
+                        span: tsql_model::Span::empty(0),
+                    }],
+                    from: None,
+                    where_clause: None,
+                    order_by: Vec::new(),
+                    span: tsql_model::Span::empty(source.text.len()),
+                })],
+                separator: None,
                 span: tsql_model::Span::empty(source.text.len()),
-            })],
+            }],
             span: tsql_model::Span::empty(source.text.len()),
         };
 
         assert!(HandwrittenGenerator
             .generate(
                 &Script {
-                    statements: vec![tsql_model::Statement::Select(tsql_model::SelectStatement {
-                        items: Vec::new(),
-                        from: None,
-                        where_clause: None,
-                        order_by: Vec::new(),
+                    batches: vec![tsql_model::Batch {
+                        statements: vec![tsql_model::Statement::Select(
+                            tsql_model::SelectStatement {
+                                items: Vec::new(),
+                                from: None,
+                                where_clause: None,
+                                order_by: Vec::new(),
+                                span: tsql_model::Span::empty(0),
+                            },
+                        )],
+                        separator: None,
                         span: tsql_model::Span::empty(0),
-                    },)],
+                    }],
                     span: tsql_model::Span::empty(0),
                 },
                 &dialect(),
@@ -267,31 +331,46 @@ mod tests {
             tsql_model::Statement::Empty {
                 span: tsql_model::Span::empty(0),
             },
+            tsql_model::Statement::Error {
+                code: "PARSER_ERROR".to_owned(),
+                message: "invalid".to_owned(),
+                span: tsql_model::Span::empty(0),
+            },
             tsql_model::Statement::Unknown {
                 span: tsql_model::Span::empty(0),
             },
         ] {
-            assert!(HandwrittenGenerator
-                .generate(
-                    &Script {
+            let result = HandwrittenGenerator.generate(
+                &Script {
+                    batches: vec![tsql_model::Batch {
                         statements: vec![statement],
+                        separator: None,
                         span: tsql_model::Span::empty(0),
-                    },
-                    &dialect(),
-                )
-                .is_err());
+                    }],
+                    span: tsql_model::Span::empty(0),
+                },
+                &dialect(),
+            );
+            if matches!(result, Ok(ref output) if output == ";") {
+                continue;
+            }
+            assert!(result.is_err());
         }
         assert!(HandwrittenGenerator
             .generate(
                 &Script {
-                    statements: vec![
-                        tsql_model::Statement::Unknown {
-                            span: tsql_model::Span::empty(0),
-                        },
-                        tsql_model::Statement::Unknown {
-                            span: tsql_model::Span::empty(0),
-                        },
-                    ],
+                    batches: vec![tsql_model::Batch {
+                        statements: vec![
+                            tsql_model::Statement::Unknown {
+                                span: tsql_model::Span::empty(0),
+                            },
+                            tsql_model::Statement::Unknown {
+                                span: tsql_model::Span::empty(0),
+                            },
+                        ],
+                        separator: None,
+                        span: tsql_model::Span::empty(0),
+                    }],
                     span: tsql_model::Span::empty(0),
                 },
                 &dialect(),

@@ -1,0 +1,180 @@
+use tsql_api::EngineError;
+use tsql_model::{Batch, Diagnostic, DiagnosticSeverity, GoSeparator, Script, Span, Statement};
+
+use super::{ParserState, INVALID_GO_REPEAT, RECOVERED_ERROR, UNCONSUMED_INPUT};
+
+impl ParserState<'_> {
+    pub(super) fn parse_script(&mut self) -> Result<Script, EngineError> {
+        let source_len = self.source.text.len();
+        let mut batches = Vec::new();
+        let mut batch_start = 0;
+        let mut statements = Vec::new();
+
+        loop {
+            if self.at_end() {
+                if !statements.is_empty() || batch_start < source_len {
+                    batches.push(Batch {
+                        statements,
+                        separator: None,
+                        span: Span::new(batch_start, source_len)
+                            .expect("batch source offsets preserve order"),
+                    });
+                }
+                break;
+            }
+
+            if self.is_go_separator() {
+                let separator = self.parse_go_separator();
+                batches.push(Batch {
+                    statements,
+                    separator: Some(separator.clone()),
+                    span: Span::new(batch_start, separator.span.end)
+                        .expect("GO follows the batch start"),
+                });
+                batch_start = separator.span.end;
+                statements = Vec::new();
+                continue;
+            }
+
+            if self.at_punctuation(";") {
+                let semicolon = self.advance();
+                statements.push(Statement::Empty {
+                    span: semicolon.span,
+                });
+                continue;
+            }
+
+            match self.parse_statement()? {
+                Some(statement) => statements.push(statement),
+                None => {}
+            }
+        }
+
+        Ok(Script {
+            batches,
+            span: Span::new(0, source_len).expect("source length forms a valid span"),
+        })
+    }
+
+    pub(super) fn parse_statement(&mut self) -> Result<Option<Statement>, EngineError> {
+        if self.at_keyword("SELECT") {
+            return self
+                .parse_select()
+                .map(|select| Some(Statement::Select(select)));
+        }
+        if [
+            "INSERT", "UPDATE", "DELETE", "MERGE", "CREATE", "ALTER", "DROP", "EXEC", "EXECUTE",
+            "DECLARE", "SET", "BEGIN", "WITH",
+        ]
+        .iter()
+        .any(|keyword| self.at_keyword(keyword))
+        {
+            return Err(EngineError::Unsupported("statement syntax"));
+        }
+
+        let start = self.current().span.start;
+        self.synchronize_statement();
+        let end = if self.position > 0 {
+            self.previous_span().end.max(start)
+        } else {
+            start
+        };
+        let span = Span::new(start, end).expect("recovery consumes tokens in source order");
+        let message = "statement syntax is malformed or outside the current support profile";
+        self.error(RECOVERED_ERROR, message.to_owned(), span);
+        Ok(Some(Statement::Error {
+            code: RECOVERED_ERROR.to_owned(),
+            message: message.to_owned(),
+            span,
+        }))
+    }
+
+    fn synchronize_statement(&mut self) {
+        let start = self.position;
+        while !self.at_end()
+            && !self.at_punctuation(";")
+            && !self.is_go_separator()
+            && !self.at_keyword("SELECT")
+        {
+            self.advance();
+        }
+        if self.position == start {
+            self.error(
+                UNCONSUMED_INPUT,
+                format!("unconsumed input `{}`", self.current().text),
+                self.current().span,
+            );
+            self.advance();
+        }
+    }
+
+    pub(super) fn parse_go_separator(&mut self) -> GoSeparator {
+        let go = self.advance();
+        let line_end = self.source.text[go.span.end..]
+            .find(['\r', '\n'])
+            .map_or(self.source.text.len(), |offset| go.span.end + offset);
+        let tail = &self.source.text[go.span.end..line_end];
+        let (repeat_count, separator_end, valid) = parse_repeat_tail(tail, go.span.end);
+
+        while !self.at_end() && self.current().span.start < line_end {
+            let token = self.advance();
+            let _ = token;
+        }
+
+        if !valid {
+            self.error(
+                INVALID_GO_REPEAT,
+                "GO repeat count must be one positive decimal integer followed only by comments"
+                    .to_owned(),
+                Span::new(go.span.end, line_end).expect("GO tail follows GO"),
+            );
+        }
+
+        GoSeparator {
+            repeat_count,
+            span: Span::new(go.span.start, separator_end)
+                .expect("GO separator spans preserve source order"),
+        }
+    }
+
+    pub(super) fn error(&mut self, code: &str, message: String, span: Span) {
+        self.diagnostics.push(Diagnostic {
+            severity: DiagnosticSeverity::Error,
+            code: code.to_owned(),
+            message,
+            span: Some(span),
+        });
+    }
+}
+
+fn parse_repeat_tail(tail: &str, base: usize) -> (Option<u32>, usize, bool) {
+    let leading = tail.len() - tail.trim_start_matches(is_horizontal_space).len();
+    let content = &tail[leading..];
+    if content.is_empty() || content.starts_with("--") || content.starts_with("/*") {
+        return (None, base + leading, true);
+    }
+
+    let digits = content.bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 {
+        return (None, base + tail.len(), false);
+    }
+    let count = content[..digits]
+        .parse::<u32>()
+        .ok()
+        .filter(|count| *count > 0);
+    let suffix = &content[digits..];
+    let suffix_trimmed = suffix.trim_start_matches(is_horizontal_space);
+    let valid_suffix = suffix_trimmed.is_empty()
+        || suffix_trimmed.starts_with("--")
+        || suffix_trimmed.starts_with("/*");
+    let valid = count.is_some() && valid_suffix;
+    (
+        if valid { count } else { None },
+        base + leading + digits,
+        valid,
+    )
+}
+
+fn is_horizontal_space(character: char) -> bool {
+    character.is_ascii_whitespace() && !matches!(character, '\r' | '\n')
+}

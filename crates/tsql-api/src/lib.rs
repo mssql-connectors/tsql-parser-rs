@@ -2,8 +2,8 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use tsql_model::{
-    Diagnostic, Dialect, Expression, Identifier, Literal, Name, OrderByItem, Script, SelectItem,
-    SelectStatement, Source, Statement, Token,
+    Batch, Diagnostic, Dialect, Expression, GoSeparator, Identifier, Literal, Name, OrderByItem,
+    Script, SelectItem, SelectStatement, Source, Statement, Token,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -77,7 +77,17 @@ pub trait Generator: Send + Sync {
 pub trait AstVisitor {
     fn visit_script(&mut self, _script: &Script) {}
 
+    fn visit_batch(&mut self, _batch: &Batch) {}
+
+    fn visit_go_separator(&mut self, _separator: &GoSeparator) {}
+
     fn visit_statement(&mut self, _statement: &Statement) {}
+
+    fn visit_empty_statement(&mut self, _statement: &Statement) {}
+
+    fn visit_error_statement(&mut self, _statement: &Statement) {}
+
+    fn visit_unknown_statement(&mut self, _statement: &Statement) {}
 
     fn visit_select_statement(&mut self, _statement: &SelectStatement) {}
 
@@ -96,11 +106,24 @@ pub trait AstVisitor {
 
 pub fn walk_script(visitor: &mut dyn AstVisitor, script: &Script) {
     visitor.visit_script(script);
-    for statement in &script.statements {
+    for batch in &script.batches {
+        walk_batch(visitor, batch);
+    }
+}
+
+fn walk_batch(visitor: &mut dyn AstVisitor, batch: &Batch) {
+    visitor.visit_batch(batch);
+    for statement in &batch.statements {
         visitor.visit_statement(statement);
-        if let Statement::Select(select) = statement {
-            walk_select_statement(visitor, select);
+        match statement {
+            Statement::Empty { .. } => visitor.visit_empty_statement(statement),
+            Statement::Error { .. } => visitor.visit_error_statement(statement),
+            Statement::Unknown { .. } => visitor.visit_unknown_statement(statement),
+            Statement::Select(select) => walk_select_statement(visitor, select),
         }
+    }
+    if let Some(separator) = &batch.separator {
+        visitor.visit_go_separator(separator);
     }
 }
 
@@ -148,8 +171,8 @@ fn walk_expression(visitor: &mut dyn AstVisitor, expression: &Expression) {
 #[cfg(test)]
 mod tests {
     use tsql_model::{
-        BinaryOperator, Expression, Identifier, Literal, LiteralKind, Name, OrderByItem, Script,
-        SelectItem, SelectStatement, Span, Statement, UnaryOperator,
+        Batch, BinaryOperator, Expression, GoSeparator, Identifier, Literal, LiteralKind, Name,
+        OrderByItem, Script, SelectItem, SelectStatement, Span, Statement, UnaryOperator,
     };
 
     use super::{walk_script, AstVisitor, EngineError};
@@ -157,7 +180,12 @@ mod tests {
     #[derive(Default)]
     struct Counter {
         scripts: usize,
+        batches: usize,
+        separators: usize,
         statements: usize,
+        empty_statements: usize,
+        error_statements: usize,
+        unknown_statements: usize,
         expressions: usize,
         names: usize,
         identifiers: usize,
@@ -172,8 +200,28 @@ mod tests {
             self.scripts += 1;
         }
 
+        fn visit_batch(&mut self, _batch: &Batch) {
+            self.batches += 1;
+        }
+
+        fn visit_go_separator(&mut self, _separator: &GoSeparator) {
+            self.separators += 1;
+        }
+
         fn visit_statement(&mut self, _statement: &tsql_model::Statement) {
             self.statements += 1;
+        }
+
+        fn visit_empty_statement(&mut self, _statement: &Statement) {
+            self.empty_statements += 1;
+        }
+
+        fn visit_error_statement(&mut self, _statement: &Statement) {
+            self.error_statements += 1;
+        }
+
+        fn visit_unknown_statement(&mut self, _statement: &Statement) {
+            self.unknown_statements += 1;
         }
 
         fn visit_select_statement(&mut self, _statement: &SelectStatement) {
@@ -214,6 +262,8 @@ mod tests {
         let mut counter = Counter::default();
         walk_script(&mut counter, &Script::empty());
         assert_eq!(counter.scripts, 1);
+        assert_eq!(counter.batches, 0);
+        assert_eq!(counter.separators, 0);
         assert_eq!(counter.statements, 0);
     }
 
@@ -237,13 +287,17 @@ mod tests {
             span,
         };
         let script = Script {
-            statements: vec![Statement::Select(SelectStatement {
-                items: vec![SelectItem { expression, span }],
-                from: None,
-                where_clause: None,
-                order_by: Vec::new(),
+            batches: vec![Batch {
+                statements: vec![Statement::Select(SelectStatement {
+                    items: vec![SelectItem { expression, span }],
+                    from: None,
+                    where_clause: None,
+                    order_by: Vec::new(),
+                    span,
+                })],
+                separator: None,
                 span,
-            })],
+            }],
             span,
         };
         let mut counter = Counter::default();
@@ -309,18 +363,35 @@ mod tests {
             span,
         };
         let script = Script {
-            statements: vec![
-                Statement::Unknown { span },
-                Statement::Empty { span },
-                Statement::Select(select),
-            ],
+            batches: vec![Batch {
+                statements: vec![
+                    Statement::Unknown { span },
+                    Statement::Empty { span },
+                    Statement::Error {
+                        code: "PARSER_ERROR".to_owned(),
+                        message: "invalid statement".to_owned(),
+                        span,
+                    },
+                    Statement::Select(select),
+                ],
+                separator: Some(GoSeparator {
+                    repeat_count: Some(2),
+                    span,
+                }),
+                span,
+            }],
             span,
         };
         let mut counter = Counter::default();
 
         walk_script(&mut counter, &script);
 
-        assert_eq!(counter.statements, 3);
+        assert_eq!(counter.batches, 1);
+        assert_eq!(counter.separators, 1);
+        assert_eq!(counter.statements, 4);
+        assert_eq!(counter.empty_statements, 1);
+        assert_eq!(counter.error_statements, 1);
+        assert_eq!(counter.unknown_statements, 1);
         assert_eq!(counter.selects, 1);
         assert_eq!(counter.items, 2);
         assert_eq!(counter.order_by, 1);

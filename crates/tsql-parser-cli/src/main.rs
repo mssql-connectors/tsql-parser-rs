@@ -87,7 +87,14 @@ fn parse_sql(sql: &str) -> ExitCode {
 
     match parser.parse(&source, &dialect) {
         Ok(output) if output.diagnostics.is_empty() => {
-            println!("parsed {} statement(s)", output.script.statements.len());
+            let statement_count: usize = output
+                .script
+                .batches
+                .iter()
+                .flat_map(|batch| &batch.statements)
+                .filter(|statement| !matches!(statement, tsql_parser::Statement::Empty { .. }))
+                .count();
+            println!("parsed {statement_count} statement(s)");
             ExitCode::SUCCESS
         }
 

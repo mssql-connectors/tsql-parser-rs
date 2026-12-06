@@ -148,7 +148,7 @@ impl Dialect {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Script {
-    pub statements: Vec<Statement>,
+    pub batches: Vec<Batch>,
     pub span: Span,
 }
 
@@ -156,16 +156,38 @@ impl Script {
     #[must_use]
     pub const fn empty() -> Self {
         Self {
-            statements: Vec::new(),
+            batches: Vec::new(),
             span: Span::empty(0),
         }
     }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Batch {
+    pub statements: Vec<Statement>,
+    pub separator: Option<GoSeparator>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GoSeparator {
+    pub repeat_count: Option<u32>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Statement {
-    Empty { span: Span },
-    Unknown { span: Span },
+    Empty {
+        span: Span,
+    },
+    Error {
+        code: String,
+        message: String,
+        span: Span,
+    },
+    Unknown {
+        span: Span,
+    },
     Select(SelectStatement),
 }
 
@@ -174,6 +196,7 @@ impl Statement {
     pub const fn span(&self) -> Span {
         match self {
             Self::Empty { span } | Self::Unknown { span } => *span,
+            Self::Error { span, .. } => *span,
             Self::Select(select) => select.span,
         }
     }
@@ -289,8 +312,8 @@ pub struct SelectStatement {
 #[cfg(test)]
 mod tests {
     use super::{
-        Dialect, Expression, Literal, LiteralKind, Name, Script, SelectItem, SelectStatement,
-        Source, SourceId, Span, SqlServerVersion, Statement, UnaryOperator,
+        Batch, Dialect, Expression, Literal, LiteralKind, Name, Script, SelectItem,
+        SelectStatement, Source, SourceId, Span, SqlServerVersion, Statement, UnaryOperator,
     };
 
     #[test]
@@ -327,15 +350,16 @@ mod tests {
 
         let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2022);
         assert_eq!(dialect.name, "T-SQL SqlServer2022");
-        assert_eq!(Script::empty().statements.len(), 0);
-        assert_eq!(
-            Statement::Empty {
-                span: Span::empty(2)
-            }
-            .span()
-            .end,
-            2
-        );
+        assert_eq!(Script::empty().batches.len(), 0);
+        let batch = Batch {
+            statements: vec![Statement::Empty {
+                span: Span::empty(2),
+            }],
+            separator: None,
+            span: Span::empty(2),
+        };
+        assert_eq!(batch.statements.len(), 1);
+        assert_eq!(batch.statements[0].span().end, 2);
     }
 
     #[test]
@@ -380,5 +404,14 @@ mod tests {
             span,
         };
         assert_eq!(Statement::Select(select).span(), span);
+        assert_eq!(
+            Statement::Error {
+                code: "PARSER_ERROR".to_owned(),
+                message: "invalid statement".to_owned(),
+                span,
+            }
+            .span(),
+            span
+        );
     }
 }

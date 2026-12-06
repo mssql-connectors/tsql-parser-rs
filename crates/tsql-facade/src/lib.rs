@@ -7,9 +7,10 @@ pub use tsql_engine::{
 };
 pub use tsql_lexer::TsqlLexer;
 pub use tsql_model::{
-    BinaryOperator, Diagnostic, DiagnosticSeverity, Dialect, Expression, Identifier, Literal,
-    LiteralKind, Name, OrderByItem, Script, SelectItem, SelectStatement, Source, SourceId, Span,
-    SqlServerVersion, Statement, Token, TokenKind, Trivia, TriviaKind, UnaryOperator,
+    Batch, BinaryOperator, Diagnostic, DiagnosticSeverity, Dialect, Expression, GoSeparator,
+    Identifier, Literal, LiteralKind, Name, OrderByItem, Script, SelectItem, SelectStatement,
+    Source, SourceId, Span, SqlServerVersion, Statement, Token, TokenKind, Trivia, TriviaKind,
+    UnaryOperator,
 };
 
 pub struct TsqlParser {
@@ -167,8 +168,12 @@ mod tests {
             .expect("the default facade composes concrete plugins");
 
         assert!(matches!(
-            output.script.statements.as_slice(),
-            [Statement::Select(_)]
+            output.script.batches.as_slice(),
+            [crate::Batch {
+                statements,
+                separator: None,
+                ..
+            }] if matches!(statements.as_slice(), [Statement::Select(_), Statement::Empty { .. }])
         ));
         assert_eq!(
             parser.stage_names(),
@@ -188,7 +193,7 @@ mod tests {
 
         assert_eq!(output.diagnostics, []);
         assert!(matches!(
-            output.script.statements.as_slice(),
+            output.script.batches[0].statements.as_slice(),
             [Statement::Select(_)]
         ));
         assert_eq!(parser.stage_names(), ("select-one", "handwritten-pratt"));
@@ -206,7 +211,7 @@ mod tests {
             .expect("both public plugin implementations should compose");
 
         assert!(matches!(
-            output.script.statements.as_slice(),
+            output.script.batches[0].statements.as_slice(),
             [Statement::Select(_)]
         ));
         assert_eq!(parser.stage_names(), ("select-one", "handwritten-pratt"));
