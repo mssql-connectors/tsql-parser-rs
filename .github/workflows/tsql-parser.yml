@@ -45,7 +45,7 @@ jobs:
           --reproduction-dir target/fuzz-smoke
       - name: Upload fuzz smoke artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tsql-fuzz-smoke-${{ runner.os }}
           path: target/fuzz-smoke
@@ -64,7 +64,7 @@ jobs:
         run: python3 scripts/coverage.py
       - name: Upload coverage report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tsql-parser-coverage
           path: |
