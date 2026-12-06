@@ -260,7 +260,7 @@ impl ParserState<'_> {
         })))
     }
 
-    fn parse_data_type(&mut self) -> Result<DataType, EngineError> {
+    pub(super) fn parse_data_type(&mut self) -> Result<DataType, EngineError> {
         let Some(name) = self.parse_name("data type") else {
             return Ok(DataType {
                 name: Name {

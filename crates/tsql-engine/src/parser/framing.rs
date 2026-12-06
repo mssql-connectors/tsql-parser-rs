@@ -69,6 +69,67 @@ impl ParserState<'_> {
         if self.at_keyword("MERGE") {
             return self.parse_merge_statement(None);
         }
+        if self.at_keyword("DECLARE") {
+            return self.parse_declare_statement();
+        }
+        if self.at_keyword("SET") {
+            return self.parse_set_statement();
+        }
+        if self.at_keyword("PRINT") {
+            return self.parse_print_statement();
+        }
+        if self.at_keyword("RETURN") {
+            return self.parse_return_statement();
+        }
+        if self.starts_transaction() {
+            return self.parse_transaction_statement();
+        }
+        if self.at_keyword("BEGIN") && self.peek_keyword(1, "TRY") {
+            return self.parse_try_statement();
+        }
+        if self.at_keyword("BEGIN") {
+            return self.parse_block_statement();
+        }
+        if self.at_keyword("IF") {
+            return self.parse_if_statement();
+        }
+        if self.at_keyword("WHILE") {
+            return self.parse_while_statement();
+        }
+        if self.at_keyword("BREAK") {
+            return Ok(Statement::Break {
+                span: self.advance().span,
+            });
+        }
+        if self.at_keyword("CONTINUE") {
+            return Ok(Statement::Continue {
+                span: self.advance().span,
+            });
+        }
+        if self.at_keyword("THROW") {
+            return self.parse_throw_statement();
+        }
+        if self.at_keyword("RAISERROR") {
+            return self.parse_raiserror_statement();
+        }
+        if self.at_keyword("WAITFOR") {
+            return self.parse_waitfor_statement();
+        }
+        if self.at_keyword("GOTO") {
+            return self.parse_goto_statement();
+        }
+        if self.at_keyword("EXEC") || self.at_keyword("EXECUTE") {
+            return self.parse_execute_statement();
+        }
+        if ["OPEN", "CLOSE", "DEALLOCATE", "FETCH"]
+            .iter()
+            .any(|keyword| self.at_keyword(keyword))
+        {
+            return self.parse_cursor_statement();
+        }
+        if self.at_identifier() && self.peek_punctuation(1, ":") {
+            return self.parse_label_statement();
+        }
         if self.at_keyword("WITH") {
             let with_clause = self.parse_with_clause()?;
             if self.at_keyword("SELECT") {
@@ -94,11 +155,9 @@ impl ParserState<'_> {
             );
             return Ok(self.recover_statement(self.current().span.start));
         }
-        if [
-            "CREATE", "ALTER", "DROP", "EXEC", "EXECUTE", "DECLARE", "SET", "BEGIN",
-        ]
-        .iter()
-        .any(|keyword| self.at_keyword(keyword))
+        if ["CREATE", "ALTER", "DROP", "GRANT", "DENY", "REVOKE"]
+            .iter()
+            .any(|keyword| self.at_keyword(keyword))
         {
             return Err(EngineError::Unsupported("statement syntax"));
         }
@@ -133,6 +192,28 @@ impl ParserState<'_> {
             && !self.at_keyword("UPDATE")
             && !self.at_keyword("DELETE")
             && !self.at_keyword("MERGE")
+            && !self.at_keyword("DECLARE")
+            && !self.at_keyword("SET")
+            && !self.at_keyword("PRINT")
+            && !self.at_keyword("RETURN")
+            && !self.at_keyword("BEGIN")
+            && !self.at_keyword("IF")
+            && !self.at_keyword("WHILE")
+            && !self.at_keyword("BREAK")
+            && !self.at_keyword("CONTINUE")
+            && !self.at_keyword("THROW")
+            && !self.at_keyword("RAISERROR")
+            && !self.at_keyword("COMMIT")
+            && !self.at_keyword("ROLLBACK")
+            && !self.at_keyword("SAVE")
+            && !self.at_keyword("WAITFOR")
+            && !self.at_keyword("GOTO")
+            && !self.at_keyword("EXEC")
+            && !self.at_keyword("EXECUTE")
+            && !self.at_keyword("OPEN")
+            && !self.at_keyword("CLOSE")
+            && !self.at_keyword("DEALLOCATE")
+            && !self.at_keyword("FETCH")
         {
             self.advance();
         }

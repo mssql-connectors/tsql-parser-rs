@@ -2,13 +2,16 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use tsql_model::{
-    Alias, Assignment, Batch, CommonTableExpression, DataType, DeleteStatement, Diagnostic,
-    Dialect, DmlTarget, ExecuteArgument, ExecuteSource, Expression, FromSource, FunctionCall,
-    GoSeparator, Identifier, InValues, InsertSource, InsertStatement, InsertValueRow,
-    JoinCondition, Literal, MergeAction, MergeStatement, MergeWhenClause, Name, OffsetFetch,
-    OrderByItem, OutputClause, OutputTarget, QueryOption, Script, SelectItem, SelectStatement,
-    SetOperand, Source, Statement, Token, TopClause, UpdateStatement, WindowFrame,
-    WindowFrameBound, WindowSpecification, WithClause,
+    Alias, Assignment, Batch, BlockStatement, CommonTableExpression, CursorStatement, DataType,
+    Declaration, DeclareStatement, DeleteStatement, Diagnostic, Dialect, DmlTarget,
+    ExecuteArgument, ExecuteSource, ExecuteStatement, Expression, FromSource, FunctionCall,
+    GoSeparator, GotoStatement, Identifier, IfStatement, InValues, InsertSource, InsertStatement,
+    InsertValueRow, JoinCondition, LabelStatement, Literal, MergeAction, MergeStatement,
+    MergeWhenClause, Name, OffsetFetch, OrderByItem, OutputClause, OutputTarget, PrintStatement,
+    QueryOption, RaiserrorStatement, ReturnStatement, Script, SelectItem, SelectStatement,
+    SetOperand, SetStatement, Source, Statement, ThrowStatement, Token, TopClause,
+    TransactionStatement, TryCatchStatement, UpdateStatement, WaitForStatement, WhileStatement,
+    WindowFrame, WindowFrameBound, WindowSpecification, WithClause,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -108,6 +111,26 @@ pub trait AstVisitor {
 
     fn visit_merge_action(&mut self, _action: &MergeAction) {}
 
+    fn visit_declare_statement(&mut self, _statement: &DeclareStatement) {}
+    fn visit_declaration(&mut self, _declaration: &Declaration) {}
+    fn visit_set_statement(&mut self, _statement: &SetStatement) {}
+    fn visit_print_statement(&mut self, _statement: &PrintStatement) {}
+    fn visit_return_statement(&mut self, _statement: &ReturnStatement) {}
+    fn visit_block_statement(&mut self, _statement: &BlockStatement) {}
+    fn visit_if_statement(&mut self, _statement: &IfStatement) {}
+    fn visit_while_statement(&mut self, _statement: &WhileStatement) {}
+    fn visit_break_statement(&mut self, _statement: &Statement) {}
+    fn visit_continue_statement(&mut self, _statement: &Statement) {}
+    fn visit_try_catch_statement(&mut self, _statement: &TryCatchStatement) {}
+    fn visit_throw_statement(&mut self, _statement: &ThrowStatement) {}
+    fn visit_raiserror_statement(&mut self, _statement: &RaiserrorStatement) {}
+    fn visit_transaction_statement(&mut self, _statement: &TransactionStatement) {}
+    fn visit_wait_for_statement(&mut self, _statement: &WaitForStatement) {}
+    fn visit_goto_statement(&mut self, _statement: &GotoStatement) {}
+    fn visit_label_statement(&mut self, _statement: &LabelStatement) {}
+    fn visit_execute_statement(&mut self, _statement: &ExecuteStatement) {}
+    fn visit_cursor_statement(&mut self, _statement: &CursorStatement) {}
+
     fn visit_dml_target(&mut self, _target: &DmlTarget) {}
 
     fn visit_assignment(&mut self, _assignment: &Assignment) {}
@@ -175,21 +198,184 @@ pub fn walk_script(visitor: &mut dyn AstVisitor, script: &Script) {
 fn walk_batch(visitor: &mut dyn AstVisitor, batch: &Batch) {
     visitor.visit_batch(batch);
     for statement in &batch.statements {
-        visitor.visit_statement(statement);
-        match statement {
-            Statement::Empty { .. } => visitor.visit_empty_statement(statement),
-            Statement::Error { .. } => visitor.visit_error_statement(statement),
-            Statement::Unknown { .. } => visitor.visit_unknown_statement(statement),
-            Statement::Select(select) => walk_select_statement(visitor, select),
-            Statement::Insert(insert) => walk_insert_statement(visitor, insert),
-            Statement::Update(update) => walk_update_statement(visitor, update),
-            Statement::Delete(delete) => walk_delete_statement(visitor, delete),
-            Statement::Merge(merge) => walk_merge_statement(visitor, merge),
-        }
+        walk_statement(visitor, statement);
     }
     if let Some(separator) = &batch.separator {
         visitor.visit_go_separator(separator);
     }
+}
+
+fn walk_statement(visitor: &mut dyn AstVisitor, statement: &Statement) {
+    visitor.visit_statement(statement);
+    match statement {
+        Statement::Empty { .. } => visitor.visit_empty_statement(statement),
+        Statement::Error { .. } => visitor.visit_error_statement(statement),
+        Statement::Unknown { .. } => visitor.visit_unknown_statement(statement),
+        Statement::Select(select) => walk_select_statement(visitor, select),
+        Statement::Insert(insert) => walk_insert_statement(visitor, insert),
+        Statement::Update(update) => walk_update_statement(visitor, update),
+        Statement::Delete(delete) => walk_delete_statement(visitor, delete),
+        Statement::Merge(merge) => walk_merge_statement(visitor, merge),
+        Statement::Declare(statement) => walk_declare_statement(visitor, statement),
+        Statement::Set(statement) => {
+            visitor.visit_set_statement(statement);
+            visitor.visit_identifier(&statement.target);
+            walk_expression(visitor, &statement.value);
+        }
+        Statement::Print(statement) => {
+            visitor.visit_print_statement(statement);
+            walk_expression(visitor, &statement.value);
+        }
+        Statement::Return(statement) => {
+            visitor.visit_return_statement(statement);
+            if let Some(value) = &statement.value {
+                walk_expression(visitor, value);
+            }
+        }
+        Statement::Block(statement) => walk_block_statement(visitor, statement),
+        Statement::If(statement) => {
+            visitor.visit_if_statement(statement);
+            walk_expression(visitor, &statement.condition);
+            walk_statement(visitor, &statement.then_branch);
+            if let Some(otherwise) = &statement.else_branch {
+                walk_statement(visitor, otherwise);
+            }
+        }
+        Statement::While(statement) => {
+            visitor.visit_while_statement(statement);
+            walk_expression(visitor, &statement.condition);
+            walk_statement(visitor, &statement.body);
+        }
+        Statement::Break { .. } => visitor.visit_break_statement(statement),
+        Statement::Continue { .. } => visitor.visit_continue_statement(statement),
+        Statement::TryCatch(statement) => {
+            visitor.visit_try_catch_statement(statement);
+            walk_block_statement(visitor, &statement.try_block);
+            walk_block_statement(visitor, &statement.catch_block);
+        }
+        Statement::Throw(statement) => {
+            visitor.visit_throw_statement(statement);
+            for value in [
+                statement.error_number.as_ref(),
+                statement.message.as_ref(),
+                statement.state.as_ref(),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                walk_expression(visitor, value);
+            }
+        }
+        Statement::Raiserror(statement) => {
+            visitor.visit_raiserror_statement(statement);
+            walk_expression(visitor, &statement.message);
+            walk_expression(visitor, &statement.severity);
+            walk_expression(visitor, &statement.state);
+            for argument in &statement.arguments {
+                walk_expression(visitor, argument);
+            }
+            for option in &statement.options {
+                visitor.visit_identifier(option);
+            }
+        }
+        Statement::Transaction(statement) => {
+            visitor.visit_transaction_statement(statement);
+            if let Some(name) = &statement.name {
+                visitor.visit_identifier(name);
+            }
+        }
+        Statement::WaitFor(statement) => {
+            visitor.visit_wait_for_statement(statement);
+            walk_expression(visitor, &statement.value);
+        }
+        Statement::Goto(statement) => {
+            visitor.visit_goto_statement(statement);
+            visitor.visit_identifier(&statement.label);
+        }
+        Statement::Label(statement) => {
+            visitor.visit_label_statement(statement);
+            visitor.visit_identifier(&statement.label);
+        }
+        Statement::Execute(statement) => walk_execute_statement(visitor, statement),
+        Statement::Cursor(statement) => {
+            visitor.visit_cursor_statement(statement);
+            match statement {
+                CursorStatement::Action { name, .. } => visitor.visit_identifier(name),
+                CursorStatement::Fetch {
+                    offset, name, into, ..
+                } => {
+                    if let Some(offset) = offset {
+                        walk_expression(visitor, offset);
+                    }
+                    visitor.visit_identifier(name);
+                    for variable in into {
+                        visitor.visit_identifier(variable);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn walk_block_statement(visitor: &mut dyn AstVisitor, block: &BlockStatement) {
+    visitor.visit_block_statement(block);
+    for statement in &block.statements {
+        walk_statement(visitor, statement);
+    }
+}
+
+fn walk_declare_statement(visitor: &mut dyn AstVisitor, statement: &DeclareStatement) {
+    visitor.visit_declare_statement(statement);
+    for declaration in &statement.declarations {
+        visitor.visit_declaration(declaration);
+        match declaration {
+            Declaration::Variable {
+                name,
+                data_type,
+                value,
+                ..
+            } => {
+                visitor.visit_identifier(name);
+                visitor.visit_data_type(data_type);
+                walk_name(visitor, &data_type.name);
+                for argument in &data_type.arguments {
+                    walk_expression(visitor, argument);
+                }
+                if let Some(value) = value {
+                    walk_expression(visitor, value);
+                }
+            }
+            Declaration::Cursor { name, query, .. } => {
+                visitor.visit_identifier(name);
+                if let Some(query) = query {
+                    walk_select_statement(visitor, query);
+                }
+            }
+        }
+    }
+}
+
+fn walk_execute_source(visitor: &mut dyn AstVisitor, source: &ExecuteSource) {
+    visitor.visit_execute_source(source);
+    match &source.target {
+        tsql_model::ExecuteTarget::Procedure(name) => walk_name(visitor, name),
+        tsql_model::ExecuteTarget::Dynamic(expression) => walk_expression(visitor, expression),
+    }
+    for argument in &source.arguments {
+        visitor.visit_execute_argument(argument);
+        if let Some(parameter) = &argument.parameter {
+            visitor.visit_identifier(parameter);
+        }
+        walk_expression(visitor, &argument.value);
+    }
+}
+
+fn walk_execute_statement(visitor: &mut dyn AstVisitor, statement: &ExecuteStatement) {
+    visitor.visit_execute_statement(statement);
+    if let Some(status) = &statement.return_status {
+        visitor.visit_identifier(status);
+    }
+    walk_execute_source(visitor, &statement.source);
 }
 
 fn walk_insert_statement(visitor: &mut dyn AstVisitor, statement: &InsertStatement) {
@@ -209,6 +395,9 @@ fn walk_insert_statement(visitor: &mut dyn AstVisitor, statement: &InsertStateme
         visitor.visit_output_clause(output);
         for item in &output.items {
             visitor.visit_select_item(item);
+            if let Some(assignment) = &item.assignment {
+                visitor.visit_identifier(assignment);
+            }
             walk_expression(visitor, &item.expression);
             if let Some(alias) = &item.alias {
                 walk_alias(visitor, alias);
@@ -235,15 +424,7 @@ fn walk_insert_statement(visitor: &mut dyn AstVisitor, statement: &InsertStateme
         InsertSource::DefaultValues { .. } => {}
         InsertSource::Select(select) => walk_select_statement(visitor, select),
         InsertSource::Execute(execute) => {
-            visitor.visit_execute_source(execute);
-            walk_name(visitor, &execute.procedure);
-            for argument in &execute.arguments {
-                visitor.visit_execute_argument(argument);
-                if let Some(parameter) = &argument.parameter {
-                    visitor.visit_identifier(parameter);
-                }
-                walk_expression(visitor, &argument.value);
-            }
+            walk_execute_source(visitor, execute);
         }
     }
     for option in &statement.option {
@@ -266,6 +447,9 @@ fn walk_output_clause(visitor: &mut dyn AstVisitor, output: &OutputClause) {
     visitor.visit_output_clause(output);
     for item in &output.items {
         visitor.visit_select_item(item);
+        if let Some(assignment) = &item.assignment {
+            visitor.visit_identifier(assignment);
+        }
         walk_expression(visitor, &item.expression);
         if let Some(alias) = &item.alias {
             walk_alias(visitor, alias);
@@ -403,6 +587,9 @@ fn walk_select_statement(visitor: &mut dyn AstVisitor, statement: &SelectStateme
     }
     for item in &statement.items {
         visitor.visit_select_item(item);
+        if let Some(assignment) = &item.assignment {
+            visitor.visit_identifier(assignment);
+        }
         walk_expression(visitor, &item.expression);
         if let Some(alias) = &item.alias {
             walk_alias(visitor, alias);
@@ -837,6 +1024,7 @@ mod tests {
             batches: vec![Batch {
                 statements: vec![Statement::Select(SelectStatement {
                     items: vec![SelectItem {
+                        assignment: None,
                         expression,
                         alias: None,
                         span,
@@ -895,6 +1083,7 @@ mod tests {
         let select = SelectStatement {
             items: vec![
                 SelectItem {
+                    assignment: None,
                     expression: Expression::Unary {
                         operator: UnaryOperator::Minus,
                         operand: Box::new(Expression::Parenthesized {
@@ -907,6 +1096,7 @@ mod tests {
                     span,
                 },
                 SelectItem {
+                    assignment: None,
                     expression: Expression::Name(name()),
                     alias: None,
                     span,

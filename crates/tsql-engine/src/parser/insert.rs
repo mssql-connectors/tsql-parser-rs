@@ -1,8 +1,7 @@
 use tsql_api::EngineError;
 use tsql_model::{
-    Alias, ExecuteArgument, ExecuteSource, Identifier, InsertSource, InsertStatement,
-    InsertValueRow, Name, OutputClause, OutputTarget, SelectItem, Span, Statement, TokenKind,
-    WithClause,
+    Alias, ExecuteSource, Identifier, InsertSource, InsertStatement, InsertValueRow, Name,
+    OutputClause, OutputTarget, SelectItem, Span, Statement, TokenKind, WithClause,
 };
 
 use super::ParserState;
@@ -132,6 +131,7 @@ impl ParserState<'_> {
                 alias.span.end.max(expression.span().end)
             });
             items.push(SelectItem {
+                assignment: None,
                 expression,
                 alias,
                 span: Span::new(item_span_start, item_span_end)
@@ -265,67 +265,12 @@ impl ParserState<'_> {
 
     fn parse_execute_source(&mut self) -> Result<ExecuteSource, EngineError> {
         let execute = self.advance();
-        let Some(procedure) = self.parse_name("EXEC procedure name") else {
-            return Ok(ExecuteSource {
-                procedure: Name {
-                    parts: Vec::new(),
-                    span: self.current().span,
-                },
-                arguments: Vec::new(),
-                span: Span::new(execute.span.start, self.previous_span().end)
-                    .expect("EXEC tokens preserve order"),
-            });
-        };
-        let mut arguments = Vec::new();
-        loop {
-            if self.at_end()
-                || self.at_punctuation(";")
-                || self.is_go_separator()
-                || self.at_keyword("OPTION")
-            {
-                break;
-            }
-            let parameter =
-                if self.current().kind == TokenKind::Variable && self.peek_operator(1, "=") {
-                    let token = self.advance();
-                    let _ = self.advance();
-                    Some(Identifier {
-                        text: token.text,
-                        span: token.span,
-                    })
-                } else {
-                    None
-                };
-            let Some(value) = self.parse_expression(0)? else {
-                break;
-            };
-            let output = self.take_keyword("OUTPUT").is_some();
-            let argument_start = parameter
-                .as_ref()
-                .map_or(value.span().start, |parameter| parameter.span.start);
-            arguments.push(ExecuteArgument {
-                parameter,
-                span: Span::new(
-                    argument_start,
-                    if output {
-                        self.previous_span().end
-                    } else {
-                        value.span().end
-                    },
-                )
-                .expect("EXEC argument tokens preserve order"),
-                value,
-                output,
-            });
-            if self.take_punctuation(",").is_none() {
-                break;
-            }
-        }
+        let (target, arguments) = self.parse_execute_body()?;
         let end = arguments
             .last()
-            .map_or(procedure.span.end, |argument| argument.span.end);
+            .map_or(target.span().end, |argument| argument.span.end);
         Ok(ExecuteSource {
-            procedure,
+            target,
             arguments,
             span: Span::new(execute.span.start, end).expect("EXEC tokens preserve order"),
         })

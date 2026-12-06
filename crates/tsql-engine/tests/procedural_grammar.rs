@@ -1,0 +1,353 @@
+use tsql_api::{walk_script, AstVisitor, Generator, Lexer, Parser};
+use tsql_differential::StatementFingerprint;
+use tsql_engine::{HandwrittenGenerator, HandwrittenParser};
+use tsql_lexer::TsqlLexer;
+use tsql_model::{
+    CursorAction, CursorStatement, Declaration, Dialect, ExecuteTarget, FetchDirection, Source,
+    SqlServerVersion, Statement, TransactionAction,
+};
+
+fn parse(
+    sql: &str,
+    version: SqlServerVersion,
+) -> (tsql_model::Script, Vec<tsql_model::Diagnostic>) {
+    let source = Source::new("procedural-integration", "procedural.sql", sql);
+    let dialect = Dialect::sql_server(version);
+    let lexed = TsqlLexer.lex(&source, &dialect).expect("source lexes");
+    let parsed = HandwrittenParser
+        .parse(&source, &dialect, lexed)
+        .expect("procedural framing parses");
+    (parsed.script, parsed.diagnostics)
+}
+
+fn without_spans(statement: &Statement) -> serde_json::Value {
+    let mut value = serde_json::to_value(StatementFingerprint::from(statement))
+        .expect("fingerprint serializes");
+    remove_spans(&mut value);
+    value
+}
+
+fn remove_spans(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(object) => {
+            object.remove("span");
+            for child in object.values_mut() {
+                remove_spans(child);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                remove_spans(item);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn assert_round_trip(sql: &str) {
+    let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
+    let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025);
+    assert_eq!(diagnostics, [], "{sql}");
+    let expected: Vec<_> = script.batches[0]
+        .statements
+        .iter()
+        .filter(|statement| !matches!(statement, Statement::Empty { .. }))
+        .map(without_spans)
+        .collect();
+    let generated = HandwrittenGenerator
+        .generate(&script, &dialect)
+        .expect("procedural SQL generates");
+    let (reparsed, reparsed_diagnostics) = parse(&generated, SqlServerVersion::SqlServer2025);
+    assert_eq!(reparsed_diagnostics, [], "{generated}");
+    let actual: Vec<_> = reparsed.batches[0]
+        .statements
+        .iter()
+        .filter(|statement| !matches!(statement, Statement::Empty { .. }))
+        .map(without_spans)
+        .collect();
+    assert_eq!(expected, actual, "{generated}");
+    assert_eq!(
+        HandwrittenGenerator
+            .generate(&reparsed, &dialect)
+            .expect("reparsed procedural SQL generates"),
+        generated
+    );
+}
+
+#[test]
+fn parses_variables_assignments_select_assignment_print_and_return_in_both_profiles() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let sql = "DECLARE @id int = 1, @name varchar(20) = 'x'; \
+                   SET @id += 2; SELECT @name = name FROM dbo.items WHERE id = @id; \
+                   PRINT @name; RETURN @id;";
+        let (script, diagnostics) = parse(sql, version);
+        assert_eq!(diagnostics, [], "{version:?}");
+        assert!(matches!(
+            &script.batches[0].statements[0],
+            Statement::Declare(statement) if statement.declarations.len() == 2
+        ));
+        let select = script.batches[0]
+            .statements
+            .iter()
+            .find_map(|statement| match statement {
+                Statement::Select(select) => Some(select),
+                _ => None,
+            })
+            .expect("SELECT statement");
+        assert_eq!(
+            select.items[0]
+                .assignment
+                .as_ref()
+                .map(|item| item.text.as_str()),
+            Some("@name")
+        );
+    }
+}
+
+#[test]
+fn parses_nested_blocks_branches_loops_and_control_keywords() {
+    let sql = "IF @enabled = 1 BEGIN \
+                 WHILE @remaining > 0 BEGIN \
+                   SET @remaining -= 1; \
+                   IF @remaining = 1 CONTINUE; \
+                   IF @remaining = 0 BREAK; \
+                 END \
+               END ELSE GOTO done; \
+               done: RETURN 0;";
+    let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025);
+    assert_eq!(diagnostics, []);
+    let Statement::If(statement) = &script.batches[0].statements[0] else {
+        panic!("expected IF");
+    };
+    assert!(statement.else_branch.is_some());
+    assert!(matches!(*statement.then_branch, Statement::Block(_)));
+}
+
+#[test]
+fn parses_try_catch_throw_and_raiserror() {
+    let sql = "BEGIN TRY \
+                 RAISERROR ('failure %d', 16, 1, @code) WITH LOG, NOWAIT; \
+               END TRY \
+               BEGIN CATCH \
+                 THROW 50001, 'caught', 1; \
+               END CATCH";
+    let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025);
+    assert_eq!(diagnostics, [], "{diagnostics:?}");
+    let Statement::TryCatch(statement) = &script.batches[0].statements[0] else {
+        panic!("expected TRY/CATCH");
+    };
+    assert_eq!(statement.try_block.statements.len(), 2);
+    assert!(matches!(
+        &statement.try_block.statements[0],
+        Statement::Raiserror(statement) if statement.arguments.len() == 1 && statement.options.len() == 2
+    ));
+    assert!(matches!(
+        &statement.catch_block.statements[0],
+        Statement::Throw(statement)
+            if statement.error_number.is_some() && statement.message.is_some() && statement.state.is_some()
+    ));
+}
+
+#[test]
+fn parses_transaction_waitfor_and_cursor_lifecycle() {
+    let sql = "BEGIN TRANSACTION work; \
+               SAVE TRANSACTION checkpoint_1; \
+               DECLARE row_cursor CURSOR LOCAL FAST_FORWARD READ_ONLY FOR \
+                 SELECT id, value FROM dbo.items; \
+               OPEN row_cursor; FETCH NEXT FROM row_cursor INTO @id, @value; \
+               CLOSE row_cursor; DEALLOCATE row_cursor; \
+               WAITFOR DELAY '00:00:01'; ROLLBACK TRANSACTION work; COMMIT WORK;";
+    let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025);
+    assert_eq!(diagnostics, [], "{diagnostics:?}");
+    assert!(matches!(
+        &script.batches[0].statements[0],
+        Statement::Transaction(statement) if statement.action == TransactionAction::Begin
+    ));
+    assert!(matches!(
+        &script.batches[0].statements[4],
+        Statement::Declare(statement)
+            if matches!(&statement.declarations[0], Declaration::Cursor { options, .. } if options.len() == 2)
+    ));
+    assert!(matches!(
+        &script.batches[0].statements[8],
+        Statement::Cursor(CursorStatement::Fetch {
+            direction: FetchDirection::Next,
+            into,
+            ..
+        }) if into.len() == 2
+    ));
+    assert!(script.batches[0]
+        .statements
+        .iter()
+        .any(|statement| matches!(
+            statement,
+            Statement::Cursor(CursorStatement::Action {
+                action: CursorAction::Deallocate,
+                ..
+            })
+        )));
+}
+
+#[test]
+fn parses_stored_dynamic_and_insert_execute_forms() {
+    let sql = "EXECUTE @status = dbo.proc @id = 7, @answer OUTPUT; \
+               EXEC ('SELECT ' + CAST(@column AS nvarchar(128)) + ' FROM dbo.t'); \
+               INSERT dbo.audit(id, note) EXECUTE dbo.capture @id, @note = 'x';";
+    let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025);
+    assert_eq!(diagnostics, [], "{diagnostics:?}");
+    let Statement::Execute(statement) = &script.batches[0].statements[0] else {
+        panic!("expected EXECUTE");
+    };
+    assert_eq!(
+        statement
+            .return_status
+            .as_ref()
+            .map(|status| status.text.as_str()),
+        Some("@status")
+    );
+    assert!(matches!(
+        statement.source.target,
+        ExecuteTarget::Procedure(_)
+    ));
+    let Statement::Execute(dynamic) = &script.batches[0].statements[2] else {
+        panic!("expected dynamic EXECUTE");
+    };
+    assert!(matches!(dynamic.source.target, ExecuteTarget::Dynamic(_)));
+    assert!(matches!(
+        &script.batches[0].statements[4],
+        Statement::Insert(statement)
+            if matches!(statement.source, tsql_model::InsertSource::Execute(_))
+    ));
+}
+
+#[derive(Default)]
+struct ProceduralVisitor {
+    statements: usize,
+    blocks: usize,
+    executes: usize,
+    execute_sources: usize,
+    declarations: usize,
+    cursors: usize,
+}
+
+impl AstVisitor for ProceduralVisitor {
+    fn visit_statement(&mut self, _statement: &Statement) {
+        self.statements += 1;
+    }
+
+    fn visit_block_statement(&mut self, _statement: &tsql_model::BlockStatement) {
+        self.blocks += 1;
+    }
+
+    fn visit_execute_statement(&mut self, _statement: &tsql_model::ExecuteStatement) {
+        self.executes += 1;
+    }
+
+    fn visit_execute_source(&mut self, _source: &tsql_model::ExecuteSource) {
+        self.execute_sources += 1;
+    }
+
+    fn visit_declaration(&mut self, _declaration: &Declaration) {
+        self.declarations += 1;
+    }
+
+    fn visit_cursor_statement(&mut self, _statement: &CursorStatement) {
+        self.cursors += 1;
+    }
+}
+
+#[test]
+fn visitor_dispatches_nested_procedural_surfaces() {
+    let (script, diagnostics) = parse(
+        "BEGIN DECLARE @c int = 1; IF @c = 1 EXEC dbo.p @c; OPEN cursor_1; END",
+        SqlServerVersion::SqlServer2025,
+    );
+    assert_eq!(diagnostics, []);
+    let mut visitor = ProceduralVisitor::default();
+    walk_script(&mut visitor, &script);
+    assert_eq!(visitor.blocks, 1);
+    assert_eq!(visitor.declarations, 1);
+    assert_eq!(visitor.executes, 1);
+    assert_eq!(visitor.execute_sources, 1);
+    assert_eq!(visitor.cursors, 1);
+    assert!(visitor.statements >= 6);
+}
+
+#[test]
+fn procedural_round_trips_are_semantically_stable() {
+    for sql in [
+        "DECLARE @i int = 1; SET @i += 2; SELECT @i = id FROM dbo.t;",
+        "IF @i = 1 BEGIN PRINT 'yes'; RETURN; END ELSE WHILE @i < 3 SET @i += 1;",
+        "BEGIN TRY EXEC @status = dbo.p @id = 1, @out OUTPUT; END TRY BEGIN CATCH THROW; END CATCH",
+        "BEGIN TRANSACTION tx; SAVE TRANSACTION point_1; ROLLBACK TRANSACTION tx;",
+        "WAITFOR TIME '12:00:00'; target: GOTO target;",
+        "DECLARE c CURSOR GLOBAL SCROLL FOR SELECT id FROM dbo.t; OPEN c; FETCH ABSOLUTE 2 FROM c INTO @id; CLOSE c; DEALLOCATE c;",
+        "EXECUTE ('SELECT 1'); INSERT dbo.t(id) EXEC dbo.load @id = 1;",
+    ] {
+        assert_round_trip(sql);
+    }
+}
+
+#[test]
+fn malformed_procedural_clauses_diagnose_and_recover() {
+    for sql in [
+        "DECLARE",
+        "DECLARE @x",
+        "IF SELECT 1",
+        "WHILE",
+        "BEGIN SELECT 1",
+        "THROW 50001, 'missing state'",
+        "RAISERROR ('message', 16)",
+        "BEGIN TRY SELECT 1; END TRY",
+        "FETCH ABSOLUTE FROM c",
+    ] {
+        let (_, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025);
+        assert!(!diagnostics.is_empty(), "{sql}");
+    }
+}
+
+#[test]
+fn unsupported_set_options_and_waitfor_receive_are_explicit() {
+    let source = Source::new("unsupported", "unsupported.sql", "SET ANSI_NULLS ON");
+    let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
+    let lexed = TsqlLexer.lex(&source, &dialect).expect("source lexes");
+    let error = HandwrittenParser
+        .parse(&source, &dialect, lexed)
+        .expect_err("SET option remains explicitly unsupported");
+    assert_eq!(
+        tsql_api::EngineError::Unsupported("SET option syntax"),
+        error
+    );
+
+    let source = Source::new("unsupported", "unsupported.sql", "WAITFOR (RECEIVE 1)");
+    let lexed = TsqlLexer.lex(&source, &dialect).expect("source lexes");
+    let error = HandwrittenParser
+        .parse(&source, &dialect, lexed)
+        .expect_err("WAITFOR RECEIVE remains explicitly unsupported");
+    assert!(matches!(error, tsql_api::EngineError::Unsupported(_)));
+}
+
+#[test]
+fn comments_trivia_and_go_preserve_block_spans() {
+    let sql = "/* lead */ DECLARE @x int = 1;\r\nGO 2\r\nBEGIN\r\n  -- body\r\n  PRINT @x;\r\nEND";
+    let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2022);
+    assert_eq!(diagnostics, []);
+    assert_eq!(script.batches.len(), 2);
+    assert_eq!(
+        script.batches[0]
+            .separator
+            .as_ref()
+            .and_then(|go| go.repeat_count),
+        Some(2)
+    );
+    let Statement::Block(block) = &script.batches[1].statements[0] else {
+        panic!("expected block");
+    };
+    assert_eq!(
+        &sql[block.span.start..block.span.end],
+        "BEGIN\r\n  -- body\r\n  PRINT @x;\r\nEND"
+    );
+}

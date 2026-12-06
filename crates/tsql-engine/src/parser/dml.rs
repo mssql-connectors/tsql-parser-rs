@@ -226,7 +226,7 @@ impl ParserState<'_> {
         self.parse_expression(0)
     }
 
-    fn parse_assignment_operator(&mut self) -> Option<AssignmentOperator> {
+    pub(super) fn parse_assignment_operator(&mut self) -> Option<AssignmentOperator> {
         let token = self.current();
         let operator = match token.text.as_str() {
             "=" => Some(AssignmentOperator::Set),

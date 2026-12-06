@@ -103,7 +103,10 @@ fn parses_values_default_select_and_execute_sources() {
     else {
         panic!("expected EXEC source");
     };
-    assert_eq!(execute.procedure.parts.len(), 2);
+    assert!(matches!(
+        &execute.target,
+        tsql_model::ExecuteTarget::Procedure(name) if name.parts.len() == 2
+    ));
     assert_eq!(execute.arguments.len(), 2);
     assert!(execute.arguments[0].parameter.is_some());
     assert!(execute.arguments[1].output);

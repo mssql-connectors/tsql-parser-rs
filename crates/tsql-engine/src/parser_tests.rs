@@ -1042,6 +1042,7 @@ fn recovers_into_semicolon_and_go_delimited_statements() {
             Statement::Empty { .. } => "empty",
             Statement::Error { .. } => "error",
             Statement::Unknown { .. } => "unknown",
+            _ => "procedural",
         })
         .collect();
 

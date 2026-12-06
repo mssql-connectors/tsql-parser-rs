@@ -1,11 +1,13 @@
 use tsql_api::{EngineError, Generator};
 use tsql_model::{
-    Alias, Assignment, AssignmentOperator, Batch, BinaryOperator, DeleteStatement, Dialect,
-    DmlTarget, Expression, ForMode, FromSource, FunctionCall, InValues, InsertSource,
-    InsertStatement, JoinCondition, JoinType, Literal, MergeAction, MergeMatchType, MergeStatement,
-    Name, OutputClause, PivotOperator, QueryOption, Script, SelectModifier, SelectStatement,
-    SetOperator, Statement, UnaryOperator, UpdateStatement, WindowFrameBound, WindowFrameDirection,
-    WindowFrameUnit, WindowSpecification, WithClause,
+    Alias, Assignment, AssignmentOperator, Batch, BinaryOperator, CursorAction, CursorOption,
+    CursorStatement, CursorType, Declaration, DeleteStatement, Dialect, DmlTarget, ExecuteSource,
+    ExecuteTarget, Expression, FetchDirection, ForMode, FromSource, FunctionCall, InValues,
+    InsertSource, InsertStatement, JoinCondition, JoinType, Literal, MergeAction, MergeMatchType,
+    MergeStatement, Name, OutputClause, PivotOperator, QueryOption, Script, SelectModifier,
+    SelectStatement, SetOperator, Statement, TransactionAction, UnaryOperator, UpdateStatement,
+    WaitForKind, WindowFrameBound, WindowFrameDirection, WindowFrameUnit, WindowSpecification,
+    WithClause,
 };
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -33,26 +35,8 @@ impl Generator for HandwrittenGenerator {
 fn render_batch(batch: &Batch) -> Result<String, EngineError> {
     let mut output = String::new();
     for statement in &batch.statements {
-        let rendered = match statement {
-            Statement::Select(select) => render_select(select)?,
-            Statement::Insert(insert) => render_insert(insert)?,
-            Statement::Update(update) => render_update(update)?,
-            Statement::Delete(delete) => render_delete(delete)?,
-            Statement::Merge(merge) => render_merge(merge)?,
-            Statement::Empty { .. } => ";".to_owned(),
-            Statement::Error { .. } => return Err(EngineError::Unsupported("error statement")),
-            Statement::Unknown { .. } => return Err(EngineError::Unsupported("unknown statement")),
-        };
-        if !output.is_empty()
-            && matches!(
-                statement,
-                Statement::Select(_)
-                    | Statement::Insert(_)
-                    | Statement::Update(_)
-                    | Statement::Delete(_)
-                    | Statement::Merge(_)
-            )
-        {
+        let rendered = render_statement(statement)?;
+        if !output.is_empty() && !matches!(statement, Statement::Empty { .. }) {
             output.push('\n');
         }
         output.push_str(&rendered);
@@ -73,6 +57,366 @@ fn render_batch(batch: &Batch) -> Result<String, EngineError> {
         }
     }
     Ok(output)
+}
+
+fn render_statement(statement: &Statement) -> Result<String, EngineError> {
+    match statement {
+        Statement::Select(select) => render_select(select),
+        Statement::Insert(insert) => render_insert(insert),
+        Statement::Update(update) => render_update(update),
+        Statement::Delete(delete) => render_delete(delete),
+        Statement::Merge(merge) => render_merge(merge),
+        Statement::Declare(statement) => render_declare(statement),
+        Statement::Set(statement) => Ok(format!(
+            "SET {} {} {}",
+            statement.target.text,
+            render_assignment_operator(statement.operator),
+            render_expression(&statement.value, 0)?
+        )),
+        Statement::Print(statement) => {
+            Ok(format!("PRINT {}", render_expression(&statement.value, 0)?))
+        }
+        Statement::Return(statement) => Ok(statement.value.as_ref().map_or_else(
+            || Ok("RETURN".to_owned()),
+            |value| Ok(format!("RETURN {}", render_expression(value, 0)?)),
+        )?),
+        Statement::Block(statement) => render_block(statement),
+        Statement::If(statement) => {
+            let mut output = format!(
+                "IF {} {}",
+                render_expression(&statement.condition, 0)?,
+                render_statement(&statement.then_branch)?
+            );
+            if let Some(otherwise) = &statement.else_branch {
+                output.push_str("\nELSE ");
+                output.push_str(&render_statement(otherwise)?);
+            }
+            Ok(output)
+        }
+        Statement::While(statement) => Ok(format!(
+            "WHILE {} {}",
+            render_expression(&statement.condition, 0)?,
+            render_statement(&statement.body)?
+        )),
+        Statement::Break { .. } => Ok("BREAK".to_owned()),
+        Statement::Continue { .. } => Ok("CONTINUE".to_owned()),
+        Statement::TryCatch(statement) => Ok(format!(
+            "BEGIN TRY\n{}\nEND TRY\nBEGIN CATCH\n{}\nEND CATCH",
+            indent_block_contents(&render_block(&statement.try_block)?),
+            indent_block_contents(&render_block(&statement.catch_block)?)
+        )),
+        Statement::Throw(statement) => render_throw(statement),
+        Statement::Raiserror(statement) => {
+            let mut output = format!(
+                "RAISERROR ({}, {}, {}",
+                render_expression(&statement.message, 0)?,
+                render_expression(&statement.severity, 0)?,
+                render_expression(&statement.state, 0)?
+            );
+            for argument in &statement.arguments {
+                output.push_str(", ");
+                output.push_str(&render_expression(argument, 0)?);
+            }
+            output.push(')');
+            if !statement.options.is_empty() {
+                output.push_str(" WITH ");
+                output.push_str(
+                    &statement
+                        .options
+                        .iter()
+                        .map(|option| option.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                );
+            }
+            Ok(output)
+        }
+        Statement::Transaction(statement) => {
+            let mut output = match statement.action {
+                TransactionAction::Begin => "BEGIN TRANSACTION",
+                TransactionAction::Commit => "COMMIT TRANSACTION",
+                TransactionAction::Rollback => "ROLLBACK TRANSACTION",
+                TransactionAction::Save => "SAVE TRANSACTION",
+            }
+            .to_owned();
+            if let Some(name) = &statement.name {
+                output.push(' ');
+                output.push_str(&name.text);
+            }
+            Ok(output)
+        }
+        Statement::WaitFor(statement) => Ok(format!(
+            "WAITFOR {} {}",
+            match statement.kind {
+                WaitForKind::Delay => "DELAY",
+                WaitForKind::Time => "TIME",
+            },
+            render_expression(&statement.value, 0)?
+        )),
+        Statement::Goto(statement) => Ok(format!("GOTO {}", statement.label.text)),
+        Statement::Label(statement) => Ok(format!("{}:", statement.label.text)),
+        Statement::Execute(statement) => {
+            let mut output = String::from("EXEC ");
+            if let Some(status) = &statement.return_status {
+                output.push_str(&status.text);
+                output.push_str(" = ");
+            }
+            output.push_str(&render_execute_source(&statement.source)?);
+            Ok(output)
+        }
+        Statement::Cursor(statement) => render_cursor(statement),
+        Statement::Empty { .. } => Ok(";".to_owned()),
+        Statement::Error { .. } => Err(EngineError::Unsupported("error statement")),
+        Statement::Unknown { .. } => Err(EngineError::Unsupported("unknown statement")),
+    }
+}
+
+fn render_declare(statement: &tsql_model::DeclareStatement) -> Result<String, EngineError> {
+    if statement.declarations.is_empty() {
+        return Err(EngineError::InvalidInput(
+            "DECLARE requires at least one declaration".to_owned(),
+        ));
+    }
+    let mut output = String::from("DECLARE ");
+    for (index, declaration) in statement.declarations.iter().enumerate() {
+        if index != 0 {
+            output.push_str(", ");
+        }
+        match declaration {
+            Declaration::Variable {
+                name,
+                data_type,
+                value,
+                cursor,
+                ..
+            } => {
+                output.push_str(&name.text);
+                output.push(' ');
+                if *cursor {
+                    output.push_str("CURSOR");
+                } else {
+                    output.push_str(&render_data_type(data_type)?);
+                }
+                if let Some(value) = value {
+                    output.push_str(" = ");
+                    output.push_str(&render_expression(value, 0)?);
+                }
+            }
+            Declaration::Cursor {
+                name,
+                cursor_type,
+                options,
+                query,
+                ..
+            } => {
+                output.push_str(&name.text);
+                output.push_str(" CURSOR ");
+                if let Some(cursor_type) = cursor_type {
+                    output.push_str(match cursor_type {
+                        CursorType::Local => "LOCAL ",
+                        CursorType::Global => "GLOBAL ",
+                    });
+                }
+                for option in options {
+                    output.push_str(render_cursor_option(*option));
+                    output.push(' ');
+                }
+                output.push_str("FOR ");
+                let Some(query) = query else {
+                    return Err(EngineError::InvalidInput(
+                        "cursor declaration requires a SELECT query".to_owned(),
+                    ));
+                };
+                output.push_str(&render_select(query)?);
+            }
+        }
+    }
+    Ok(output)
+}
+
+fn render_data_type(data_type: &tsql_model::DataType) -> Result<String, EngineError> {
+    let mut output = render_name(&data_type.name)?;
+    if !data_type.arguments.is_empty() {
+        output.push('(');
+        for (index, argument) in data_type.arguments.iter().enumerate() {
+            if index != 0 {
+                output.push_str(", ");
+            }
+            output.push_str(&render_expression(argument, 0)?);
+        }
+        output.push(')');
+    }
+    Ok(output)
+}
+
+fn render_block(block: &tsql_model::BlockStatement) -> Result<String, EngineError> {
+    let mut output = String::from("BEGIN");
+    for statement in &block.statements {
+        output.push('\n');
+        output.push_str(&indent_lines(&render_statement(statement)?));
+    }
+    output.push_str("\nEND");
+    Ok(output)
+}
+
+fn indent_lines(value: &str) -> String {
+    value
+        .lines()
+        .map(|line| format!("    {line}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn indent_block_contents(block: &str) -> String {
+    let contents = block
+        .strip_prefix("BEGIN\n")
+        .and_then(|value| value.strip_suffix("\nEND"))
+        .unwrap_or(block);
+    indent_lines(contents)
+}
+
+fn render_throw(statement: &tsql_model::ThrowStatement) -> Result<String, EngineError> {
+    match (
+        &statement.error_number,
+        &statement.message,
+        &statement.state,
+    ) {
+        (None, None, None) => Ok("THROW".to_owned()),
+        (Some(number), Some(message), Some(state)) => Ok(format!(
+            "THROW {}, {}, {}",
+            render_expression(number, 0)?,
+            render_expression(message, 0)?,
+            render_expression(state, 0)?
+        )),
+        _ => Err(EngineError::InvalidInput(
+            "THROW requires either no values or error number, message, and state".to_owned(),
+        )),
+    }
+}
+
+fn render_assignment_operator(operator: AssignmentOperator) -> &'static str {
+    match operator {
+        AssignmentOperator::Set => "=",
+        AssignmentOperator::Add => "+=",
+        AssignmentOperator::Subtract => "-=",
+        AssignmentOperator::Multiply => "*=",
+        AssignmentOperator::Divide => "/=",
+        AssignmentOperator::Modulo => "%=",
+        AssignmentOperator::BitwiseAnd => "&=",
+        AssignmentOperator::BitwiseOr => "|=",
+        AssignmentOperator::BitwiseXor => "^=",
+    }
+}
+
+fn render_execute_source(source: &ExecuteSource) -> Result<String, EngineError> {
+    let mut output = match &source.target {
+        ExecuteTarget::Procedure(name) => render_name(name)?,
+        ExecuteTarget::Dynamic(expression) => render_expression(expression, 0)?,
+    };
+    if !source.arguments.is_empty() {
+        output.push(' ');
+        for (index, argument) in source.arguments.iter().enumerate() {
+            if index != 0 {
+                output.push_str(", ");
+            }
+            if let Some(parameter) = &argument.parameter {
+                output.push_str(&parameter.text);
+                output.push_str(" = ");
+            }
+            output.push_str(&render_expression(&argument.value, 0)?);
+            if argument.output {
+                output.push_str(" OUTPUT");
+            }
+        }
+    }
+    Ok(output)
+}
+
+fn render_cursor(statement: &CursorStatement) -> Result<String, EngineError> {
+    let mut output = match statement {
+        CursorStatement::Action {
+            action,
+            global,
+            name,
+            ..
+        } => {
+            let mut value = match action {
+                CursorAction::Open => "OPEN ",
+                CursorAction::Close => "CLOSE ",
+                CursorAction::Deallocate => "DEALLOCATE ",
+            }
+            .to_owned();
+            if *global {
+                value.push_str("GLOBAL ");
+            }
+            value.push_str(&name.text);
+            value
+        }
+        CursorStatement::Fetch {
+            direction,
+            offset,
+            global,
+            name,
+            into,
+            ..
+        } => {
+            let mut value = String::from("FETCH ");
+            match direction {
+                FetchDirection::Next => value.push_str("NEXT "),
+                FetchDirection::Prior => value.push_str("PRIOR "),
+                FetchDirection::First => value.push_str("FIRST "),
+                FetchDirection::Last => value.push_str("LAST "),
+                FetchDirection::Absolute => value.push_str("ABSOLUTE "),
+                FetchDirection::Relative => value.push_str("RELATIVE "),
+            }
+            if let Some(offset) = offset {
+                value.push_str(&render_expression(offset, 0)?);
+                value.push(' ');
+            } else if matches!(
+                direction,
+                FetchDirection::Absolute | FetchDirection::Relative
+            ) {
+                return Err(EngineError::InvalidInput(
+                    "FETCH ABSOLUTE/RELATIVE requires an offset".to_owned(),
+                ));
+            }
+            value.push_str("FROM ");
+            if *global {
+                value.push_str("GLOBAL ");
+            }
+            value.push_str(&name.text);
+            if !into.is_empty() {
+                value.push_str(" INTO ");
+                value.push_str(
+                    &into
+                        .iter()
+                        .map(|variable| variable.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                );
+            }
+            value
+        }
+    };
+    while output.ends_with(' ') {
+        output.pop();
+    }
+    Ok(output)
+}
+
+const fn render_cursor_option(option: CursorOption) -> &'static str {
+    match option {
+        CursorOption::ForwardOnly => "FORWARD_ONLY",
+        CursorOption::Scroll => "SCROLL",
+        CursorOption::Static => "STATIC",
+        CursorOption::Keyset => "KEYSET",
+        CursorOption::Dynamic => "DYNAMIC",
+        CursorOption::FastForward => "FAST_FORWARD",
+        CursorOption::ReadOnly => "READ_ONLY",
+        CursorOption::ScrollLocks => "SCROLL_LOCKS",
+        CursorOption::Optimistic => "OPTIMISTIC",
+        CursorOption::TypeWarning => "TYPE_WARNING",
+    }
 }
 
 #[allow(clippy::too_many_lines)]
@@ -108,6 +452,10 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
     for (index, item) in statement.items.iter().enumerate() {
         if index != 0 {
             output.push_str(", ");
+        }
+        if let Some(assignment) = &item.assignment {
+            output.push_str(&assignment.text);
+            output.push_str(" = ");
         }
         output.push_str(&render_expression(&item.expression, 0)?);
         if let Some(alias) = &item.alias {
@@ -614,23 +962,7 @@ fn render_insert_source(source: &InsertSource) -> Result<String, EngineError> {
         InsertSource::Select(select) => output.push_str(&render_select(select)?),
         InsertSource::Execute(execute) => {
             output.push_str("EXEC ");
-            output.push_str(&render_name(&execute.procedure)?);
-            if !execute.arguments.is_empty() {
-                output.push(' ');
-                for (index, argument) in execute.arguments.iter().enumerate() {
-                    if index != 0 {
-                        output.push_str(", ");
-                    }
-                    if let Some(parameter) = &argument.parameter {
-                        output.push_str(&parameter.text);
-                        output.push_str(" = ");
-                    }
-                    output.push_str(&render_expression(&argument.value, 0)?);
-                    if argument.output {
-                        output.push_str(" OUTPUT");
-                    }
-                }
-            }
+            output.push_str(&render_execute_source(execute)?);
         }
     }
     Ok(output)
@@ -1511,6 +1843,7 @@ mod tests {
             modifier: None,
             top: None,
             items: vec![SelectItem {
+                assignment: None,
                 expression: Expression::Literal(Literal {
                     kind: LiteralKind::Number,
                     text: "1".to_owned(),

@@ -51,6 +51,17 @@ impl ParserState<'_> {
         let top = self.parse_top_clause()?;
         let mut items = Vec::new();
         loop {
+            let assignment =
+                if self.current().kind == TokenKind::Variable && self.peek_operator(1, "=") {
+                    let token = self.advance();
+                    let _ = self.advance();
+                    Some(Identifier {
+                        text: token.text,
+                        span: token.span,
+                    })
+                } else {
+                    None
+                };
             let leading_alias = if self.at_identifier() && self.peek_operator(1, "=") {
                 let name = self
                     .take_identifier()
@@ -70,15 +81,32 @@ impl ParserState<'_> {
                 self.synchronize_after_expression();
                 break;
             };
-            let alias = leading_alias.or_else(|| self.parse_alias());
-            let start = alias
+            let alias = if assignment.is_none() {
+                leading_alias.or_else(|| self.parse_alias())
+            } else {
+                None
+            };
+            let start = assignment
                 .as_ref()
-                .filter(|alias| alias.span.start < expression.span().start)
-                .map_or(expression.span().start, |alias| alias.span.start);
+                .map_or_else(
+                    || {
+                        alias
+                            .as_ref()
+                            .map_or(expression.span().start, |a| a.span.start)
+                    },
+                    |item| item.span.start,
+                )
+                .min(
+                    alias
+                        .as_ref()
+                        .filter(|alias| alias.span.start < expression.span().start)
+                        .map_or(expression.span().start, |alias| alias.span.start),
+                );
             let end = alias.as_ref().map_or(expression.span().end, |alias| {
                 alias.span.end.max(expression.span().end)
             });
             items.push(SelectItem {
+                assignment,
                 expression,
                 alias,
                 span: Span::new(start, end).expect("select item tokens preserve order"),

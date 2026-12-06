@@ -770,6 +770,8 @@ impl From<tsql_model::WindowFrameBound> for FrameBoundFingerprint {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SelectItemFingerprint {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assignment: Option<IdentifierFingerprint>,
     pub expression: ExpressionFingerprint,
     pub alias: Option<AliasFingerprint>,
     pub span: SpanFingerprint,
@@ -778,6 +780,7 @@ pub struct SelectItemFingerprint {
 impl From<&SelectItem> for SelectItemFingerprint {
     fn from(item: &SelectItem) -> Self {
         Self {
+            assignment: item.assignment.as_ref().map(IdentifierFingerprint::from),
             expression: (&item.expression).into(),
             alias: item.alias.as_ref().map(AliasFingerprint::from),
             span: item.span.into(),
@@ -907,6 +910,134 @@ pub enum StatementFingerprint {
         option: Vec<QueryOptionFingerprint>,
         span: SpanFingerprint,
     },
+    Declare {
+        declarations: Vec<DeclarationFingerprint>,
+        span: SpanFingerprint,
+    },
+    Set {
+        target: IdentifierFingerprint,
+        operator: String,
+        value: ExpressionFingerprint,
+        span: SpanFingerprint,
+    },
+    Print {
+        value: ExpressionFingerprint,
+        span: SpanFingerprint,
+    },
+    Return {
+        value: Option<ExpressionFingerprint>,
+        span: SpanFingerprint,
+    },
+    Block {
+        statements: Vec<Self>,
+        span: SpanFingerprint,
+    },
+    If {
+        condition: ExpressionFingerprint,
+        then_branch: Box<Self>,
+        else_branch: Option<Box<Self>>,
+        span: SpanFingerprint,
+    },
+    While {
+        condition: ExpressionFingerprint,
+        body: Box<Self>,
+        span: SpanFingerprint,
+    },
+    Break {
+        span: SpanFingerprint,
+    },
+    Continue {
+        span: SpanFingerprint,
+    },
+    TryCatch {
+        try_block: BlockFingerprint,
+        catch_block: BlockFingerprint,
+        span: SpanFingerprint,
+    },
+    Throw {
+        error_number: Option<ExpressionFingerprint>,
+        message: Option<ExpressionFingerprint>,
+        state: Option<ExpressionFingerprint>,
+        span: SpanFingerprint,
+    },
+    Raiserror {
+        message: ExpressionFingerprint,
+        severity: ExpressionFingerprint,
+        state: ExpressionFingerprint,
+        arguments: Vec<ExpressionFingerprint>,
+        options: Vec<IdentifierFingerprint>,
+        span: SpanFingerprint,
+    },
+    Transaction {
+        action: String,
+        name: Option<IdentifierFingerprint>,
+        span: SpanFingerprint,
+    },
+    WaitFor {
+        wait_for_kind: String,
+        value: ExpressionFingerprint,
+        span: SpanFingerprint,
+    },
+    Goto {
+        label: IdentifierFingerprint,
+        span: SpanFingerprint,
+    },
+    Label {
+        label: IdentifierFingerprint,
+        span: SpanFingerprint,
+    },
+    Execute {
+        execute: ExecuteSourceFingerprint,
+        return_status: Option<IdentifierFingerprint>,
+        span: SpanFingerprint,
+    },
+    Cursor {
+        cursor: CursorFingerprint,
+        span: SpanFingerprint,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DeclarationFingerprint {
+    Variable {
+        name: IdentifierFingerprint,
+        data_type: DataTypeFingerprint,
+        value: Option<ExpressionFingerprint>,
+        cursor: bool,
+        span: SpanFingerprint,
+    },
+    Cursor {
+        name: IdentifierFingerprint,
+        cursor_type: Option<String>,
+        options: Vec<String>,
+        query: Option<Box<StatementFingerprint>>,
+        span: SpanFingerprint,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BlockFingerprint {
+    pub statements: Vec<StatementFingerprint>,
+    pub span: SpanFingerprint,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CursorFingerprint {
+    Action {
+        action: String,
+        global: bool,
+        name: IdentifierFingerprint,
+    },
+    Fetch {
+        direction: String,
+        offset: Option<ExpressionFingerprint>,
+        global: bool,
+        name: IdentifierFingerprint,
+        into: Vec<IdentifierFingerprint>,
+    },
 }
 
 fn nullable_vec<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
@@ -940,6 +1071,195 @@ impl From<&Statement> for StatementFingerprint {
             Statement::Update(statement) => Self::from(statement),
             Statement::Delete(statement) => Self::from(statement),
             Statement::Merge(statement) => Self::from(statement),
+            Statement::Declare(statement) => Self::Declare {
+                declarations: statement
+                    .declarations
+                    .iter()
+                    .map(DeclarationFingerprint::from)
+                    .collect(),
+                span: statement.span.into(),
+            },
+            Statement::Set(statement) => Self::Set {
+                target: (&statement.target).into(),
+                operator: format!("{:?}", statement.operator),
+                value: (&statement.value).into(),
+                span: statement.span.into(),
+            },
+            Statement::Print(statement) => Self::Print {
+                value: (&statement.value).into(),
+                span: statement.span.into(),
+            },
+            Statement::Return(statement) => Self::Return {
+                value: statement.value.as_ref().map(ExpressionFingerprint::from),
+                span: statement.span.into(),
+            },
+            Statement::Block(statement) => Self::Block {
+                statements: statement
+                    .statements
+                    .iter()
+                    .map(StatementFingerprint::from)
+                    .collect(),
+                span: statement.span.into(),
+            },
+            Statement::If(statement) => Self::If {
+                condition: (&statement.condition).into(),
+                then_branch: Box::new((&*statement.then_branch).into()),
+                else_branch: statement
+                    .else_branch
+                    .as_deref()
+                    .map(|branch| Box::new(branch.into())),
+                span: statement.span.into(),
+            },
+            Statement::While(statement) => Self::While {
+                condition: (&statement.condition).into(),
+                body: Box::new((&*statement.body).into()),
+                span: statement.span.into(),
+            },
+            Statement::Break { span } => Self::Break {
+                span: (*span).into(),
+            },
+            Statement::Continue { span } => Self::Continue {
+                span: (*span).into(),
+            },
+            Statement::TryCatch(statement) => Self::TryCatch {
+                try_block: (&statement.try_block).into(),
+                catch_block: (&statement.catch_block).into(),
+                span: statement.span.into(),
+            },
+            Statement::Throw(statement) => Self::Throw {
+                error_number: statement
+                    .error_number
+                    .as_ref()
+                    .map(ExpressionFingerprint::from),
+                message: statement.message.as_ref().map(ExpressionFingerprint::from),
+                state: statement.state.as_ref().map(ExpressionFingerprint::from),
+                span: statement.span.into(),
+            },
+            Statement::Raiserror(statement) => Self::Raiserror {
+                message: (&statement.message).into(),
+                severity: (&statement.severity).into(),
+                state: (&statement.state).into(),
+                arguments: statement
+                    .arguments
+                    .iter()
+                    .map(ExpressionFingerprint::from)
+                    .collect(),
+                options: statement
+                    .options
+                    .iter()
+                    .map(IdentifierFingerprint::from)
+                    .collect(),
+                span: statement.span.into(),
+            },
+            Statement::Transaction(statement) => Self::Transaction {
+                action: format!("{:?}", statement.action),
+                name: statement.name.as_ref().map(IdentifierFingerprint::from),
+                span: statement.span.into(),
+            },
+            Statement::WaitFor(statement) => Self::WaitFor {
+                wait_for_kind: format!("{:?}", statement.kind),
+                value: (&statement.value).into(),
+                span: statement.span.into(),
+            },
+            Statement::Goto(statement) => Self::Goto {
+                label: (&statement.label).into(),
+                span: statement.span.into(),
+            },
+            Statement::Label(statement) => Self::Label {
+                label: (&statement.label).into(),
+                span: statement.span.into(),
+            },
+            Statement::Execute(statement) => Self::Execute {
+                execute: (&statement.source).into(),
+                return_status: statement
+                    .return_status
+                    .as_ref()
+                    .map(IdentifierFingerprint::from),
+                span: statement.span.into(),
+            },
+            Statement::Cursor(statement) => Self::Cursor {
+                cursor: statement.into(),
+                span: statement.span().into(),
+            },
+        }
+    }
+}
+
+impl From<&tsql_model::Declaration> for DeclarationFingerprint {
+    fn from(declaration: &tsql_model::Declaration) -> Self {
+        match declaration {
+            tsql_model::Declaration::Variable {
+                name,
+                data_type,
+                value,
+                cursor,
+                span,
+            } => Self::Variable {
+                name: name.into(),
+                data_type: data_type.into(),
+                value: value.as_ref().map(ExpressionFingerprint::from),
+                cursor: *cursor,
+                span: (*span).into(),
+            },
+            tsql_model::Declaration::Cursor {
+                name,
+                cursor_type,
+                options,
+                query,
+                span,
+            } => Self::Cursor {
+                name: name.into(),
+                cursor_type: cursor_type.map(|kind| format!("{kind:?}")),
+                options: options.iter().map(|option| format!("{option:?}")).collect(),
+                query: query
+                    .as_deref()
+                    .map(|query| Box::new(StatementFingerprint::from(query))),
+                span: (*span).into(),
+            },
+        }
+    }
+}
+
+impl From<&tsql_model::BlockStatement> for BlockFingerprint {
+    fn from(block: &tsql_model::BlockStatement) -> Self {
+        Self {
+            statements: block
+                .statements
+                .iter()
+                .map(StatementFingerprint::from)
+                .collect(),
+            span: block.span.into(),
+        }
+    }
+}
+
+impl From<&tsql_model::CursorStatement> for CursorFingerprint {
+    fn from(statement: &tsql_model::CursorStatement) -> Self {
+        match statement {
+            tsql_model::CursorStatement::Action {
+                action,
+                global,
+                name,
+                ..
+            } => Self::Action {
+                action: format!("{action:?}"),
+                global: *global,
+                name: name.into(),
+            },
+            tsql_model::CursorStatement::Fetch {
+                direction,
+                offset,
+                global,
+                name,
+                into,
+                ..
+            } => Self::Fetch {
+                direction: format!("{direction:?}"),
+                offset: offset.as_ref().map(ExpressionFingerprint::from),
+                global: *global,
+                name: name.into(),
+                into: into.iter().map(IdentifierFingerprint::from).collect(),
+            },
         }
     }
 }
@@ -1362,7 +1682,10 @@ impl From<&tsql_model::InsertValueRow> for InsertValueRowFingerprint {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExecuteSourceFingerprint {
-    pub procedure: NameFingerprint,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub procedure: Option<NameFingerprint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dynamic: Option<ExpressionFingerprint>,
     pub arguments: Vec<ExecuteArgumentFingerprint>,
     pub span: SpanFingerprint,
 }
@@ -1370,7 +1693,14 @@ pub struct ExecuteSourceFingerprint {
 impl From<&ExecuteSource> for ExecuteSourceFingerprint {
     fn from(execute: &ExecuteSource) -> Self {
         Self {
-            procedure: (&execute.procedure).into(),
+            procedure: match &execute.target {
+                tsql_model::ExecuteTarget::Procedure(name) => Some(name.into()),
+                tsql_model::ExecuteTarget::Dynamic(_) => None,
+            },
+            dynamic: match &execute.target {
+                tsql_model::ExecuteTarget::Procedure(_) => None,
+                tsql_model::ExecuteTarget::Dynamic(expression) => Some(expression.into()),
+            },
             arguments: execute
                 .arguments
                 .iter()
@@ -2148,6 +2478,7 @@ mod tests {
                         },
                         Statement::Select(SelectStatement {
                             items: vec![SelectItem {
+                                assignment: None,
                                 expression: expression.clone(),
                                 alias: None,
                                 span,

@@ -6,6 +6,7 @@ mod expression;
 mod framing;
 mod insert;
 mod merge;
+mod procedural;
 mod select;
 mod validation;
 

@@ -194,18 +194,60 @@ pub enum Statement {
     Update(UpdateStatement),
     Delete(DeleteStatement),
     Merge(MergeStatement),
+    Declare(DeclareStatement),
+    Set(SetStatement),
+    Print(PrintStatement),
+    Return(ReturnStatement),
+    Block(BlockStatement),
+    If(IfStatement),
+    While(WhileStatement),
+    Break {
+        span: Span,
+    },
+    Continue {
+        span: Span,
+    },
+    TryCatch(TryCatchStatement),
+    Throw(ThrowStatement),
+    Raiserror(RaiserrorStatement),
+    Transaction(TransactionStatement),
+    WaitFor(WaitForStatement),
+    Goto(GotoStatement),
+    Label(LabelStatement),
+    Execute(ExecuteStatement),
+    Cursor(CursorStatement),
 }
 
 impl Statement {
     #[must_use]
     pub const fn span(&self) -> Span {
         match self {
-            Self::Empty { span } | Self::Error { span, .. } | Self::Unknown { span } => *span,
+            Self::Empty { span }
+            | Self::Error { span, .. }
+            | Self::Unknown { span }
+            | Self::Break { span }
+            | Self::Continue { span } => *span,
             Self::Select(select) => select.span,
             Self::Insert(insert) => insert.span,
             Self::Update(update) => update.span,
             Self::Delete(delete) => delete.span,
             Self::Merge(merge) => merge.span,
+            Self::Declare(statement) => statement.span,
+            Self::Set(statement) => statement.span,
+            Self::Print(statement) => statement.span,
+            Self::Return(statement) => statement.span,
+            Self::Block(statement) => statement.span,
+            Self::If(statement) => statement.span,
+            Self::While(statement) => statement.span,
+            Self::TryCatch(statement) => statement.span,
+            Self::Throw(statement) => statement.span,
+            Self::Raiserror(statement) => statement.span,
+            Self::Transaction(statement) => statement.span,
+            Self::WaitFor(statement) => statement.span,
+            Self::Goto(statement) => statement.span,
+            Self::Label(statement) => statement.span,
+            Self::Execute(statement) => statement.span,
+            Self::Cursor(statement) => statement.span(),
         }
     }
 }
@@ -482,8 +524,155 @@ impl Expression {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SelectItem {
+    pub assignment: Option<Identifier>,
     pub expression: Expression,
     pub alias: Option<Alias>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeclareStatement {
+    pub declarations: Vec<Declaration>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Declaration {
+    Variable {
+        name: Identifier,
+        data_type: DataType,
+        value: Option<Expression>,
+        cursor: bool,
+        span: Span,
+    },
+    Cursor {
+        name: Identifier,
+        cursor_type: Option<CursorType>,
+        options: Vec<CursorOption>,
+        query: Option<Box<SelectStatement>>,
+        span: Span,
+    },
+}
+
+impl Declaration {
+    #[must_use]
+    pub const fn span(&self) -> Span {
+        match self {
+            Self::Variable { span, .. } | Self::Cursor { span, .. } => *span,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SetStatement {
+    pub target: Identifier,
+    pub operator: AssignmentOperator,
+    pub value: Expression,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PrintStatement {
+    pub value: Expression,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReturnStatement {
+    pub value: Option<Expression>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BlockStatement {
+    pub statements: Vec<Statement>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct IfStatement {
+    pub condition: Expression,
+    pub then_branch: Box<Statement>,
+    pub else_branch: Option<Box<Statement>>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WhileStatement {
+    pub condition: Expression,
+    pub body: Box<Statement>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TryCatchStatement {
+    pub try_block: BlockStatement,
+    pub catch_block: BlockStatement,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ThrowStatement {
+    pub error_number: Option<Expression>,
+    pub message: Option<Expression>,
+    pub state: Option<Expression>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RaiserrorStatement {
+    pub message: Expression,
+    pub severity: Expression,
+    pub state: Expression,
+    pub arguments: Vec<Expression>,
+    pub options: Vec<Identifier>,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TransactionAction {
+    Begin,
+    Commit,
+    Rollback,
+    Save,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TransactionStatement {
+    pub action: TransactionAction,
+    pub name: Option<Identifier>,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WaitForKind {
+    Delay,
+    Time,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WaitForStatement {
+    pub kind: WaitForKind,
+    pub value: Expression,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GotoStatement {
+    pub label: Identifier,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LabelStatement {
+    pub label: Identifier,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExecuteStatement {
+    pub source: ExecuteSource,
+    pub return_status: Option<Identifier>,
     pub span: Span,
 }
 
@@ -695,9 +884,25 @@ pub struct InsertValueRow {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ExecuteSource {
-    pub procedure: Name,
+    pub target: ExecuteTarget,
     pub arguments: Vec<ExecuteArgument>,
     pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ExecuteTarget {
+    Procedure(Name),
+    Dynamic(Expression),
+}
+
+impl ExecuteTarget {
+    #[must_use]
+    pub const fn span(&self) -> Span {
+        match self {
+            Self::Procedure(name) => name.span,
+            Self::Dynamic(expression) => expression.span(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -706,6 +911,70 @@ pub struct ExecuteArgument {
     pub value: Expression,
     pub output: bool,
     pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CursorType {
+    Local,
+    Global,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CursorOption {
+    ForwardOnly,
+    Scroll,
+    Static,
+    Keyset,
+    Dynamic,
+    FastForward,
+    ReadOnly,
+    ScrollLocks,
+    Optimistic,
+    TypeWarning,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CursorAction {
+    Open,
+    Close,
+    Deallocate,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FetchDirection {
+    Next,
+    Prior,
+    First,
+    Last,
+    Absolute,
+    Relative,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CursorStatement {
+    Action {
+        action: CursorAction,
+        global: bool,
+        name: Identifier,
+        span: Span,
+    },
+    Fetch {
+        direction: FetchDirection,
+        offset: Option<Expression>,
+        global: bool,
+        name: Identifier,
+        into: Vec<Identifier>,
+        span: Span,
+    },
+}
+
+impl CursorStatement {
+    #[must_use]
+    pub const fn span(&self) -> Span {
+        match self {
+            Self::Action { span, .. } | Self::Fetch { span, .. } => *span,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -956,6 +1225,7 @@ mod tests {
         }
         let select = SelectStatement {
             items: vec![SelectItem {
+                assignment: None,
                 expression: parenthesized,
                 alias: None,
                 span,
