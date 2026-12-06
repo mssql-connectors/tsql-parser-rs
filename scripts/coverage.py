@@ -51,7 +51,7 @@ def main() -> int:
     args = parse_args()
     scripts_dir = Path(__file__).resolve().parent
     workspace = scripts_dir.parent
-    repository = workspace.parent
+    repository = workspace
     output_dir = workspace / "target" / "coverage"
     output_dir.mkdir(parents=True, exist_ok=True)
     json_path = output_dir / "llvm-cov.json"

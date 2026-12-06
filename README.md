@@ -34,9 +34,11 @@ workflow, and CI gates.
 ## Validate
 
 ```bash
-cargo fmt --manifest-path tsql-parser/Cargo.toml --check
-cargo clippy --manifest-path tsql-parser/Cargo.toml --all-targets --all-features -- -D warnings
-cargo test --manifest-path tsql-parser/Cargo.toml --all-targets
+cargo check --workspace --all-targets --all-features
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-targets --all-features
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
 ```
 
 Measure source coverage with [cargo-llvm-cov](https://crates.io/crates/cargo-llvm-cov):
@@ -44,14 +46,14 @@ Measure source coverage with [cargo-llvm-cov](https://crates.io/crates/cargo-llv
 ```bash
 rustup toolchain install nightly --component llvm-tools-preview
 cargo install cargo-llvm-cov --locked
-python3 tsql-parser/scripts/coverage.py
+python3 scripts/coverage.py
 # Once all maintained crates are at the target:
-python3 tsql-parser/scripts/coverage.py --enforce --target 95
+python3 scripts/coverage.py --enforce --target 95
 ```
 
 Coverage intentionally uses nightly LLVM branch instrumentation; the ordinary
 build, lint, and test gates remain on stable. The report is written to
-`tsql-parser/target/coverage/coverage-summary.md` with exact per-crate line,
+`target/coverage/coverage-summary.md` with exact per-crate line,
 region, and branch counts. Integration-test files and `*_tests.rs` are explicitly
 classified as test-only; generated and intentionally untestable production files
 are reported separately. No production directory is broadly ignored.
@@ -59,7 +61,7 @@ are reported separately. No production directory is broadly ignored.
 Run the parser smoke flow from this workspace:
 
 ```bash
-cargo run --manifest-path tsql-parser/Cargo.toml -p tsql-parser-cli -- "SELECT 1;"
+cargo run -p tsql-parser-cli -- "SELECT 1;"
 ```
 
 It parses the supported `SELECT` slice and exits successfully. Syntax outside the
@@ -69,8 +71,7 @@ slice still returns an explicit unsupported error; consumers can use
 Verify the committed, reviewed corpus independently of parser plugins:
 
 ```bash
-cargo run --manifest-path tsql-parser/Cargo.toml -p tsql-parser-cli -- \
-  verify tsql-parser/conformance/manifest.json
+cargo run -p tsql-parser-cli -- verify conformance/manifest.json
 ```
 
 The corpus loader is deterministic and fails closed on malformed or unknown JSON,
