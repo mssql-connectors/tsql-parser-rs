@@ -1,15 +1,15 @@
 {
   "manifest": {
-    "schema_version": 3,
+    "schema_version": 4,
     "profile_id": "public-neutral-v1",
-    "profile_version": 3,
+    "profile_version": 4,
     "case_id": "query-pivot-unpivot",
     "dialect": "sqlserver-2025",
     "expected_acceptance": "accepted",
     "source_sha256": "84c8df0981a6b9ecf7607b1a02bd39919997c0c63ebf8cd6f800d95e5b523ec9",
     "observation_sha256": "a570bba8dfe0d1714c54f3ad604b87d2d15df7ad615d93a3a3b4409955506c2f",
-    "corpus_revision": "2026.12.2",
-    "normalizer_revision": "public-neutral-normalizer-v3",
+    "corpus_revision": "2026.12.3",
+    "normalizer_revision": "public-neutral-normalizer-v4",
     "generated_at_utc": "2026-12-06T00:00:00Z",
     "review": {
       "status": "approved",

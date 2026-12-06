@@ -1,0 +1,240 @@
+{
+  "manifest": {
+    "schema_version": 4,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 4,
+    "case_id": "insert-values-malformed",
+    "dialect": "sqlserver-2025",
+    "expected_acceptance": "rejected",
+    "source_sha256": "0d2822fc26086ec0cb8b0f2ae18b94f90ab8df4fdee3b5c13f65eb5c0a0a44dd",
+    "observation_sha256": "adc9a753107a06f3ada0a3f368711b0aa694e69b31c3a2c2771efede4538fba8",
+    "corpus_revision": "2026.12.3",
+    "normalizer_revision": "public-neutral-normalizer-v4",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "insert",
+              "with_clause": null,
+              "top": null,
+              "target": {
+                "parts": [
+                  {
+                    "text": "dbo",
+                    "span": {
+                      "start": 7,
+                      "end": 10
+                    }
+                  },
+                  {
+                    "text": "target",
+                    "span": {
+                      "start": 11,
+                      "end": 17
+                    }
+                  }
+                ],
+                "span": {
+                  "start": 7,
+                  "end": 17
+                }
+              },
+              "columns": [
+                {
+                  "text": "a",
+                  "span": {
+                    "start": 18,
+                    "end": 19
+                  }
+                }
+              ],
+              "output": null,
+              "source": {
+                "kind": "values",
+                "rows": [
+                  {
+                    "values": [
+                      {
+                        "kind": "literal",
+                        "literal_kind": "Number",
+                        "text": "1",
+                        "span": {
+                          "start": 28,
+                          "end": 29
+                        }
+                      }
+                    ],
+                    "span": {
+                      "start": 27,
+                      "end": 30
+                    }
+                  }
+                ],
+                "span": {
+                  "start": 20,
+                  "end": 30
+                }
+              },
+              "option": [],
+              "span": {
+                "start": 0,
+                "end": 30
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 30,
+                "end": 31
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 32
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 32
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "INSERT",
+        "start": 0,
+        "end": 6,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "dbo",
+        "start": 7,
+        "end": 10,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 6,
+            "end": 7
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 10,
+        "end": 11,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "target",
+        "start": 11,
+        "end": 17,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 17,
+        "end": 18,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "a",
+        "start": 18,
+        "end": 19,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "VALUES",
+        "start": 20,
+        "end": 26,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 19,
+            "end": 20
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 27,
+        "end": 28,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 26,
+            "end": 27
+          }
+        ]
+      },
+      {
+        "kind": "Number",
+        "text": "1",
+        "start": 28,
+        "end": 29,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 29,
+        "end": 30,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 30,
+        "end": 31,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 32,
+        "end": 32,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 31,
+            "end": 32
+          }
+        ]
+      }
+    ],
+    "diagnostics": [
+      {
+        "severity": "Error",
+        "code": "PARSER_EXPECTED_TOKEN",
+        "start": 20,
+        "end": 26
+      }
+    ]
+  }
+}

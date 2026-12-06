@@ -975,9 +975,9 @@ const fn binary_text(operator: BinaryOperator) -> &'static str {
 mod tests {
     use tsql_api::{Generator, Lexer, Parser};
     use tsql_model::{
-        Alias, Batch, Dialect, Expression, FromSource, GoSeparator, InValues, Literal, LiteralKind,
-        QueryOption, Script, SelectItem, SelectStatement, Source, Span, SqlServerVersion,
-        Statement, WithClause,
+        Alias, Batch, Dialect, Expression, FromSource, GoSeparator, InValues, InsertSource,
+        Literal, LiteralKind, QueryOption, Script, SelectItem, SelectStatement, Source, Span,
+        SqlServerVersion, Statement, WithClause,
     };
 
     use crate::HandwrittenParser;
@@ -1027,6 +1027,33 @@ mod tests {
                 .expect("empty script"),
             ""
         );
+    }
+
+    #[test]
+    fn rejects_invalid_public_insert_ast_shapes_explicitly() {
+        let mut values = parse("INSERT t VALUES (1)");
+        let Statement::Insert(insert) = &mut values.batches[0].statements[0] else {
+            panic!("expected INSERT");
+        };
+        insert.source = InsertSource::Values {
+            rows: Vec::new(),
+            span: Span::empty(0),
+        };
+        assert!(HandwrittenGenerator.generate(&values, &dialect()).is_err());
+
+        let mut output = parse("INSERT t OUTPUT inserted.id VALUES (1)");
+        let Statement::Insert(insert) = &mut output.batches[0].statements[0] else {
+            panic!("expected INSERT");
+        };
+        insert.output.as_mut().expect("OUTPUT").items.clear();
+        assert!(HandwrittenGenerator.generate(&output, &dialect()).is_err());
+
+        let mut top = parse("INSERT TOP (1) t VALUES (1)");
+        let Statement::Insert(insert) = &mut top.batches[0].statements[0] else {
+            panic!("expected INSERT");
+        };
+        insert.top.as_mut().expect("TOP").with_ties = true;
+        assert!(HandwrittenGenerator.generate(&top, &dialect()).is_err());
     }
 
     #[test]

@@ -750,8 +750,9 @@ pub struct SelectStatement {
 #[cfg(test)]
 mod tests {
     use super::{
-        Batch, Dialect, Expression, Literal, LiteralKind, Name, Script, SelectItem,
-        SelectStatement, Source, SourceId, Span, SqlServerVersion, Statement, UnaryOperator,
+        Batch, Dialect, Expression, InsertSource, InsertStatement, Literal, LiteralKind, Name,
+        Script, SelectItem, SelectStatement, Source, SourceId, Span, SqlServerVersion, Statement,
+        UnaryOperator,
     };
 
     #[test]
@@ -853,6 +854,22 @@ mod tests {
             span,
         };
         assert_eq!(Statement::Select(select).span(), span);
+        let source = InsertSource::DefaultValues { span };
+        assert_eq!(source.span(), span);
+        let insert = InsertStatement {
+            with_clause: None,
+            top: None,
+            target: Name {
+                parts: Vec::new(),
+                span,
+            },
+            columns: Vec::new(),
+            output: None,
+            source,
+            option: Vec::new(),
+            span,
+        };
+        assert_eq!(Statement::Insert(insert).span(), span);
         assert_eq!(
             Statement::Error {
                 code: "PARSER_ERROR".to_owned(),

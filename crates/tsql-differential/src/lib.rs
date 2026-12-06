@@ -15,7 +15,7 @@ pub use corpus::{
     VerificationReport,
 };
 
-pub const SNAPSHOT_SCHEMA_VERSION: u32 = 3;
+pub const SNAPSHOT_SCHEMA_VERSION: u32 = 4;
 pub const IMPORT_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1603,9 +1603,9 @@ mod tests {
     use tsql_api::{EngineError, LexOutput, ParseOutput};
     use tsql_model::{
         Batch, BinaryOperator, Diagnostic, DiagnosticSeverity, Dialect, Expression, FromSource,
-        GoSeparator, Identifier, Literal, LiteralKind, Name, OrderByItem, Script, SelectItem,
-        SelectStatement, Source, Span, SqlServerVersion, Statement, Token, TokenKind, Trivia,
-        TriviaKind, UnaryOperator,
+        GoSeparator, Identifier, InsertSource, InsertStatement, InsertValueRow, Literal,
+        LiteralKind, Name, OrderByItem, Script, SelectItem, SelectStatement, Source, Span,
+        SqlServerVersion, Statement, Token, TokenKind, Trivia, TriviaKind, UnaryOperator,
     };
 
     use super::{
@@ -1740,6 +1740,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn normalizes_ast_token_trivia_and_diagnostics() {
         let span = Span::new(0, 1).expect("range");
         let output = ParseOutput {
@@ -1763,6 +1764,32 @@ mod tests {
                             for_clause: None,
                             option: Vec::new(),
                             set_operands: Vec::new(),
+                            span,
+                        }),
+                        Statement::Insert(InsertStatement {
+                            with_clause: None,
+                            top: None,
+                            target: Name {
+                                parts: vec![Identifier {
+                                    text: "t".to_owned(),
+                                    span,
+                                }],
+                                span,
+                            },
+                            columns: Vec::new(),
+                            output: None,
+                            source: InsertSource::Values {
+                                rows: vec![InsertValueRow {
+                                    values: vec![Expression::Literal(Literal {
+                                        kind: LiteralKind::Number,
+                                        text: "1".to_owned(),
+                                        span,
+                                    })],
+                                    span,
+                                }],
+                                span,
+                            },
+                            option: Vec::new(),
                             span,
                         }),
                     ],
@@ -1800,7 +1827,8 @@ mod tests {
             [
                 StatementFingerprint::Empty { .. },
                 StatementFingerprint::Unknown { .. },
-                StatementFingerprint::Select { .. }
+                StatementFingerprint::Select { .. },
+                StatementFingerprint::Insert { .. }
             ]
         ));
         assert_eq!(
@@ -1892,6 +1920,22 @@ mod tests {
                             set_operands: Vec::new(),
                             span,
                         }),
+                        Statement::Insert(InsertStatement {
+                            with_clause: None,
+                            top: None,
+                            target: name(),
+                            columns: Vec::new(),
+                            output: None,
+                            source: InsertSource::Values {
+                                rows: vec![InsertValueRow {
+                                    values: vec![literal()],
+                                    span,
+                                }],
+                                span,
+                            },
+                            option: Vec::new(),
+                            span,
+                        }),
                     ],
                     separator: Some(GoSeparator {
                         repeat_count: Some(2),
@@ -1915,7 +1959,8 @@ mod tests {
                         where_clause: Some(_),
                         order_by,
                         ..
-                    }
+                    },
+                    StatementFingerprint::Insert { .. }
                 ] if from.len() == 1 && order_by.len() == 1
             )
         };

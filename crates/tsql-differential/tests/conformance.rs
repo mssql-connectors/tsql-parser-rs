@@ -97,6 +97,16 @@ fn committed_corpus_loads_in_case_order() {
         case_ids,
         [
             "comment-leading",
+            "insert-default-values",
+            "insert-exec-source",
+            "insert-output",
+            "insert-output-into",
+            "insert-select",
+            "insert-table-variable",
+            "insert-top-cte-option",
+            "insert-values-malformed",
+            "insert-values-multi",
+            "insert-values-single",
             "query-cte-sets",
             "query-functions-case-cast",
             "query-joins-apply",
@@ -111,7 +121,7 @@ fn committed_corpus_loads_in_case_order() {
             "unterminated-string",
         ]
     );
-    assert_eq!(loaded.verification_report().fixture_count, 13);
+    assert_eq!(loaded.verification_report().fixture_count, 23);
 }
 
 #[test]
@@ -434,7 +444,10 @@ fn comparison_harness_reports_normalized_matches() {
     let fixture =
         Corpus::load(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/manifest.json"))
             .expect("load committed corpus")
-            .fixtures()[1]
+            .fixtures()
+            .iter()
+            .find(|fixture| fixture.manifest.case_id == "select-literal")
+            .expect("select fixture")
             .clone();
     let case = fixture
         .to_comparison_case()
@@ -453,11 +466,15 @@ fn comparison_harness_reports_normalized_matches() {
 
 #[test]
 fn comparison_report_preserves_expected_and_actual_sides() {
-    let fixture =
+    let corpus =
         Corpus::load(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/manifest.json"))
-            .expect("load committed corpus")
-            .fixtures()[1]
-            .clone();
+            .expect("load committed corpus");
+    let fixture = corpus
+        .fixtures()
+        .iter()
+        .find(|fixture| fixture.manifest.case_id == "select-literal")
+        .expect("select fixture")
+        .clone();
     let case = fixture
         .to_comparison_case()
         .expect("validated fixture should convert");

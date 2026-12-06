@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "case_id": "insert-values-single",
+  "sql_file": "sql/insert-values-single.sql",
+  "snapshot_file": "snapshots/insert-values-single.json",
+  "provenance_classification": "hand_authored",
+  "dialect": "sqlserver-2025",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 4,
+  "corpus_revision": "2026.12.3",
+  "source_sha256": "50d16f0ecb10975fc386902c8f3b8913b8735f9d2f3d40a78c1cf6b7b4624b0f",
+  "expected_acceptance": "accepted",
+  "review": {
+    "status": "approved",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "ip_review_id": "public-ip-review-v1",
+    "reviewers": [
+      "repository-review"
+    ]
+  }
+}

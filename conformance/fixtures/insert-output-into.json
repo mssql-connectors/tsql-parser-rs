@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "case_id": "insert-output-into",
+  "sql_file": "sql/insert-output-into.sql",
+  "snapshot_file": "snapshots/insert-output-into.json",
+  "provenance_classification": "hand_authored",
+  "dialect": "sqlserver-2025",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 4,
+  "corpus_revision": "2026.12.3",
+  "source_sha256": "322f81d674c614df46f2f28ae026fbdda939ba6a66dbeb5e094091c61c128621",
+  "expected_acceptance": "accepted",
+  "review": {
+    "status": "approved",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "ip_review_id": "public-ip-review-v1",
+    "reviewers": [
+      "repository-review"
+    ]
+  }
+}

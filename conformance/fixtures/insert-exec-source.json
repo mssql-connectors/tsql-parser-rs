@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "case_id": "insert-exec-source",
+  "sql_file": "sql/insert-exec-source.sql",
+  "snapshot_file": "snapshots/insert-exec-source.json",
+  "provenance_classification": "hand_authored",
+  "dialect": "sqlserver-2025",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 4,
+  "corpus_revision": "2026.12.3",
+  "source_sha256": "504d35063547d3d0aa0d7ae1bff68ae6ba3e623e1b872dce4fa6f5cc1e76a3ed",
+  "expected_acceptance": "accepted",
+  "review": {
+    "status": "approved",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "ip_review_id": "public-ip-review-v1",
+    "reviewers": [
+      "repository-review"
+    ]
+  }
+}

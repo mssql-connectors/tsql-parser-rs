@@ -1,0 +1,462 @@
+{
+  "manifest": {
+    "schema_version": 4,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 4,
+    "case_id": "insert-output-into",
+    "dialect": "sqlserver-2025",
+    "expected_acceptance": "accepted",
+    "source_sha256": "322f81d674c614df46f2f28ae026fbdda939ba6a66dbeb5e094091c61c128621",
+    "observation_sha256": "a4ec4a509552b3a7647896402db4d71fc41df75fc043cd80129752769fbbdddb",
+    "corpus_revision": "2026.12.3",
+    "normalizer_revision": "public-neutral-normalizer-v4",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "insert",
+              "with_clause": null,
+              "top": null,
+              "target": {
+                "parts": [
+                  {
+                    "text": "dbo",
+                    "span": {
+                      "start": 7,
+                      "end": 10
+                    }
+                  },
+                  {
+                    "text": "events",
+                    "span": {
+                      "start": 11,
+                      "end": 17
+                    }
+                  }
+                ],
+                "span": {
+                  "start": 7,
+                  "end": 17
+                }
+              },
+              "columns": [
+                {
+                  "text": "name",
+                  "span": {
+                    "start": 18,
+                    "end": 22
+                  }
+                }
+              ],
+              "output": {
+                "items": [
+                  {
+                    "expression": {
+                      "kind": "name",
+                      "name": {
+                        "parts": [
+                          {
+                            "text": "inserted",
+                            "span": {
+                              "start": 42,
+                              "end": 50
+                            }
+                          },
+                          {
+                            "text": "id",
+                            "span": {
+                              "start": 51,
+                              "end": 53
+                            }
+                          }
+                        ],
+                        "span": {
+                          "start": 42,
+                          "end": 53
+                        }
+                      }
+                    },
+                    "alias": {
+                      "name": {
+                        "text": "event_id",
+                        "span": {
+                          "start": 31,
+                          "end": 39
+                        }
+                      },
+                      "explicit": true,
+                      "span": {
+                        "start": 31,
+                        "end": 41
+                      }
+                    },
+                    "span": {
+                      "start": 31,
+                      "end": 53
+                    }
+                  }
+                ],
+                "into": {
+                  "name": {
+                    "parts": [
+                      {
+                        "text": "dbo",
+                        "span": {
+                          "start": 59,
+                          "end": 62
+                        }
+                      },
+                      {
+                        "text": "event_log",
+                        "span": {
+                          "start": 63,
+                          "end": 72
+                        }
+                      }
+                    ],
+                    "span": {
+                      "start": 59,
+                      "end": 72
+                    }
+                  },
+                  "columns": [
+                    {
+                      "text": "event_id",
+                      "span": {
+                        "start": 73,
+                        "end": 81
+                      }
+                    }
+                  ],
+                  "span": {
+                    "start": 59,
+                    "end": 82
+                  }
+                },
+                "span": {
+                  "start": 24,
+                  "end": 82
+                }
+              },
+              "source": {
+                "kind": "values",
+                "rows": [
+                  {
+                    "values": [
+                      {
+                        "kind": "literal",
+                        "literal_kind": "String",
+                        "text": "'started'",
+                        "span": {
+                          "start": 91,
+                          "end": 100
+                        }
+                      }
+                    ],
+                    "span": {
+                      "start": 90,
+                      "end": 101
+                    }
+                  }
+                ],
+                "span": {
+                  "start": 83,
+                  "end": 101
+                }
+              },
+              "option": [],
+              "span": {
+                "start": 0,
+                "end": 101
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 101,
+                "end": 102
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 103
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 103
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "INSERT",
+        "start": 0,
+        "end": 6,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "dbo",
+        "start": 7,
+        "end": 10,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 6,
+            "end": 7
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 10,
+        "end": 11,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "events",
+        "start": 11,
+        "end": 17,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 17,
+        "end": 18,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "name",
+        "start": 18,
+        "end": 22,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 22,
+        "end": 23,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "OUTPUT",
+        "start": 24,
+        "end": 30,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 23,
+            "end": 24
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "event_id",
+        "start": 31,
+        "end": 39,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 30,
+            "end": 31
+          }
+        ]
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 40,
+        "end": 41,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 39,
+            "end": 40
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "inserted",
+        "start": 42,
+        "end": 50,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 41,
+            "end": 42
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 50,
+        "end": 51,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "id",
+        "start": 51,
+        "end": 53,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "INTO",
+        "start": 54,
+        "end": 58,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 53,
+            "end": 54
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "dbo",
+        "start": 59,
+        "end": 62,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 58,
+            "end": 59
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 62,
+        "end": 63,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "event_log",
+        "start": 63,
+        "end": 72,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 72,
+        "end": 73,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "event_id",
+        "start": 73,
+        "end": 81,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 81,
+        "end": 82,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "VALUES",
+        "start": 83,
+        "end": 89,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 82,
+            "end": 83
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 90,
+        "end": 91,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 89,
+            "end": 90
+          }
+        ]
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "'started'",
+        "start": 91,
+        "end": 100,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 100,
+        "end": 101,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 101,
+        "end": 102,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 103,
+        "end": 103,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 102,
+            "end": 103
+          }
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

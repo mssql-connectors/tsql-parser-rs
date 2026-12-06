@@ -1,0 +1,192 @@
+{
+  "manifest": {
+    "schema_version": 4,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 4,
+    "case_id": "insert-default-values",
+    "dialect": "sqlserver-2025",
+    "expected_acceptance": "accepted",
+    "source_sha256": "5a7cae88f7561b347544013a3c1117b1a7116cf39cc7b5c0ee7e55130c973658",
+    "observation_sha256": "b3b87bc6ed2792be909043beff98949f70b8aa3a956a1814f8431e23370ba3ee",
+    "corpus_revision": "2026.12.3",
+    "normalizer_revision": "public-neutral-normalizer-v4",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "insert",
+              "with_clause": null,
+              "top": null,
+              "target": {
+                "parts": [
+                  {
+                    "text": "dbo",
+                    "span": {
+                      "start": 12,
+                      "end": 15
+                    }
+                  },
+                  {
+                    "text": "defaults",
+                    "span": {
+                      "start": 16,
+                      "end": 24
+                    }
+                  }
+                ],
+                "span": {
+                  "start": 12,
+                  "end": 24
+                }
+              },
+              "columns": [],
+              "output": null,
+              "source": {
+                "kind": "default_values",
+                "span": {
+                  "start": 25,
+                  "end": 39
+                }
+              },
+              "option": [],
+              "span": {
+                "start": 0,
+                "end": 39
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 39,
+                "end": 40
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 41
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 41
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "INSERT",
+        "start": 0,
+        "end": 6,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "INTO",
+        "start": 7,
+        "end": 11,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 6,
+            "end": 7
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "dbo",
+        "start": 12,
+        "end": 15,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 11,
+            "end": 12
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ".",
+        "start": 15,
+        "end": 16,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "defaults",
+        "start": 16,
+        "end": 24,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "DEFAULT",
+        "start": 25,
+        "end": 32,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 24,
+            "end": 25
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "VALUES",
+        "start": 33,
+        "end": 39,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 32,
+            "end": 33
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 39,
+        "end": 40,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 41,
+        "end": 41,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 40,
+            "end": 41
+          }
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

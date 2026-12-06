@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "case_id": "insert-values-malformed",
+  "sql_file": "sql/insert-values-malformed.sql",
+  "snapshot_file": "snapshots/insert-values-malformed.json",
+  "provenance_classification": "hand_authored",
+  "dialect": "sqlserver-2025",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 4,
+  "corpus_revision": "2026.12.3",
+  "source_sha256": "0d2822fc26086ec0cb8b0f2ae18b94f90ab8df4fdee3b5c13f65eb5c0a0a44dd",
+  "expected_acceptance": "rejected",
+  "review": {
+    "status": "approved",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "ip_review_id": "public-ip-review-v1",
+    "reviewers": [
+      "repository-review"
+    ]
+  }
+}

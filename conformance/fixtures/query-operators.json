@@ -6,8 +6,8 @@
   "provenance_classification": "hand_authored",
   "dialect": "sqlserver-2025",
   "profile_id": "public-neutral-v1",
-  "profile_version": 3,
-  "corpus_revision": "2026.12.2",
+  "profile_version": 4,
+  "corpus_revision": "2026.12.3",
   "source_sha256": "155e8b7b25cd30992a2bcfef825c65ee904bc3da431806bf494e16f72b4cdf86",
   "expected_acceptance": "accepted",
   "review": {
