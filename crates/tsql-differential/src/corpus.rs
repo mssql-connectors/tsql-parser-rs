@@ -574,7 +574,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn inventory_rejects_symlink_entries() {
+    fn inventory_rejects_external_symlink_entries() {
         use std::os::unix::fs::symlink;
 
         let root = temp_dir();
