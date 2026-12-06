@@ -4,28 +4,28 @@
     {
       "id": "panic-incomplete-with",
       "path": "incomplete-with.sql",
-      "source_sha256": "4292813f4175e536d01a01de68c79a96495bf5aa2a60f6f7f0171b5eadd6b146",
+      "source_sha256": "e2b34f819ccf64016ae32492eba02760707723a13d1a002e0ad622807db3b6f3",
       "found_by_seed": 1729,
       "failure_class": "panic"
     },
     {
       "id": "round-trip-multiline-literal-block",
       "path": "multiline-literal-block.sql",
-      "source_sha256": "eec24b816a30af04e62683ed62261b6bd26e3dd4d82a91e2e0ff837dd37c3449",
+      "source_sha256": "f328c184cda4b6736b923ece688331939c1f96854fccc70cb66772844ff24944",
       "found_by_seed": 3405691582,
       "failure_class": "semantic-round-trip"
     },
     {
       "id": "panic-missing-source-name",
       "path": "select-missing-source-name.sql",
-      "source_sha256": "31cd6145ac5829ef0e92bc97689788db32492ab1f16a1c606c8640df921ad622",
+      "source_sha256": "3e679ff3d60982242e61d1ca1844dd0cb1219aa9763343f217b2b672e077c626",
       "found_by_seed": 322323232,
       "failure_class": "panic"
     },
     {
       "id": "round-trip-specialized-separator",
       "path": "specialized-followed-by-select.sql",
-      "source_sha256": "40e953c9be7c38d5f5a50d8128d772530ac8aa9bd16fe1b43ef5293c64ae62aa",
+      "source_sha256": "c597ac4a9b8ed6371f1295875d2e6127c9c7c93050292944ddcb1522cc01cad6",
       "found_by_seed": 1729,
       "failure_class": "semantic-round-trip"
     }

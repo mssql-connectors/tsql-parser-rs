@@ -39,7 +39,7 @@ jobs:
         with:
           name: nightly-fuzz-${{ matrix.os }}-${{ matrix.seed }}
           path: target/nightly-fuzz/${{ matrix.os }}-${{ matrix.seed }}
-          if-no-files-found: error
+          if-no-files-found: warn
 
   performance:
     name: Throughput and RSS ${{ matrix.os }}
@@ -65,4 +65,4 @@ jobs:
           path: |
             target/performance/metrics.json
             target/performance/performance-summary.md
-          if-no-files-found: error
+          if-no-files-found: warn

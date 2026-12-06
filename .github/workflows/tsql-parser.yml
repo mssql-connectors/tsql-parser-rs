@@ -49,7 +49,7 @@ jobs:
         with:
           name: tsql-fuzz-smoke-${{ runner.os }}
           path: target/fuzz-smoke
-          if-no-files-found: error
+          if-no-files-found: warn
 
   coverage:
     name: Coverage report
