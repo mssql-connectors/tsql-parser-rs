@@ -154,7 +154,11 @@ pub fn run_fuzz(config: FuzzConfig, reproduction_dir: &Path) -> Result<FuzzSumma
 ///
 /// Returns an error when the fixture is not valid T-SQL UTF-8 or violates a
 /// parser round-trip invariant.
-pub fn benchmark(input: &[u8], iterations: usize) -> Result<String, String> {
+pub fn benchmark(
+    input: &[u8],
+    iterations: usize,
+    minimum_runtime: Duration,
+) -> Result<String, String> {
     let sql = str::from_utf8(input).map_err(|error| format!("invalid UTF-8 fixture: {error}"))?;
     let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
     let parser = TsqlParser::default();
@@ -162,7 +166,8 @@ pub fn benchmark(input: &[u8], iterations: usize) -> Result<String, String> {
     let started = Instant::now();
     let mut statements = 0;
 
-    for _ in 0..iterations {
+    let mut completed = 0;
+    while completed < iterations || started.elapsed() < minimum_runtime {
         let output = parser
             .parse(&source, &dialect)
             .map_err(|error| format!("benchmark parse: {error}"))?;
@@ -174,6 +179,7 @@ pub fn benchmark(input: &[u8], iterations: usize) -> Result<String, String> {
             .filter(|statement| !matches!(statement, tsql_parser::Statement::Empty { .. }))
             .count();
         std::hint::black_box(output);
+        completed += 1;
     }
 
     let elapsed = started.elapsed();
@@ -187,7 +193,8 @@ pub fn benchmark(input: &[u8], iterations: usize) -> Result<String, String> {
         statements_f64 / elapsed.as_secs_f64()
     };
     serde_json::to_string(&serde_json::json!({
-        "iterations": iterations,
+        "requested_iterations": iterations,
+        "iterations": completed,
         "statements": statements,
         "elapsed_seconds": elapsed.as_secs_f64(),
         "statements_per_second": statements_per_second

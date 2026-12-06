@@ -90,18 +90,28 @@ def executable_path(workspace: Path) -> Path:
 
 def run_once(binary: Path, fixture: Path, iterations: int) -> dict:
     process = subprocess.Popen(
-        [str(binary), "benchmark", "--file", str(fixture), "--iterations", str(iterations)],
+        [
+            str(binary),
+            "benchmark",
+            "--file",
+            str(fixture),
+            "--iterations",
+            str(iterations),
+            "--minimum-runtime-ms",
+            "1500",
+        ],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
     )
     read_rss = rss_reader()
     peak_rss = 0
+    sample_error = None
     while process.poll() is None:
         try:
             peak_rss = max(peak_rss, read_rss(process.pid))
-        except (FileNotFoundError, OSError):
-            pass
+        except (FileNotFoundError, OSError) as error:
+            sample_error = error
         time.sleep(0.005)
     stdout, stderr = process.communicate()
     if process.returncode != 0:
@@ -109,7 +119,8 @@ def run_once(binary: Path, fixture: Path, iterations: int) -> dict:
             f"benchmark failed for {fixture.name} with exit {process.returncode}: {stderr.strip()}"
         )
     if peak_rss == 0:
-        raise RuntimeError(f"peak RSS could not be sampled for {fixture.name}")
+        detail = f": {sample_error}" if sample_error else ""
+        raise RuntimeError(f"peak RSS could not be sampled for {fixture.name}{detail}")
     record = json.loads(stdout)
     record["fixture"] = fixture.name
     record["peak_rss_bytes"] = peak_rss
