@@ -107,15 +107,16 @@ fn consumes_following_semicolon(statement: &Statement) -> bool {
     matches!(
         statement,
         Statement::If(statement) if statement.else_branch.is_none()
-    ) || matches!(
-        statement,
-        Statement::Ddl(statement)
-            if matches!(
-                &statement.object,
-                DdlObject::Program(program)
-                    if matches!(program.body.as_slice(), [Statement::Select(_)])
-            )
-    )
+    ) || matches!(statement, Statement::Specialized(_))
+        || matches!(
+            statement,
+            Statement::Ddl(statement)
+                if matches!(
+                    &statement.object,
+                    DdlObject::Program(program)
+                        if matches!(program.body.as_slice(), [Statement::Select(_)])
+                )
+        )
 }
 
 fn needs_rendered_terminator(statement: &Statement, followed_by_empty: bool) -> bool {
