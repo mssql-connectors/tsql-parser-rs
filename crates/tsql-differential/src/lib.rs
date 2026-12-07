@@ -423,6 +423,13 @@ pub enum ExpressionFingerprint {
     Function {
         function: FunctionFingerprint,
     },
+    FullTextPredicate {
+        full_text_kind: String,
+        target: FullTextTargetFingerprint,
+        search: Box<Self>,
+        language: Option<Box<Self>>,
+        span: SpanFingerprint,
+    },
     Case {
         operand: Option<Box<Self>>,
         branches: Vec<CaseWhenFingerprint>,
@@ -533,6 +540,16 @@ impl From<&Expression> for ExpressionFingerprint {
             },
             Expression::Function(function) => Self::Function {
                 function: function.into(),
+            },
+            Expression::FullTextPredicate(predicate) => Self::FullTextPredicate {
+                full_text_kind: format!("{:?}", predicate.kind),
+                target: (&predicate.target).into(),
+                search: Box::new(predicate.search.as_ref().into()),
+                language: predicate
+                    .language
+                    .as_deref()
+                    .map(|language| Box::new(language.into())),
+                span: predicate.span.into(),
             },
             Expression::Case {
                 operand,
@@ -655,6 +672,45 @@ impl From<&Expression> for ExpressionFingerprint {
                     })
                     .collect(),
                 span: (*span).into(),
+            },
+        }
+    }
+}
+
+/// Normalized full-text predicate target.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum FullTextTargetFingerprint {
+    Column {
+        column: NameFingerprint,
+    },
+    Columns {
+        columns: Vec<NameFingerprint>,
+    },
+    Wildcard {
+        qualifier: Option<NameFingerprint>,
+    },
+    Property {
+        column: NameFingerprint,
+        property: Box<ExpressionFingerprint>,
+    },
+}
+
+impl From<&tsql_model::FullTextTarget> for FullTextTargetFingerprint {
+    fn from(target: &tsql_model::FullTextTarget) -> Self {
+        match target {
+            tsql_model::FullTextTarget::Column(column) => Self::Column {
+                column: column.into(),
+            },
+            tsql_model::FullTextTarget::Columns(columns) => Self::Columns {
+                columns: columns.iter().map(NameFingerprint::from).collect(),
+            },
+            tsql_model::FullTextTarget::Wildcard(qualifier) => Self::Wildcard {
+                qualifier: qualifier.as_ref().map(NameFingerprint::from),
+            },
+            tsql_model::FullTextTarget::Property { column, property } => Self::Property {
+                column: column.into(),
+                property: Box::new(property.as_ref().into()),
             },
         }
     }

@@ -143,6 +143,182 @@ fn iif_uses_argument_specific_predicate_and_scalar_contexts() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
+fn full_text_functions_are_predicates_not_arbitrary_scalar_conditions() {
+    for call in [
+        "CONTAINS(body, 'word')",
+        "CONTAINS((Title, Body), 'word', LANGUAGE 1033)",
+        "CONTAINS(dbo.docs.*, 'word')",
+        "CONTAINS(PROPERTY(body, 'Title'), 'word')",
+        "FREETEXT(body, 'phrase words')",
+        "FREETEXT((Title, Body), 'phrase words', LANGUAGE 'English')",
+        "FREETEXT(*, 'phrase words')",
+    ] {
+        round_trip(
+            &format!("SELECT 1 FROM dbo.docs WHERE {call}"),
+            SqlServerVersion::SqlServer2025,
+        );
+        round_trip(
+            &format!("SELECT CASE WHEN {call} THEN 1 ELSE 0 END FROM dbo.docs"),
+            SqlServerVersion::SqlServer2025,
+        );
+
+        let (mut script, diagnostics) = parse(
+            &format!("SELECT 1 FROM dbo.docs WHERE {call}"),
+            SqlServerVersion::SqlServer2025,
+        )
+        .expect("full-text predicate parses");
+        assert_eq!(diagnostics, []);
+        let Statement::Select(select) = &mut script.batches[0].statements[0] else {
+            panic!("expected SELECT");
+        };
+        select.items[0].expression = select.where_clause.take().expect("predicate");
+        assert!(matches!(
+            HandwrittenGenerator.generate(
+                &script,
+                &Dialect::sql_server(SqlServerVersion::SqlServer2025)
+            ),
+            Err(EngineError::InvalidInput(message))
+                if message == "predicate expression is not valid in scalar context"
+        ));
+
+        let (_, diagnostics) = parse(&format!("SELECT {call}"), SqlServerVersion::SqlServer2025)
+            .expect("scalar full-text slot recovers");
+        assert!(diagnostics.iter().any(|diagnostic| {
+            diagnostic.code == "PARSER_INVALID_EXPRESSION_CONTEXT"
+                && diagnostic.message == "predicate expression is not valid in scalar context"
+        }));
+    }
+
+    let (_, diagnostics) = parse(
+        "SELECT 1 FROM dbo.docs WHERE UPPER(body)",
+        SqlServerVersion::SqlServer2025,
+    )
+    .expect("arbitrary scalar condition recovers");
+    assert!(diagnostics.iter().any(|diagnostic| {
+        diagnostic.code == "PARSER_INVALID_EXPRESSION_CONTEXT"
+            && diagnostic.message == "scalar expression is not valid in predicate context"
+    }));
+
+    let scalar = select("SELECT UPPER(body)");
+    let (mut script, diagnostics) = parse("SELECT 1 WHERE a = b", SqlServerVersion::SqlServer2025)
+        .expect("predicate placeholder parses");
+    assert_eq!(diagnostics, []);
+    let Statement::Select(select_statement) = &mut script.batches[0].statements[0] else {
+        panic!("expected SELECT");
+    };
+    select_statement.where_clause = Some(scalar.items[0].expression.clone());
+    assert!(matches!(
+        HandwrittenGenerator.generate(
+            &script,
+            &Dialect::sql_server(SqlServerVersion::SqlServer2025)
+        ),
+        Err(EngineError::InvalidInput(message))
+            if message == "scalar expression is not valid in predicate context"
+    ));
+
+    for (sql, expected) in [
+        (
+            "SELECT 1 FROM dbo.docs WHERE CONTAINS(body)",
+            "expected expression",
+        ),
+        (
+            "SELECT 1 FROM dbo.docs WHERE FREETEXT()",
+            "expected full-text column",
+        ),
+        (
+            "SELECT 1 FROM dbo.docs WHERE CONTAINS((Title), 'word')",
+            "full-text column list requires at least two columns",
+        ),
+        (
+            "SELECT 1 FROM dbo.docs WHERE FREETEXT(PROPERTY(body, 'Title'), 'word')",
+            "full-text PROPERTY target is only valid for CONTAINS",
+        ),
+        (
+            "SELECT 1 FROM dbo.docs WHERE CONTAINS(body, 'word', 1033)",
+            "expected LANGUAGE",
+        ),
+        (
+            "SELECT 1 FROM dbo.docs WHERE FREETEXT(body, 'word') OVER ()",
+            "does not accept an OVER clause",
+        ),
+    ] {
+        let (_, diagnostics) =
+            parse(sql, SqlServerVersion::SqlServer2025).expect("malformed full-text recovers");
+        assert!(
+            diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.message.contains(expected)),
+            "expected `{expected}` for {sql}: {diagnostics:?}"
+        );
+    }
+
+    let (mut script, diagnostics) = parse(
+        "SELECT 1 FROM dbo.docs WHERE CONTAINS(PROPERTY(body, 'Title'), 'word')",
+        SqlServerVersion::SqlServer2025,
+    )
+    .expect("PROPERTY predicate parses");
+    assert_eq!(diagnostics, []);
+    let Statement::Select(property_select) = &mut script.batches[0].statements[0] else {
+        panic!("expected SELECT");
+    };
+    let Some(Expression::FullTextPredicate(predicate)) = &mut property_select.where_clause else {
+        panic!("expected full-text predicate");
+    };
+    let tsql_model::FullTextTarget::Property { property, .. } = &mut predicate.target else {
+        panic!("expected PROPERTY target");
+    };
+    **property = Expression::Binary {
+        left: Box::new(Expression::Name(tsql_model::Name {
+            parts: vec![tsql_model::Identifier {
+                text: "a".to_owned(),
+                span: Span::empty(0),
+            }],
+            span: Span::empty(0),
+        })),
+        operator: BinaryOperator::Equal,
+        right: Box::new(Expression::Name(tsql_model::Name {
+            parts: vec![tsql_model::Identifier {
+                text: "b".to_owned(),
+                span: Span::empty(0),
+            }],
+            span: Span::empty(0),
+        })),
+        span: Span::empty(0),
+    };
+    assert!(matches!(
+        HandwrittenGenerator.generate(
+            &script,
+            &Dialect::sql_server(SqlServerVersion::SqlServer2025)
+        ),
+        Err(EngineError::InvalidInput(message))
+            if message == "predicate expression is not valid in scalar context"
+    ));
+
+    let generic = select("SELECT placeholder(body, 'word')");
+    let Expression::Function(mut function) = generic.items[0].expression.clone() else {
+        panic!("expected generic function");
+    };
+    function.name.parts[0].text = "CONTAINS".to_owned();
+    function.distinct = true;
+    let (mut script, diagnostics) = parse("SELECT 1 WHERE a = b", SqlServerVersion::SqlServer2025)
+        .expect("predicate placeholder parses");
+    assert_eq!(diagnostics, []);
+    let Statement::Select(generic_select) = &mut script.batches[0].statements[0] else {
+        panic!("expected SELECT");
+    };
+    generic_select.where_clause = Some(Expression::Function(function));
+    assert!(matches!(
+        HandwrittenGenerator.generate(
+            &script,
+            &Dialect::sql_server(SqlServerVersion::SqlServer2025)
+        ),
+        Err(EngineError::InvalidInput(message))
+            if message == "full-text predicates require typed full-text syntax"
+    ));
+}
+
+#[test]
 fn distinct_and_logical_predicates_observe_expression_precedence() {
     let statement = select("SELECT 1 FROM t WHERE a IS DISTINCT FROM b AND c = d");
     let Expression::Binary {
@@ -358,12 +534,47 @@ fn regexp_and_vector_functions_enforce_call_context() {
 
 #[test]
 fn malformed_builtin_argument_contracts_diagnose_without_fabricating_arguments() {
+    for (sql, count, diagnostic) in [
+        (
+            "SELECT 1 WHERE REGEXP_LIKE(name)",
+            1,
+            "REGEXP_LIKE requires 2 through 3 arguments; found 1",
+        ),
+        (
+            "SELECT 1 WHERE REGEXP_LIKE(name, 'x', 'i', 1)",
+            4,
+            "REGEXP_LIKE requires 2 through 3 arguments; found 4",
+        ),
+        (
+            "SELECT 1 WHERE REGEXP_LIKE(DISTINCT name, 'x')",
+            2,
+            "REGEXP_LIKE does not accept ALL or DISTINCT",
+        ),
+    ] {
+        let (script, diagnostics) =
+            parse(sql, SqlServerVersion::SqlServer2025).expect("malformed call should recover");
+        assert!(
+            diagnostics.iter().any(|candidate| {
+                candidate.code == "PARSER_EXPECTED_TOKEN" && candidate.message == diagnostic
+            }),
+            "expected contract diagnostic `{diagnostic}` for {sql}: {diagnostics:?}"
+        );
+        assert!(!diagnostics
+            .iter()
+            .any(|candidate| candidate.code == "PARSER_INVALID_EXPRESSION_CONTEXT"));
+        let Statement::Select(select) = &script.batches[0].statements[0] else {
+            panic!("expected SELECT");
+        };
+        let Expression::Function(function) = select.where_clause.as_ref().expect("predicate")
+        else {
+            panic!("typed function survives recovery for {sql}");
+        };
+        assert_eq!(function.arguments.len(), count, "{sql}");
+    }
+
     for (sql, count) in [
-        ("SELECT REGEXP_LIKE(name)", 1),
-        ("SELECT REGEXP_LIKE(name, 'x', 'i', 1)", 4),
         ("SELECT VECTOR_DISTANCE('cosine', v)", 2),
         ("SELECT VECTOR_NORM(v, 'norm2', 'extra')", 3),
-        ("SELECT REGEXP_LIKE(DISTINCT name, 'x')", 2),
         ("SELECT VECTOR_NORM(v, 'norm2') OVER ()", 2),
     ] {
         let (script, diagnostics) =

@@ -423,6 +423,35 @@ pub struct DataType {
     pub span: Span,
 }
 
+/// Full-text predicate family.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FullTextPredicateKind {
+    Contains,
+    FreeText,
+}
+
+/// Full-text indexed column target selected by a full-text predicate.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum FullTextTarget {
+    Column(Name),
+    Columns(Vec<Name>),
+    Wildcard(Option<Name>),
+    Property {
+        column: Name,
+        property: Box<Expression>,
+    },
+}
+
+/// Typed `CONTAINS` or `FREETEXT` search predicate.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FullTextPredicate {
+    pub kind: FullTextPredicateKind,
+    pub target: FullTextTarget,
+    pub search: Box<Expression>,
+    pub language: Option<Box<Expression>>,
+    pub span: Span,
+}
+
 /// Analytic window partitioning, ordering, and optional frame.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WindowSpecification {
@@ -514,6 +543,7 @@ pub enum Expression {
         span: Span,
     },
     Function(FunctionCall),
+    FullTextPredicate(FullTextPredicate),
     Case {
         operand: Option<Box<Self>>,
         branches: Vec<CaseWhen>,
@@ -609,6 +639,7 @@ impl Expression {
             | Self::Subquery { span, .. }
             | Self::Match { span, .. } => *span,
             Self::Function(function) => function.span,
+            Self::FullTextPredicate(predicate) => predicate.span,
             Self::Cast(cast) => cast.span,
         }
     }

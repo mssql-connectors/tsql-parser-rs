@@ -1293,6 +1293,29 @@ fn walk_expression(visitor: &mut dyn AstVisitor, expression: &Expression) {
             walk_expression(visitor, expression);
         }
         Expression::Function(function) => walk_function(visitor, function),
+        Expression::FullTextPredicate(predicate) => {
+            match &predicate.target {
+                tsql_model::FullTextTarget::Column(column) => walk_name(visitor, column),
+                tsql_model::FullTextTarget::Columns(columns) => {
+                    for column in columns {
+                        walk_name(visitor, column);
+                    }
+                }
+                tsql_model::FullTextTarget::Wildcard(qualifier) => {
+                    if let Some(qualifier) = qualifier {
+                        walk_name(visitor, qualifier);
+                    }
+                }
+                tsql_model::FullTextTarget::Property { column, property } => {
+                    walk_name(visitor, column);
+                    walk_expression(visitor, property);
+                }
+            }
+            walk_expression(visitor, &predicate.search);
+            if let Some(language) = &predicate.language {
+                walk_expression(visitor, language);
+            }
+        }
         Expression::Case {
             operand,
             branches,

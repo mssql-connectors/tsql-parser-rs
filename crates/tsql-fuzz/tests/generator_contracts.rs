@@ -17,7 +17,6 @@ fn assert_rejected(script: &Script, mutation: &str) {
         "invalid AST mutation {mutation} was accepted"
     );
 }
-
 fn parse(sql: &str) -> Script {
     let parser = TsqlParser::default();
     let source = tsql_parser::Source::new("generator-contract", "mutation.sql", sql);
@@ -1392,6 +1391,26 @@ fn count_expression_names(expression: &Expression) -> usize {
                     .map(|item| count_expression_names(&item.expression))
                     .sum::<usize>()
         }
+        Expression::FullTextPredicate(predicate) => {
+            let target_count = match &predicate.target {
+                tsql_parser::FullTextTarget::Column(column) => count_name(column),
+                tsql_parser::FullTextTarget::Columns(columns) => {
+                    columns.iter().map(count_name).sum()
+                }
+                tsql_parser::FullTextTarget::Wildcard(qualifier) => {
+                    qualifier.as_ref().map_or(0, count_name)
+                }
+                tsql_parser::FullTextTarget::Property { column, property } => {
+                    count_name(column) + count_expression_names(property)
+                }
+            };
+            target_count
+                + count_expression_names(&predicate.search)
+                + predicate
+                    .language
+                    .as_deref()
+                    .map_or(0, count_expression_names)
+        }
         Expression::Case {
             operand,
             branches,
@@ -2158,6 +2177,26 @@ fn invalidate_expression_name(expression: &mut Expression, target: &mut usize) -
                     .iter_mut()
                     .flat_map(|window| &mut window.order_by)
                     .any(|item| invalidate_expression_name(&mut item.expression, target))
+        }
+        Expression::FullTextPredicate(predicate) => {
+            let target_invalid = match &mut predicate.target {
+                tsql_parser::FullTextTarget::Column(column) => take(column, target),
+                tsql_parser::FullTextTarget::Columns(columns) => {
+                    columns.iter_mut().any(|column| take(column, target))
+                }
+                tsql_parser::FullTextTarget::Wildcard(qualifier) => qualifier
+                    .iter_mut()
+                    .any(|qualifier| take(qualifier, target)),
+                tsql_parser::FullTextTarget::Property { column, property } => {
+                    take(column, target) || invalidate_expression_name(property, target)
+                }
+            };
+            target_invalid
+                || invalidate_expression_name(&mut predicate.search, target)
+                || predicate
+                    .language
+                    .iter_mut()
+                    .any(|language| invalidate_expression_name(language, target))
         }
         Expression::Case {
             operand,

@@ -3,6 +3,14 @@ use tsql_model::{
     BinaryOperator, Expression, FunctionCall, Name, Source, Span, Token, TokenKind, UnaryOperator,
 };
 
+#[cfg(test)]
+use std::cell::Cell;
+
+#[cfg(test)]
+thread_local! {
+    static CONTEXT_VALIDATION_VISITS: Cell<usize> = const { Cell::new(0) };
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct FunctionContract {
     pub(crate) display_name: &'static str,
@@ -72,6 +80,12 @@ pub(crate) fn function_contract_error(
     function: &FunctionCall,
     context: Option<FunctionContext>,
 ) -> Option<String> {
+    if function.name.parts.len() == 1
+        && (function.name.parts[0].text.eq_ignore_ascii_case("CONTAINS")
+            || function.name.parts[0].text.eq_ignore_ascii_case("FREETEXT"))
+    {
+        return Some("full-text predicates require typed full-text syntax".to_owned());
+    }
     let contract = sql_server_2025_function(&function.name)?;
     if context.is_some_and(|context| context != contract.context()) {
         return Some(format!(
@@ -119,7 +133,7 @@ pub(crate) fn function_contract_error(
     None
 }
 
-fn is_predicate(expression: &Expression) -> bool {
+fn is_predicate_atom(expression: &Expression) -> bool {
     match expression {
         Expression::Unary {
             operator: UnaryOperator::Not,
@@ -131,7 +145,8 @@ fn is_predicate(expression: &Expression) -> bool {
         | Expression::Between { .. }
         | Expression::Like { .. }
         | Expression::Exists { .. }
-        | Expression::Match { .. } => true,
+        | Expression::Match { .. }
+        | Expression::FullTextPredicate(_) => true,
         Expression::Binary { operator, .. } => matches!(
             operator,
             BinaryOperator::Or
@@ -151,7 +166,6 @@ fn is_predicate(expression: &Expression) -> bool {
                     .text
                     .eq_ignore_ascii_case("REGEXP_LIKE")
         }
-        Expression::Parenthesized { expression, .. } => is_predicate(expression),
         _ => false,
     }
 }
@@ -160,16 +174,31 @@ pub(crate) fn expression_context_error(
     expression: &Expression,
     context: ExpressionContext,
 ) -> Option<String> {
+    #[cfg(test)]
+    CONTEXT_VALIDATION_VISITS.with(|visits| visits.set(visits.get().saturating_add(1)));
+    if let Expression::Parenthesized { expression, .. } = expression {
+        return expression_context_error(expression, context);
+    }
     if context == ExpressionContext::Scalar {
-        if is_predicate(expression) {
+        if is_predicate_atom(expression) {
             return Some("predicate expression is not valid in scalar context".to_owned());
         }
         return validate_scalar_children(expression);
     }
-    if !is_predicate(expression) {
+    if !is_predicate_atom(expression) {
         return Some("scalar expression is not valid in predicate context".to_owned());
     }
     validate_predicate_children(expression)
+}
+
+#[cfg(test)]
+pub(crate) fn reset_context_validation_visits() {
+    CONTEXT_VALIDATION_VISITS.with(|visits| visits.set(0));
+}
+
+#[cfg(test)]
+pub(crate) fn context_validation_visits() -> usize {
+    CONTEXT_VALIDATION_VISITS.with(Cell::get)
 }
 
 pub(crate) fn function_argument_context(name: &Name, index: usize) -> ExpressionContext {
@@ -178,6 +207,60 @@ pub(crate) fn function_argument_context(name: &Name, index: usize) -> Expression
     } else {
         ExpressionContext::Scalar
     }
+}
+
+pub(crate) fn function_children_context_error(function: &FunctionCall) -> Option<String> {
+    function
+        .arguments
+        .iter()
+        .enumerate()
+        .find_map(|(index, argument)| {
+            expression_context_error(argument, function_argument_context(&function.name, index))
+        })
+        .or_else(|| {
+            function.over.as_ref().and_then(|window| {
+                window
+                    .partition_by
+                    .iter()
+                    .chain(window.order_by.iter().map(|item| &item.expression))
+                    .find_map(|expression| {
+                        expression_context_error(expression, ExpressionContext::Scalar)
+                    })
+                    .or_else(|| {
+                        window.rows.as_ref().and_then(|frame| {
+                            [&frame.start]
+                                .into_iter()
+                                .chain(frame.end.iter())
+                                .find_map(|bound| match bound {
+                                    tsql_model::WindowFrameBound::Offset { expression, .. } => {
+                                        expression_context_error(
+                                            expression,
+                                            ExpressionContext::Scalar,
+                                        )
+                                    }
+                                    _ => None,
+                                })
+                        })
+                    })
+            })
+        })
+}
+
+fn full_text_children_context_error(predicate: &tsql_model::FullTextPredicate) -> Option<String> {
+    let target_error = match &predicate.target {
+        tsql_model::FullTextTarget::Property { property, .. } => {
+            expression_context_error(property, ExpressionContext::Scalar)
+        }
+        _ => None,
+    };
+    target_error
+        .or_else(|| expression_context_error(&predicate.search, ExpressionContext::Scalar))
+        .or_else(|| {
+            predicate
+                .language
+                .as_deref()
+                .and_then(|language| expression_context_error(language, ExpressionContext::Scalar))
+        })
 }
 
 fn validate_scalar_children(expression: &Expression) -> Option<String> {
@@ -199,24 +282,8 @@ fn validate_scalar_children(expression: &Expression) -> Option<String> {
             ..
         } => expression_context_error(left, ExpressionContext::Scalar)
             .or_else(|| expression_context_error(right, ExpressionContext::Scalar)),
-        Expression::Function(function) => function
-            .arguments
-            .iter()
-            .enumerate()
-            .find_map(|(index, argument)| {
-                expression_context_error(argument, function_argument_context(&function.name, index))
-            })
-            .or_else(|| {
-                function.over.as_ref().and_then(|window| {
-                    window
-                        .partition_by
-                        .iter()
-                        .chain(window.order_by.iter().map(|item| &item.expression))
-                        .find_map(|expression| {
-                            expression_context_error(expression, ExpressionContext::Scalar)
-                        })
-                })
-            }),
+        Expression::Function(function) => function_children_context_error(function),
+        Expression::FullTextPredicate(predicate) => full_text_children_context_error(predicate),
         Expression::Case {
             operand,
             branches,
@@ -341,6 +408,7 @@ fn validate_predicate_children(expression: &Expression) -> Option<String> {
                     )
                 })
         }
+        Expression::FullTextPredicate(predicate) => full_text_children_context_error(predicate),
         Expression::Exists { .. } | Expression::Match { .. } => None,
         _ => unreachable!("predicate classification is exhaustive"),
     }
@@ -409,4 +477,64 @@ fn validate_source_piece(
         )));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use tsql_model::{BinaryOperator, Expression, Literal, LiteralKind, Span};
+
+    use super::{
+        context_validation_visits, expression_context_error, reset_context_validation_visits,
+        ExpressionContext,
+    };
+
+    fn literal(text: &str) -> Expression {
+        Expression::Literal(Literal {
+            kind: LiteralKind::Number,
+            text: text.to_owned(),
+            span: Span::new(0, text.len()).expect("literal span"),
+        })
+    }
+
+    #[test]
+    fn context_validation_visits_nested_parentheses_once() {
+        for depth in [8, 32, 128] {
+            let mut expression = literal("1");
+            for _ in 0..depth {
+                expression = Expression::Parenthesized {
+                    span: expression.span(),
+                    expression: Box::new(expression),
+                };
+            }
+
+            reset_context_validation_visits();
+            assert_eq!(
+                expression_context_error(&expression, ExpressionContext::Scalar),
+                None
+            );
+            assert_eq!(context_validation_visits(), depth + 1);
+        }
+    }
+
+    #[test]
+    fn context_validation_visits_skewed_trees_linearly() {
+        for operations in [8, 32, 128] {
+            let mut expression = literal("1");
+            for _ in 0..operations {
+                expression = Expression::Binary {
+                    span: expression.span(),
+                    left: Box::new(expression),
+                    operator: BinaryOperator::Add,
+                    right: Box::new(literal("1")),
+                };
+            }
+
+            reset_context_validation_visits();
+            assert_eq!(
+                expression_context_error(&expression, ExpressionContext::Scalar),
+                None
+            );
+            assert_eq!(context_validation_visits(), operations * 2 + 1);
+        }
+    }
 }

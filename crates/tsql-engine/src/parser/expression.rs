@@ -1,9 +1,9 @@
 use tsql_api::EngineError;
 use tsql_model::{
-    BinaryOperator, CaseWhen, CastExpression, DataType, Expression, FunctionCall, InValues,
-    Literal, LiteralKind, Name, Span, SpecializedToken, SpecializedTokenKind, Token, TokenKind,
-    UnaryOperator, WindowFrame, WindowFrameBound, WindowFrameDirection, WindowFrameUnit,
-    WindowSpecification,
+    BinaryOperator, CaseWhen, CastExpression, DataType, Expression, FullTextPredicate,
+    FullTextPredicateKind, FullTextTarget, FunctionCall, InValues, Literal, LiteralKind, Name,
+    Span, SpecializedToken, SpecializedTokenKind, Token, TokenKind, UnaryOperator, WindowFrame,
+    WindowFrameBound, WindowFrameDirection, WindowFrameUnit, WindowSpecification,
 };
 
 use super::validation::{
@@ -198,8 +198,15 @@ impl ParserState<'_> {
                 self.expected_token("*", self.current().span);
             }
             if self.at_punctuation("(") {
+                if name.parts.len() == 1
+                    && (name.parts[0].text.eq_ignore_ascii_case("CONTAINS")
+                        || name.parts[0].text.eq_ignore_ascii_case("FREETEXT"))
+                {
+                    return self.parse_full_text_predicate(&name);
+                }
                 return self.parse_function(name, FunctionContext::Scalar);
             }
+
             return Ok(Some(Expression::Name(name)));
         }
         if let Some(operator) = Self::unary_operator(&token) {
@@ -225,6 +232,118 @@ impl ParserState<'_> {
             self.advance();
         }
         Ok(None)
+    }
+
+    fn parse_full_text_predicate(
+        &mut self,
+        name: &Name,
+    ) -> Result<Option<Expression>, EngineError> {
+        let kind = if name.parts[0].text.eq_ignore_ascii_case("CONTAINS") {
+            FullTextPredicateKind::Contains
+        } else {
+            FullTextPredicateKind::FreeText
+        };
+        let open = self.advance();
+        let target = if self.at_punctuation("(") {
+            self.advance();
+            let mut columns = Vec::new();
+            while let Some(column) = self.parse_name("full-text column") {
+                columns.push(column);
+                if self.take_punctuation(",").is_none() {
+                    break;
+                }
+            }
+            let close = self.expect_punctuation(")");
+            if columns.len() < 2 {
+                self.error(
+                    super::EXPECTED_TOKEN,
+                    "full-text column list requires at least two columns".to_owned(),
+                    close.map_or(self.current().span, |token| token.span),
+                );
+            }
+            FullTextTarget::Columns(columns)
+        } else if self.at_word("PROPERTY") && self.peek_punctuation(1, "(") {
+            if kind == FullTextPredicateKind::FreeText {
+                self.error(
+                    super::EXPECTED_TOKEN,
+                    "full-text PROPERTY target is only valid for CONTAINS".to_owned(),
+                    self.current().span,
+                );
+            }
+            self.advance();
+            self.expect_punctuation("(");
+            let column = self
+                .parse_name("full-text PROPERTY column")
+                .unwrap_or_else(|| self.missing_full_text_name());
+            self.expect_punctuation(",");
+            let Some(property) = self.parse_scalar_expression(0)? else {
+                return Ok(None);
+            };
+            self.expect_punctuation(")");
+            FullTextTarget::Property {
+                column,
+                property: Box::new(property),
+            }
+        } else if self.current().text == "*" {
+            self.advance();
+            FullTextTarget::Wildcard(None)
+        } else {
+            let column = self
+                .parse_name("full-text column")
+                .unwrap_or_else(|| self.missing_full_text_name());
+            if self.take_punctuation(".").is_some() {
+                if self.current().text == "*" {
+                    self.advance();
+                    FullTextTarget::Wildcard(Some(column))
+                } else {
+                    self.expected_token("*", self.current().span);
+                    FullTextTarget::Column(column)
+                }
+            } else {
+                FullTextTarget::Column(column)
+            }
+        };
+
+        self.expect_punctuation(",");
+        let Some(search) = self.parse_scalar_expression(0)? else {
+            return Ok(None);
+        };
+        let language = if self.take_punctuation(",").is_some() {
+            if self.take_word("LANGUAGE").is_none() {
+                self.expected_token("LANGUAGE", self.current().span);
+            }
+            self.parse_scalar_expression(0)?.map(Box::new)
+        } else {
+            None
+        };
+        let close = self.expect_punctuation(")");
+        let end = if self.take_keyword("OVER").is_some() {
+            self.error(
+                super::EXPECTED_TOKEN,
+                format!("{kind:?} does not accept an OVER clause"),
+                self.previous_span(),
+            );
+            let window = self.parse_window_specification()?;
+            window.span.end
+        } else {
+            close.map_or(open.span.end, |token| token.span.end)
+        };
+        Ok(Some(Expression::FullTextPredicate(FullTextPredicate {
+            kind,
+            target,
+            search: Box::new(search),
+            language,
+            span: Span::new(name.span.start, end)
+                .expect("full-text predicate tokens preserve order"),
+        })))
+    }
+
+    fn missing_full_text_name(&mut self) -> Name {
+        self.expected_token("full-text column name", self.current().span);
+        Name {
+            parts: Vec::new(),
+            span: self.current().span,
+        }
     }
 
     fn parse_match_expression(&mut self) -> Expression {
