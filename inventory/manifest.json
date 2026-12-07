@@ -5,8 +5,8 @@
   "source_scope": "Microsoft Learn T-SQL language reference inventory for SQL Server 2022/2025 plus separately classified Azure SQL, Azure Synapse, and Microsoft Fabric syntax. The catalog is a reviewed statement/production audit, not a formal or complete grammar.",
   "entries_file": "entries.json",
   "baseline": {
-    "entry_count": 83,
-    "entries_sha256": "45d3d8225c1aaa67baa34003e488dc772153fc0fc65bfb1bd0adab794f7df770"
+    "entry_count": 84,
+    "entries_sha256": "ac03d892e24c3f61c93d31a177eae2198effe8c2ea1c03d2483412effcde47de"
   },
   "review": {
     "status": "approved",

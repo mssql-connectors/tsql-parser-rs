@@ -45,14 +45,15 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["profile", "applicability", "status", "rationale"],
+            "required": ["profile", "applicability", "status", "rationale", "test_status"],
             "properties": {
               "profile": {"$ref": "#/$defs/profile"},
               "applicability": {
                 "enum": ["applicable", "version-specific", "platform-specific", "compatibility-specific", "not-applicable"]
               },
               "status": {"$ref": "#/$defs/status"},
-              "rationale": {"type": "string", "minLength": 1}
+              "rationale": {"type": "string", "minLength": 1},
+              "test_status": {"enum": ["passing", "untested"]}
             }
           }
         },

@@ -76,12 +76,12 @@ baselines have been reviewed.
 
 The canonical fidelity denominator is the [syntax inventory](inventory/README.md):
 [entries](inventory/entries.json), [schema](inventory/schema.json), and
-[per-family/profile report](inventory/report.md). Its 83 reviewed statement and
+[per-family/profile report](inventory/report.md). Its 84 reviewed statement and
 production units come from official Microsoft Learn references, not the
 current AST. Every unit is `covered`, `unsupported-gap`, or `out-of-scope`.
 The SQL Server 2022 inventory currently has 40 covered, 31 unsupported gaps,
-12 out-of-scope entries, and 26 applicable untested gaps; SQL Server 2025 has
-40 covered, 33 unsupported, 10 out-of-scope, and 28 untested. Azure SQL,
+13 out-of-scope entries, and 26 applicable untested gaps; SQL Server 2025 has
+40 covered, 34 unsupported, 10 out-of-scope, and 29 untested. Azure SQL,
 Synapse, and Fabric are separately listed and not supported profiles.
 
 The table below is a legacy implementation-register view. `implemented` means

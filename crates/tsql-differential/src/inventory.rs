@@ -130,6 +130,7 @@ pub struct ProfileAssessment {
     pub applicability: Applicability,
     pub status: InventoryStatus,
     pub rationale: String,
+    pub test_status: InventoryTestStatus,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -186,6 +187,12 @@ pub struct Inventory {
 }
 
 impl Inventory {
+    /// Returns entries in reviewed inventory order.
+    #[must_use]
+    pub fn entries(&self) -> &[InventoryEntry] {
+        &self.entries
+    }
+
     /// Loads and validates a committed inventory against corpus and test IDs.
     ///
     /// # Errors
@@ -242,12 +249,12 @@ impl Inventory {
                     InventoryStatus::UnsupportedGap => count.unsupported += 1,
                     InventoryStatus::OutOfScope => {}
                 }
-                if entry.evidence.test_status == InventoryTestStatus::Passing
-                    && assessment.status == InventoryStatus::Covered
+                if assessment.test_status == InventoryTestStatus::Passing
+                    && assessment.status != InventoryStatus::OutOfScope
                 {
                     count.passing += 1;
                 }
-                if entry.evidence.test_status == InventoryTestStatus::Untested
+                if assessment.test_status == InventoryTestStatus::Untested
                     && assessment.status != InventoryStatus::OutOfScope
                 {
                     count.untested += 1;
@@ -345,6 +352,22 @@ impl Inventory {
             {
                 return Err(snapshot_error(format!(
                     "not-applicable profile cannot be in scope for {}",
+                    entry.id
+                )));
+            }
+            if assessment.status == InventoryStatus::OutOfScope
+                && assessment.test_status != InventoryTestStatus::Untested
+            {
+                return Err(snapshot_error(format!(
+                    "out-of-scope profile has passing evidence for {}",
+                    entry.id
+                )));
+            }
+            if assessment.status != InventoryStatus::OutOfScope
+                && assessment.test_status != entry.evidence.test_status
+            {
+                return Err(snapshot_error(format!(
+                    "profile evidence status differs from entry evidence for {}",
                     entry.id
                 )));
             }
@@ -458,7 +481,15 @@ impl Inventory {
         let path = self.resolve_repository_path(relative)?;
         let source = fs::read_to_string(&path)
             .map_err(|error| snapshot_error(format!("read test ID {test_id:?}: {error}")))?;
-        if !source.contains(&format!("fn {function}(")) {
+        let signature = format!("fn {function}(");
+        let is_test = source.match_indices(&signature).any(|(offset, _)| {
+            source[..offset]
+                .lines()
+                .rev()
+                .take(6)
+                .any(|line| line.trim() == "#[test]")
+        });
+        if !is_test {
             return Err(snapshot_error(format!(
                 "stale test ID {test_id:?} for {}",
                 entry.id
@@ -529,8 +560,9 @@ impl InventoryReport {
         let mut output = format!(
             "# T-SQL syntax fidelity inventory\n\n\
              Revision `{}`; reference retrieval review `{}`; {} independently grounded entries.\n\n\
-             Counts are inventory units, not grammar-production or test-case counts. `passing` requires \
-             approved parser evidence; `untested` identifies applicable entries without passing evidence.\n\n",
+             Counts are inventory units, not grammar-production or test-case counts. `passing` includes exact \
+             accepted/recovered/unsupported outcomes from profile runtime validation; `untested` identifies \
+             applicable entries without passing evidence.\n\n",
             self.revision, self.generated_at_utc, self.entry_count
         );
         for profile in [
@@ -662,7 +694,7 @@ mod tests {
         .expect("committed inventory validates");
         let report = inventory.report();
 
-        assert_eq!(report.entry_count, 83);
+        assert_eq!(report.entry_count, 84);
         let markdown = report.render();
         assert!(markdown.contains("`service-broker`"));
         assert!(markdown.contains("Unsupported"));

@@ -71,6 +71,11 @@ def assessments(record: dict[str, Any]) -> list[dict[str, str]]:
                 "applicability": applicability,
                 "status": status,
                 "rationale": rationale or record["rationale"],
+                "test_status": (
+                    "untested"
+                    if status == "out-of-scope"
+                    else record["evidence"].get("test_status", "untested")
+                ),
             }
         )
     return expanded
@@ -128,6 +133,31 @@ def write_json(path: Path, value: Any) -> None:
     )
 
 
+def manifest_value(catalog: dict[str, Any], entries: list[dict[str, Any]]) -> dict[str, Any]:
+    canonical = json.dumps(entries, separators=(",", ":"), ensure_ascii=True)
+    return {
+        "schema_version": 1,
+        "inventory_revision": catalog["inventory_revision"],
+        "generated_at_utc": catalog["generated_at_utc"],
+        "source_scope": catalog["source_scope"],
+        "entries_file": "entries.json",
+        "baseline": {
+            "entry_count": len(entries),
+            "entries_sha256": hashlib.sha256(canonical.encode()).hexdigest(),
+        },
+        "review": {
+            key: catalog["review"][key]
+            for key in [
+                "status",
+                "license_review_id",
+                "privacy_review_id",
+                "ip_review_id",
+                "reviewers",
+            ]
+        },
+    }
+
+
 def run_cli(command: str) -> bytes:
     args = [
         "cargo",
@@ -151,29 +181,7 @@ def refresh() -> None:
     catalog = load(CATALOG)
     entries = expand_catalog(catalog)
     write_json(ENTRIES, entries)
-    canonical = json.dumps(entries, separators=(",", ":"), ensure_ascii=True)
-    manifest = {
-        "schema_version": 1,
-        "inventory_revision": catalog["inventory_revision"],
-        "generated_at_utc": catalog["generated_at_utc"],
-        "source_scope": catalog["source_scope"],
-        "entries_file": "entries.json",
-        "baseline": {
-            "entry_count": len(entries),
-            "entries_sha256": hashlib.sha256(canonical.encode()).hexdigest(),
-        },
-        "review": {
-            key: catalog["review"][key]
-            for key in [
-                "status",
-                "license_review_id",
-                "privacy_review_id",
-                "ip_review_id",
-                "reviewers",
-            ]
-        },
-    }
-    write_json(MANIFEST, manifest)
+    write_json(MANIFEST, manifest_value(catalog, entries))
     REPORT.write_bytes(run_cli("inventory-report"))
     run_cli("inventory")
     print(f"refreshed {len(entries)} inventory entries")
@@ -184,6 +192,9 @@ def validate() -> None:
     entries = expand_catalog(catalog)
     if entries != load(ENTRIES):
         raise ValueError("entries.json is stale; run scripts/inventory.py refresh")
+    expected_manifest = manifest_value(catalog, entries)
+    if expected_manifest != load(MANIFEST):
+        raise ValueError("manifest.json is stale; run scripts/inventory.py refresh")
     expected = run_cli("inventory-report")
     if expected != REPORT.read_bytes():
         raise ValueError("inventory report.md is stale; run scripts/inventory.py refresh")

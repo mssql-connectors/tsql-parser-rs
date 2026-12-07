@@ -149,7 +149,7 @@ fn inventory_verification_and_report_use_committed_evidence() {
         .expect("run inventory verifier");
 
     assert!(output.status.success(), "{}", text(&output.stderr));
-    assert!(text(&output.stdout).contains("83 entries"));
+    assert!(text(&output.stdout).contains("84 entries"));
 
     let report = cli()
         .args([
