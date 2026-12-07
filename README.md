@@ -1,9 +1,10 @@
 # T-SQL parser workspace
 
-This workspace is the original, contract-first bootstrap for a T-SQL lexer/parser.
-It includes an original, handwritten source-safe lexer and dependency injection
-for every stage. The default engine composes the concrete lexer with a Pratt
-parser that handles the complete query/expression slice:
+This workspace is the original, contract-first bootstrap for a T-SQL
+lexer/parser. It includes an original, handwritten source-safe lexer and
+dependency injection for every stage. **The declared implementation slice is
+not a complete T-SQL grammar.** The default engine composes the concrete lexer
+with a Pratt parser for the following reviewed, bounded profile:
 
 - number, string, and `NULL` literals;
 - identifiers and multipart name references;
@@ -43,11 +44,12 @@ parser that handles the complete query/expression slice:
 - Compound and platform types, including XML schema collections, spatial,
   `hierarchyid`, native JSON and `vector` on SQL Server 2025, plus graph node,
   edge, `$node_id`/`$edge_id`, edge constraints, and `MATCH` expressions.
-- JSON/XML rowsets (`OPENJSON`, `OPENXML`, and `OPENROWSET(BULK)`), including
-  `WITH` column schemas and path/`AS JSON` mapping.
-- `BULK INSERT`, database/log backup and restore, database/session statements,
-  external data-source/file-format/table and credential objects, DBCC/system,
-  and the declared trigger/maintenance utility commands.
+- token-framed JSON/XML rowset examples (`OPENJSON`, `OPENXML`, and
+  `OPENROWSET(BULK)`); complete `WITH`, path, directive, and embedded-language
+  grammar remains a traced gap;
+- token-framed command-family examples for `BULK INSERT`, database/log backup
+  and restore, database/session statements, external objects, DBCC/system, and
+  trigger/maintenance utilities; these are not claimed as complete grammars.
 
 The public `parser-specialized-v1` profile builds on
 `parser-ddl-security-v1`, `parser-procedural-v1`, and handles multiple script
@@ -61,7 +63,8 @@ transaction modifiers, and transaction `WITH MARK` options remain explicit
 unsupported errors rather than fabricated AST nodes. Standalone EXEC supports
 stored procedure names, dynamic strings/variables, optional return status,
 positional and named arguments, DEFAULT, and OUTPUT. INSERT/EXEC reuses the same
-AST and parser path. Specialized commands use typed, span-owning utility ASTs;
+AST and parser path. Specialized commands use span-owning token containers with
+command-family validation, not complete command grammars;
 malformed recognized commands recover to `Error` statements with ordered
 diagnostics. CLR/assembly DDL and Azure/Fabric/Synapse-only extensions remain
 explicitly unsupported. Native `JSON` and `VECTOR` column types are accepted only
@@ -69,6 +72,8 @@ in the SQL Server 2025 profile.
 
 Syntax outside that slice returns an explicit unsupported error or a deterministic
 recovery diagnostic; it is never represented by a fabricated `Unknown` node.
+In particular, successful tokenization or AST round trips for specialized
+commands do not establish fidelity to their Microsoft grammar.
 The handwritten generator emits this same current AST slice and the facade
 exposes parse and generation through replaceable public stages.
 
@@ -152,6 +157,29 @@ See [PLAN.md](PLAN.md) for the measured support matrix, finite completion
 backlog, dependency graph, parallel-session boundaries, provenance policy, and
 gates.
 
+## Syntax fidelity inventory
+
+The [reviewed syntax inventory](inventory/README.md) is independently grounded
+in official Microsoft Learn references rather than the parser's AST variants.
+Its committed machine-readable [entries](inventory/entries.json),
+[schema](inventory/schema.json), and [coverage matrix](inventory/report.md)
+record 83 bounded family/production units. For SQL Server 2022, 40 are covered,
+31 are explicit unsupported gaps, 12 are out of scope, and 26 applicable gaps
+remain untested. SQL Server 2025 currently has 40 covered, 33 unsupported, 10
+out of scope, and 28 untested. Azure SQL, Synapse, and Fabric are separately
+inventoried and out of the implementation scope. These counts are not a claim
+that all T-SQL syntax or clause combinations are implemented.
+
+Validate the committed, offline metadata with:
+
+```bash
+python scripts/inventory.py validate
+```
+
+The inventory guide documents the manual Microsoft Learn refresh/review command
+and the no-scraping CI policy. Parser-gap issues are linked from every
+`unsupported-gap` entry.
+
 ## Validate
 
 Agent contributors and reviewers must follow [AGENTS.md](AGENTS.md) for
@@ -205,6 +233,7 @@ Verify the committed, reviewed corpus independently of parser plugins:
 
 ```bash
 cargo run -p tsql-parser-cli -- verify conformance/manifest.json
+python scripts/inventory.py validate
 ```
 
 The complete parser corpus loader is deterministic and fails closed on malformed or unknown JSON,

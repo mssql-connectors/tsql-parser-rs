@@ -19,10 +19,10 @@
 //! This binary has no library API. Library consumers should use `tsql-parser`,
 //! `tsql-differential`, or `tsql-fuzz` directly.
 
-use std::{env, process::ExitCode};
+use std::{env, path::Path, process::ExitCode};
 
 use tsql_differential::{
-    ComparisonCase, ComparisonOutcome, Corpus, DifferentialHarness, FrozenSnapshot,
+    ComparisonCase, ComparisonOutcome, Corpus, DifferentialHarness, FrozenSnapshot, Inventory,
     NormalizedObservation, SnapshotStore, Subject,
 };
 use tsql_parser::{
@@ -35,6 +35,9 @@ fn main() -> ExitCode {
     match arguments.as_slice() {
         [command] if command == "verify" => usage(),
         [command, manifest] if command == "verify" => verify_corpus(manifest),
+        [command, manifest, corpus] if command == "inventory" || command == "inventory-report" => {
+            verify_inventory(manifest, corpus, command == "inventory-report")
+        }
         [sql] => parse_sql(sql),
         [command, sql] if command == "parse" => parse_sql(sql),
         [command, sql] if command == "generate" => generate_sql(sql),
@@ -44,7 +47,7 @@ fn main() -> ExitCode {
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage:\n  tsql-parser-cli <T-SQL>\n  tsql-parser-cli parse <T-SQL>\n  tsql-parser-cli generate <T-SQL>\n  tsql-parser-cli verify <CORPUS-MANIFEST>"
+        "usage:\n  tsql-parser-cli <T-SQL>\n  tsql-parser-cli parse <T-SQL>\n  tsql-parser-cli generate <T-SQL>\n  tsql-parser-cli verify <CORPUS-MANIFEST>\n  tsql-parser-cli inventory <INVENTORY-MANIFEST> <CORPUS-MANIFEST>\n  tsql-parser-cli inventory-report <INVENTORY-MANIFEST> <CORPUS-MANIFEST>"
     );
     ExitCode::from(2)
 }
@@ -97,6 +100,54 @@ fn verify_corpus(manifest: &str) -> ExitCode {
 
     println!("{}", corpus.verification_report().render());
     ExitCode::SUCCESS
+}
+
+fn verify_inventory(manifest: &str, corpus: &str, render_report: bool) -> ExitCode {
+    let Some(root) = inventory_repository_root(manifest) else {
+        eprintln!("inventory verification failed: could not determine repository root");
+        return ExitCode::FAILURE;
+    };
+    let inventory = match Inventory::load(manifest, corpus, root) {
+        Ok(inventory) => inventory,
+        Err(error) => {
+            eprintln!("inventory verification failed: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let report = inventory.report();
+    if render_report {
+        print!("{}", report.render());
+    } else {
+        println!(
+            "verified syntax inventory revision {} with {} entries",
+            report.revision, report.entry_count
+        );
+    }
+    ExitCode::SUCCESS
+}
+
+fn inventory_repository_root(manifest: &str) -> Option<std::path::PathBuf> {
+    let manifest = Path::new(manifest);
+    let mut candidate = if manifest.is_absolute() {
+        manifest.parent()?.to_path_buf()
+    } else {
+        env::current_dir()
+            .ok()?
+            .join(manifest)
+            .parent()?
+            .to_path_buf()
+    };
+    loop {
+        if candidate.join("Cargo.toml").is_file()
+            && candidate.join("conformance/manifest.json").is_file()
+            && candidate.join("inventory").is_dir()
+        {
+            return Some(candidate);
+        }
+        if !candidate.pop() {
+            return None;
+        }
+    }
 }
 
 fn render_comparison_with(
