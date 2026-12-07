@@ -8,7 +8,8 @@ parser that handles the complete query/expression slice:
 - number, string, and `NULL` literals;
 - identifiers and multipart name references;
 - variables, wildcards, unary operators, bitwise/arithmetic/comparison/logical
-  operators, JSON extraction operators, and parenthesized expressions;
+  operators, and parenthesized expressions; JSON arrow tokens are recognized
+  lexically so the strict SQL Server profile can reject them explicitly;
 - function calls, `CASE`, `CAST`/`CONVERT`, predicates (`IS`, `IN`, `BETWEEN`,
   `IS [NOT] DISTINCT FROM`, `IN`, `BETWEEN`, `LIKE`, `EXISTS`), collation/time-zone
   operations, and scalar/derived subqueries. SQL Server 2025 additionally

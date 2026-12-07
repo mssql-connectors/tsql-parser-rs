@@ -57,7 +57,7 @@ impl ParserState<'_> {
             }
             let data_type = self.parse_data_type()?;
             let value = if self.take_operator("=").is_some() {
-                self.parse_expression(0)?.map(Box::new)
+                self.parse_scalar_expression(0)?.map(Box::new)
             } else {
                 None
             };
@@ -136,7 +136,7 @@ impl ParserState<'_> {
         let Some(operator) = self.parse_assignment_operator() else {
             return Ok(self.recover_statement(keyword.span.start));
         };
-        let Some(value) = self.parse_expression(0)? else {
+        let Some(value) = self.parse_scalar_expression(0)? else {
             return Ok(self.recover_statement(keyword.span.start));
         };
         Ok(Statement::Set(SetStatement {
@@ -150,7 +150,7 @@ impl ParserState<'_> {
 
     pub(super) fn parse_print_statement(&mut self) -> Result<Statement, EngineError> {
         let start = self.advance().span.start;
-        let Some(value) = self.parse_expression(0)? else {
+        let Some(value) = self.parse_scalar_expression(0)? else {
             return Ok(self.recover_statement(start));
         };
         Ok(Statement::Print(PrintStatement {
@@ -176,7 +176,7 @@ impl ParserState<'_> {
         {
             None
         } else {
-            self.parse_expression(0)?
+            self.parse_scalar_expression(0)?
         };
         let end = value
             .as_ref()
@@ -220,7 +220,7 @@ impl ParserState<'_> {
 
     pub(super) fn parse_if_statement(&mut self) -> Result<Statement, EngineError> {
         let start = self.advance().span.start;
-        let Some(condition) = self.parse_expression(0)? else {
+        let Some(condition) = self.parse_predicate_expression()? else {
             return Ok(self.recover_statement(start));
         };
         let then_branch = Box::new(self.parse_statement()?);
@@ -243,7 +243,7 @@ impl ParserState<'_> {
 
     pub(super) fn parse_while_statement(&mut self) -> Result<Statement, EngineError> {
         let start = self.advance().span.start;
-        let Some(condition) = self.parse_expression(0)? else {
+        let Some(condition) = self.parse_predicate_expression()? else {
             return Ok(self.recover_statement(start));
         };
         let body = Box::new(self.parse_statement()?);
@@ -298,14 +298,14 @@ impl ParserState<'_> {
                     .expect("THROW token preserves its span"),
             }));
         }
-        let error_number = self.parse_expression(0)?;
+        let error_number = self.parse_scalar_expression(0)?;
         let message = if self.take_punctuation(",").is_some() {
-            self.parse_expression(0)?
+            self.parse_scalar_expression(0)?
         } else {
             None
         };
         let state = if self.take_punctuation(",").is_some() {
-            self.parse_expression(0)?
+            self.parse_scalar_expression(0)?
         } else {
             None
         };
@@ -331,20 +331,20 @@ impl ParserState<'_> {
     pub(super) fn parse_raiserror_statement(&mut self) -> Result<Statement, EngineError> {
         let start = self.advance().span.start;
         let _ = self.expect_punctuation("(");
-        let Some(message) = self.parse_expression(0)? else {
+        let Some(message) = self.parse_scalar_expression(0)? else {
             return Ok(self.recover_statement(start));
         };
         let _ = self.expect_punctuation(",");
-        let Some(severity) = self.parse_expression(0)? else {
+        let Some(severity) = self.parse_scalar_expression(0)? else {
             return Ok(self.recover_statement(start));
         };
         let _ = self.expect_punctuation(",");
-        let Some(state) = self.parse_expression(0)? else {
+        let Some(state) = self.parse_scalar_expression(0)? else {
             return Ok(self.recover_statement(start));
         };
         let mut arguments = Vec::new();
         while self.take_punctuation(",").is_some() {
-            if let Some(argument) = self.parse_expression(0)? {
+            if let Some(argument) = self.parse_scalar_expression(0)? {
                 arguments.push(argument);
             }
         }
@@ -430,7 +430,7 @@ impl ParserState<'_> {
                 "WAITFOR statement syntax other than DELAY or TIME",
             ));
         };
-        let Some(value) = self.parse_expression(0)? else {
+        let Some(value) = self.parse_scalar_expression(0)? else {
             return Ok(self.recover_statement(start));
         };
         Ok(Statement::WaitFor(WaitForStatement {
@@ -513,7 +513,7 @@ impl ParserState<'_> {
                 span: token.span,
             })
         } else if self.at_punctuation("(") {
-            let Some(expression) = self.parse_expression(0)? else {
+            let Some(expression) = self.parse_scalar_expression(0)? else {
                 return Ok((
                     ExecuteTarget::Procedure(tsql_model::Name {
                         parts: Vec::new(),
@@ -602,7 +602,7 @@ impl ParserState<'_> {
             direction,
             FetchDirection::Absolute | FetchDirection::Relative
         ) {
-            self.parse_expression(0)?.map(Box::new)
+            self.parse_scalar_expression(0)?.map(Box::new)
         } else {
             None
         };

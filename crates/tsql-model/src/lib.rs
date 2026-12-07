@@ -373,8 +373,6 @@ pub enum BinaryOperator {
     BitwiseXor,
     NotLess,
     NotGreater,
-    JsonExtract,
-    JsonExtractText,
 }
 
 /// Explicit or implicit output alias.

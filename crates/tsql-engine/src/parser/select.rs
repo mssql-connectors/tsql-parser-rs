@@ -78,7 +78,7 @@ impl ParserState<'_> {
             } else {
                 None
             };
-            let Some(expression) = self.parse_expression(0)? else {
+            let Some(expression) = self.parse_scalar_expression(0)? else {
                 self.synchronize_after_expression();
                 break;
             };
@@ -128,7 +128,7 @@ impl ParserState<'_> {
             Vec::new()
         };
         let where_clause = if self.take_keyword("WHERE").is_some() {
-            self.parse_expression(0)?
+            self.parse_predicate_expression()?
         } else {
             None
         };
@@ -138,7 +138,7 @@ impl ParserState<'_> {
             self.parse_expression_list(&mut group_by)?;
         }
         let having = if self.take_keyword("HAVING").is_some() {
-            self.parse_expression(0)?
+            self.parse_predicate_expression()?
         } else {
             None
         };
@@ -272,7 +272,7 @@ impl ParserState<'_> {
             return Ok(None);
         };
         let parenthesized = self.take_punctuation("(").is_some();
-        let expression = self.parse_expression(0)?.unwrap_or_else(|| {
+        let expression = self.parse_scalar_expression(0)?.unwrap_or_else(|| {
             Expression::Literal(Literal {
                 kind: LiteralKind::Number,
                 text: "0".to_owned(),
@@ -503,7 +503,7 @@ impl ParserState<'_> {
             };
             let right = Box::new(self.parse_from_factor()?);
             let condition = if self.take_keyword("ON").is_some() {
-                self.parse_expression(0)?.map(JoinCondition::On)
+                self.parse_predicate_expression()?.map(JoinCondition::On)
             } else if self.take_keyword("USING").is_some() {
                 let _ = self.expect_punctuation("(");
                 let mut names = Vec::new();
@@ -550,11 +550,11 @@ impl ParserState<'_> {
             return Ok(source);
         };
         let _ = self.expect_punctuation("(");
-        let Some(aggregate) = self.parse_expression(31)? else {
+        let Some(aggregate) = self.parse_scalar_expression(31)? else {
             return Ok(source);
         };
         let _ = self.expect_keyword("FOR");
-        let Some(value) = self.parse_expression(31)? else {
+        let Some(value) = self.parse_scalar_expression(31)? else {
             return Ok(source);
         };
         let _ = self.expect_keyword("IN");
@@ -650,7 +650,7 @@ impl ParserState<'_> {
         destination: &mut Vec<OrderByItem>,
     ) -> Result<(), EngineError> {
         loop {
-            let Some(expression) = self.parse_expression(0)? else {
+            let Some(expression) = self.parse_scalar_expression(0)? else {
                 self.synchronize_after_expression();
                 break;
             };
@@ -678,7 +678,7 @@ impl ParserState<'_> {
         let Some(offset_token) = self.take_keyword("OFFSET") else {
             return Ok(None);
         };
-        let offset = self.parse_expression(0)?.unwrap_or_else(|| {
+        let offset = self.parse_scalar_expression(0)?.unwrap_or_else(|| {
             Expression::Literal(Literal {
                 kind: LiteralKind::Number,
                 text: "0".to_owned(),
@@ -696,7 +696,7 @@ impl ParserState<'_> {
                 let _ = self.expect_keyword("NEXT");
                 false
             };
-            let expression = self.parse_expression(0)?;
+            let expression = self.parse_scalar_expression(0)?;
             if self.take_keyword("ROWS").is_some() {
                 fetch_rows = true;
             } else {
@@ -865,7 +865,7 @@ impl ParserState<'_> {
                 | TokenKind::Variable
                 | TokenKind::BinaryLiteral
         ) {
-            if let Some(argument) = self.parse_expression(0)? {
+            if let Some(argument) = self.parse_scalar_expression(0)? {
                 arguments.push(argument);
             }
         }

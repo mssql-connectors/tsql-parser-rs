@@ -145,7 +145,7 @@ fn parses_precedence_and_left_associativity() {
 #[test]
 fn parses_unary_parenthesized_and_logical_expressions() {
     let output = parse(
-        "SELECT -(a + 1), NOT flag AND score >= 10 OR enabled = 1",
+        "SELECT -(a + 1) WHERE NOT flag = 1 AND score >= 10 OR enabled = 1",
         &[
             ("SELECT", TokenKind::Keyword),
             ("-", TokenKind::Operator),
@@ -154,9 +154,11 @@ fn parses_unary_parenthesized_and_logical_expressions() {
             ("+", TokenKind::Operator),
             ("1", TokenKind::Number),
             (")", TokenKind::Punctuation),
-            (",", TokenKind::Punctuation),
+            ("WHERE", TokenKind::Keyword),
             ("NOT", TokenKind::Keyword),
             ("flag", TokenKind::Identifier),
+            ("=", TokenKind::Operator),
+            ("1", TokenKind::Number),
             ("AND", TokenKind::Keyword),
             ("score", TokenKind::Identifier),
             (">=", TokenKind::Operator),
@@ -179,7 +181,7 @@ fn parses_unary_parenthesized_and_logical_expressions() {
         } if matches!(operand.as_ref(), Expression::Parenthesized { .. })
     ));
     assert!(matches!(
-        &select(&output).items[1].expression,
+        select(&output).where_clause.as_ref().expect("WHERE predicate"),
         Expression::Binary {
             operator: BinaryOperator::Or,
             left,

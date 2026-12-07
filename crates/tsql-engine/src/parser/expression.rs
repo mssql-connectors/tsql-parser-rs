@@ -6,8 +6,11 @@ use tsql_model::{
     WindowSpecification,
 };
 
-use super::validation::{function_contract_error, sql_server_2025_function, FunctionContext};
-use super::{ParserState, EXPECTED_EXPRESSION};
+use super::validation::{
+    expression_context_error, function_argument_context, function_contract_error,
+    sql_server_2025_function, ExpressionContext, FunctionContext,
+};
+use super::{ParserState, EXPECTED_EXPRESSION, INVALID_EXPRESSION_CONTEXT};
 
 impl ParserState<'_> {
     pub(super) fn parse_expression(
@@ -26,6 +29,13 @@ impl ParserState<'_> {
                 left = self.parse_postfix(left)?;
                 continue;
             }
+            if self.current().kind == TokenKind::Operator
+                && matches!(self.current().text.as_str(), "->" | "->>")
+            {
+                return Err(EngineError::Unsupported(
+                    "JSON extraction operators are not part of the SQL Server profile",
+                ));
+            }
             let Some((operator, precedence)) = self.binary_operator() else {
                 break;
             };
@@ -33,15 +43,6 @@ impl ParserState<'_> {
                 break;
             }
             self.advance();
-            if matches!(
-                operator,
-                BinaryOperator::JsonExtract | BinaryOperator::JsonExtractText
-            ) && self.sql_server_version == tsql_model::SqlServerVersion::SqlServer2022
-            {
-                return Err(EngineError::Unsupported(
-                    "JSON extraction operator in SQL Server 2022",
-                ));
-            }
             let Some(right) = self.parse_expression(precedence.saturating_add(1))? else {
                 break;
             };
@@ -55,6 +56,31 @@ impl ParserState<'_> {
         }
 
         Ok(Some(left))
+    }
+
+    pub(super) fn parse_scalar_expression(
+        &mut self,
+        minimum_precedence: u8,
+    ) -> Result<Option<Expression>, EngineError> {
+        self.parse_expression_in_context(minimum_precedence, ExpressionContext::Scalar)
+    }
+
+    pub(super) fn parse_predicate_expression(&mut self) -> Result<Option<Expression>, EngineError> {
+        self.parse_expression_in_context(0, ExpressionContext::Predicate)
+    }
+
+    fn parse_expression_in_context(
+        &mut self,
+        minimum_precedence: u8,
+        context: ExpressionContext,
+    ) -> Result<Option<Expression>, EngineError> {
+        let expression = self.parse_expression(minimum_precedence)?;
+        if let Some(expression) = &expression {
+            if let Some(message) = expression_context_error(expression, context) {
+                self.error(INVALID_EXPRESSION_CONTEXT, message, expression.span());
+            }
+        }
+        Ok(expression)
     }
 
     #[allow(clippy::too_many_lines)]
@@ -251,15 +277,20 @@ impl ParserState<'_> {
         let operand = if self.at_keyword("WHEN") {
             None
         } else {
-            self.parse_expression(0)?.map(Box::new)
+            self.parse_scalar_expression(0)?.map(Box::new)
         };
         let mut branches = Vec::new();
         while self.take_keyword("WHEN").is_some() {
-            let Some(condition) = self.parse_expression(0)? else {
+            let condition = if operand.is_some() {
+                self.parse_scalar_expression(0)?
+            } else {
+                self.parse_predicate_expression()?
+            };
+            let Some(condition) = condition else {
                 continue;
             };
             let _ = self.expect_keyword("THEN");
-            let Some(result) = self.parse_expression(0)? else {
+            let Some(result) = self.parse_scalar_expression(0)? else {
                 continue;
             };
             branches.push(CaseWhen {
@@ -276,7 +307,7 @@ impl ParserState<'_> {
             );
         }
         let else_result = if self.take_keyword("ELSE").is_some() {
-            self.parse_expression(0)?.map(Box::new)
+            self.parse_scalar_expression(0)?.map(Box::new)
         } else {
             None
         };
@@ -301,17 +332,17 @@ impl ParserState<'_> {
         let (expression, data_type, style) = if convert {
             let data_type = self.parse_data_type()?;
             let _ = self.expect_punctuation(",");
-            let Some(expression) = self.parse_expression(0)? else {
+            let Some(expression) = self.parse_scalar_expression(0)? else {
                 return Ok(None);
             };
             let style = if self.take_punctuation(",").is_some() {
-                self.parse_expression(0)?.map(Box::new)
+                self.parse_scalar_expression(0)?.map(Box::new)
             } else {
                 None
             };
             (expression, data_type, style)
         } else {
-            let Some(expression) = self.parse_expression(0)? else {
+            let Some(expression) = self.parse_scalar_expression(0)? else {
                 return Ok(None);
             };
             let _ = self.expect_keyword("AS");
@@ -418,7 +449,7 @@ impl ParserState<'_> {
                         if self.at_word("MAX") {
                             let max = self.word_as_name();
                             arguments.push(tsql_model::Expression::Name(max));
-                        } else if let Some(argument) = self.parse_expression(0)? {
+                        } else if let Some(argument) = self.parse_scalar_expression(0)? {
                             arguments.push(argument);
                         } else {
                             break;
@@ -550,7 +581,14 @@ impl ParserState<'_> {
                 });
             }
         } else if !self.at_punctuation(")") {
-            while let Some(argument) = self.parse_expression(0)? {
+            loop {
+                let argument = match function_argument_context(&name, arguments.len()) {
+                    ExpressionContext::Scalar => self.parse_scalar_expression(0)?,
+                    ExpressionContext::Predicate => self.parse_predicate_expression()?,
+                };
+                let Some(argument) = argument else {
+                    break;
+                };
                 arguments.push(argument);
                 if self.take_punctuation(",").is_none() {
                     break;
@@ -684,7 +722,7 @@ impl ParserState<'_> {
                 span: span_between(start, self.previous_span()),
             }));
         }
-        let Some(expression) = self.parse_expression(0)? else {
+        let Some(expression) = self.parse_scalar_expression(0)? else {
             return Ok(None);
         };
         let direction = if self.take_keyword("PRECEDING").is_some() {
@@ -738,7 +776,7 @@ impl ParserState<'_> {
         if self.take_keyword("AT").is_some() {
             let _ = self.expect_keyword("TIME");
             let _ = self.expect_keyword("ZONE");
-            let Some(time_zone) = self.parse_expression(80)? else {
+            let Some(time_zone) = self.parse_scalar_expression(80)? else {
                 return Ok(left);
             };
             return Ok(Expression::AtTimeZone {
@@ -753,7 +791,7 @@ impl ParserState<'_> {
             let not = self.take_keyword("NOT").is_some();
             if self.take_keyword("DISTINCT").is_some() {
                 let _ = self.expect_keyword("FROM");
-                let Some(right) = self.parse_expression(26)? else {
+                let Some(right) = self.parse_scalar_expression(26)? else {
                     return Ok(left);
                 };
                 return Ok(Expression::IsDistinctFrom {
@@ -763,7 +801,7 @@ impl ParserState<'_> {
                     right: Box::new(right),
                 });
             }
-            let Some(value) = self.parse_expression(26)? else {
+            let Some(value) = self.parse_scalar_expression(26)? else {
                 return Ok(left);
             };
             return Ok(Expression::Is {
@@ -796,11 +834,11 @@ impl ParserState<'_> {
             });
         }
         if self.take_keyword("BETWEEN").is_some() {
-            let Some(lower) = self.parse_expression(30)? else {
+            let Some(lower) = self.parse_scalar_expression(30)? else {
                 return Ok(left);
             };
             let _ = self.expect_keyword("AND");
-            let Some(upper) = self.parse_expression(26)? else {
+            let Some(upper) = self.parse_scalar_expression(26)? else {
                 return Ok(left);
             };
             return Ok(Expression::Between {
@@ -812,11 +850,11 @@ impl ParserState<'_> {
             });
         }
         if self.take_keyword("LIKE").is_some() {
-            let Some(pattern) = self.parse_expression(26)? else {
+            let Some(pattern) = self.parse_scalar_expression(26)? else {
                 return Ok(left);
             };
             let escape = if self.take_keyword("ESCAPE").is_some() {
-                self.parse_expression(26)?
+                self.parse_scalar_expression(26)?
             } else {
                 None
             };
@@ -856,8 +894,6 @@ impl ParserState<'_> {
                 "&" => BinaryOperator::BitwiseAnd,
                 "|" => BinaryOperator::BitwiseOr,
                 "^" => BinaryOperator::BitwiseXor,
-                "->" => BinaryOperator::JsonExtract,
-                "->>" => BinaryOperator::JsonExtractText,
                 _ => return None,
             };
             let precedence = match operator {
@@ -876,7 +912,6 @@ impl ParserState<'_> {
                 | BinaryOperator::BitwiseOr
                 | BinaryOperator::BitwiseXor => 40,
                 BinaryOperator::Multiply | BinaryOperator::Divide | BinaryOperator::Modulo => 50,
-                BinaryOperator::JsonExtract | BinaryOperator::JsonExtractText => 70,
             };
             Some((operator, precedence))
         } else {
@@ -923,7 +958,7 @@ impl ParserState<'_> {
         &mut self,
         destination: &mut Vec<Expression>,
     ) -> Result<(), EngineError> {
-        while let Some(expression) = self.parse_expression(0)? {
+        while let Some(expression) = self.parse_scalar_expression(0)? {
             destination.push(expression);
             if self.take_punctuation(",").is_none() {
                 break;

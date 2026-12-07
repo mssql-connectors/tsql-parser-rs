@@ -444,7 +444,7 @@ impl ParserState<'_> {
         let mut computed = None;
         let mut data_type = None;
         if self.take_keyword("AS").is_some() {
-            computed = self.parse_expression(0)?.map(Box::new);
+            computed = self.parse_scalar_expression(0)?.map(Box::new);
             if computed.is_none() {
                 self.expected_token("computed column expression", self.current().span);
             }
@@ -475,7 +475,7 @@ impl ParserState<'_> {
             } else if self.at_word("PATH") {
                 let start = self.current().span.start;
                 let word = self.advance();
-                let value = self.parse_expression(0)?;
+                let value = self.parse_scalar_expression(0)?;
                 options.push(DdlOption {
                     words: vec![Identifier {
                         text: word.text,
@@ -490,7 +490,7 @@ impl ParserState<'_> {
                         .expect("column PATH tokens preserve order"),
                 });
             } else if self.current().kind == tsql_model::TokenKind::StringLiteral {
-                let value = self.parse_expression(0)?;
+                let value = self.parse_scalar_expression(0)?;
                 let span = value.as_ref().expect("string expression exists").span();
                 options.push(DdlOption {
                     words: vec![Identifier {
@@ -615,9 +615,9 @@ impl ParserState<'_> {
     fn parse_identity(&mut self) -> Result<IdentityDefinition, EngineError> {
         let start = self.advance().span.start;
         let (seed, increment) = if self.take_punctuation("(").is_some() {
-            let seed = self.parse_expression(0)?;
+            let seed = self.parse_scalar_expression(0)?;
             let increment = if self.take_punctuation(",").is_some() {
-                self.parse_expression(0)?
+                self.parse_scalar_expression(0)?
             } else {
                 None
             };
@@ -722,7 +722,7 @@ impl ParserState<'_> {
                 false
             };
             let _ = self.expect_punctuation("(");
-            let Some(expression) = self.parse_expression(0)? else {
+            let Some(expression) = self.parse_predicate_expression()? else {
                 return Ok(None);
             };
             let _ = self.expect_punctuation(")");
@@ -738,7 +738,7 @@ impl ParserState<'_> {
         }
         if self.take_keyword("DEFAULT").is_some() {
             let parenthesized = self.take_punctuation("(").is_some();
-            let Some(expression) = self.parse_expression(0)? else {
+            let Some(expression) = self.parse_scalar_expression(0)? else {
                 return Ok(None);
             };
             if parenthesized {
@@ -880,7 +880,7 @@ impl ParserState<'_> {
                 let _ = self.expect_punctuation(")");
             }
             if self.take_keyword("WHERE").is_some() {
-                predicate = self.parse_expression(0)?;
+                predicate = self.parse_predicate_expression()?;
             }
         } else {
             if self.take_keyword("ON").is_some() {
@@ -920,7 +920,7 @@ impl ParserState<'_> {
 
     fn parse_index_columns_inside(&mut self) -> Result<Vec<IndexColumn>, EngineError> {
         let mut columns = Vec::new();
-        while let Some(expression) = self.parse_expression(0)? {
+        while let Some(expression) = self.parse_scalar_expression(0)? {
             let direction = if self.take_keyword("ASC").is_some() {
                 Some(tsql_model::SortDirection::Ascending)
             } else if self.take_keyword("DESC").is_some() {
@@ -1066,7 +1066,7 @@ impl ParserState<'_> {
         let value = if enabled == Some(false) || option_name == "CYCLE" {
             None
         } else {
-            self.parse_expression(0)?
+            self.parse_scalar_expression(0)?
         };
         Ok(DdlOption {
             words,
@@ -1171,7 +1171,7 @@ impl ParserState<'_> {
         let mut readonly = false;
         loop {
             if self.take_operator("=").is_some() {
-                default = self.parse_expression(0)?;
+                default = self.parse_scalar_expression(0)?;
             } else if self.take_keyword("OUTPUT").is_some() || self.take_keyword("OUT").is_some() {
                 output = true;
             } else if self.take_keyword("READONLY").is_some() {
@@ -1661,7 +1661,7 @@ impl ParserState<'_> {
                         span: self.previous_span(),
                     }))
                 } else {
-                    self.parse_expression(0)?
+                    self.parse_scalar_expression(0)?
                 }
             } else {
                 None
@@ -2031,7 +2031,7 @@ impl ParserState<'_> {
                 span,
             })));
         }
-        self.parse_expression(0)
+        self.parse_scalar_expression(0)
     }
 
     fn missing_name(&self) -> Name {

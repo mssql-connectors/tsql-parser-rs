@@ -7,7 +7,7 @@ use tsql_model::{
     Literal, LiteralKind, MergeAction, MergeMatchType, Name, SortDirection, Span,
     TableConstraintKind, TransactionAction, WaitForKind, WindowFrameBound, WindowFrameDirection,
 };
-use tsql_parser::{DdlObject, Script, Statement, TableElement, TsqlParser};
+use tsql_parser::{BinaryOperator, DdlObject, Script, Statement, TableElement, TsqlParser};
 
 fn assert_rejected(script: &Script, mutation: &str) {
     let parser = TsqlParser::default();
@@ -801,11 +801,19 @@ fn expression_boolean_variants_generate_all_supported_forms() {
             &(|expression: &mut Expression| {
                 let Expression::Case {
                     operand,
+                    branches,
                     else_result,
                     ..
                 } = expression
                 else {
                     panic!("expected CASE");
+                };
+                let literal = branches[0].condition.clone();
+                branches[0].condition = Expression::Binary {
+                    left: Box::new(literal.clone()),
+                    operator: BinaryOperator::Equal,
+                    right: Box::new(literal),
+                    span: branches[0].condition.span(),
                 };
                 *operand = None;
                 *else_result = None;
@@ -823,27 +831,36 @@ fn expression_boolean_variants_generate_all_supported_forms() {
             }),
         ),
         (
-            "SELECT 1 IS NOT NULL, 1 IN (1), 1 BETWEEN 0 AND 2, 1 LIKE 'x%' ESCAPE '!'",
+            "SELECT CASE WHEN 1 IS NOT NULL THEN 1 END, CASE WHEN 1 IN (1) THEN 1 END, CASE WHEN 1 BETWEEN 0 AND 2 THEN 1 END, CASE WHEN 1 LIKE 'x%' ESCAPE '!' THEN 1 END",
             &(|expression: &mut Expression| {
-                match expression {
+                let Expression::Case { branches, .. } = expression else {
+                    panic!("expected CASE");
+                };
+                let predicate = &mut branches[0].condition;
+                match predicate {
                     Expression::Is { not, .. }
                     | Expression::In { not, .. }
                     | Expression::Between { not, .. }
                     | Expression::Like { not, .. } => *not = !*not,
                     _ => panic!("expected predicate"),
                 }
-                if let Expression::Like { escape, .. } = expression {
+                if let Expression::Like { escape, .. } = predicate {
                     *escape = None;
                 }
             }),
         ),
         (
-            "SELECT NOT EXISTS (SELECT 1)",
+            "SELECT CASE WHEN NOT EXISTS (SELECT 1) THEN 1 END",
             &(|expression: &mut Expression| {
-                let expression = if let Expression::Unary { operand, .. } = expression {
+                let Expression::Case { branches, .. } = expression else {
+                    panic!("expected CASE");
+                };
+                let expression = if let Expression::Unary { operand, .. } =
+                    &mut branches[0].condition
+                {
                     operand.as_mut()
                 } else {
-                    expression
+                    &mut branches[0].condition
                 };
                 let Expression::Exists { not, .. } = expression else {
                     panic!("expected EXISTS");

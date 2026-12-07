@@ -14,7 +14,7 @@ use tsql_model::{
     WindowFrameDirection, WindowFrameUnit, WindowSpecification, WithClause,
 };
 
-use crate::parser::validation::FunctionContext;
+use crate::parser::validation::{expression_context_error, ExpressionContext, FunctionContext};
 
 macro_rules! try_render {
     ($expression:expr) => {
@@ -76,64 +76,50 @@ fn validate_expression_features(script: &Script, dialect: &Dialect) -> Result<()
             }
         }
 
-        fn visit_expression(&mut self, expression: &Expression) {
+        fn visit_function_call(&mut self, function: &FunctionCall) {
             if self.error.is_some() {
                 return;
             }
-            match expression {
-                Expression::Binary {
-                    operator: BinaryOperator::JsonExtract | BinaryOperator::JsonExtractText,
-                    ..
-                } if self.version == tsql_model::SqlServerVersion::SqlServer2022 => {
-                    self.error = Some(EngineError::Unsupported(
-                        "JSON extraction operator in SQL Server 2022",
-                    ));
-                }
-                Expression::Function(function) => {
-                    if function.name.parts.len() == 1
-                        && function.name.parts[0]
-                            .text
-                            .eq_ignore_ascii_case("VECTOR_SEARCH")
-                    {
-                        self.error = Some(EngineError::Unsupported(
-                            if self.version == tsql_model::SqlServerVersion::SqlServer2022 {
-                                "vector function in SQL Server 2022"
-                            } else {
-                                "VECTOR_SEARCH named-argument table-valued function"
-                            },
-                        ));
-                        return;
-                    }
+            if function.name.parts.len() == 1
+                && function.name.parts[0]
+                    .text
+                    .eq_ignore_ascii_case("VECTOR_SEARCH")
+            {
+                self.error = Some(EngineError::Unsupported(
                     if self.version == tsql_model::SqlServerVersion::SqlServer2022 {
-                        if let Some(contract) =
-                            crate::parser::validation::sql_server_2025_function(&function.name)
-                        {
-                            self.error = Some(EngineError::Unsupported(
-                                if contract.display_name.starts_with("REGEXP_") {
-                                    "regular-expression function in SQL Server 2022"
-                                } else {
-                                    "vector function in SQL Server 2022"
-                                },
-                            ));
-                            return;
-                        }
-                    }
-                    if let Some(message) =
-                        crate::parser::validation::function_contract_error(function, None)
-                    {
-                        self.error = Some(EngineError::InvalidInput(message));
-                    } else if function
-                        .over
-                        .as_ref()
-                        .and_then(|window| window.rows.as_ref())
-                        .is_some_and(|frame| frame.unit == WindowFrameUnit::Groups)
-                    {
-                        self.error = Some(EngineError::Unsupported(
-                            "GROUPS window frames in SQL Server",
-                        ));
-                    }
+                        "vector function in SQL Server 2022"
+                    } else {
+                        "VECTOR_SEARCH named-argument table-valued function"
+                    },
+                ));
+                return;
+            }
+            if self.version == tsql_model::SqlServerVersion::SqlServer2022 {
+                if let Some(contract) =
+                    crate::parser::validation::sql_server_2025_function(&function.name)
+                {
+                    self.error = Some(EngineError::Unsupported(
+                        if contract.display_name.starts_with("REGEXP_") {
+                            "regular-expression function in SQL Server 2022"
+                        } else {
+                            "vector function in SQL Server 2022"
+                        },
+                    ));
+                    return;
                 }
-                _ => {}
+            }
+            if let Some(message) =
+                crate::parser::validation::function_contract_error(function, None)
+            {
+                self.error = Some(EngineError::InvalidInput(message));
+            }
+        }
+
+        fn visit_window_frame(&mut self, frame: &tsql_model::WindowFrame) {
+            if self.error.is_none() && frame.unit == WindowFrameUnit::Groups {
+                self.error = Some(EngineError::Unsupported(
+                    "GROUPS window frames in SQL Server",
+                ));
             }
         }
     }
@@ -251,7 +237,7 @@ fn render_statement(statement: &Statement) -> Result<String, EngineError> {
         Statement::If(statement) => {
             let mut output = format!(
                 "IF {} {}",
-                render_expression(&statement.condition, 0)?,
+                render_predicate_expression(&statement.condition)?,
                 render_statement(&statement.then_branch)?
             );
             if let Some(otherwise) = &statement.else_branch {
@@ -262,7 +248,7 @@ fn render_statement(statement: &Statement) -> Result<String, EngineError> {
         }
         Statement::While(statement) => Ok(format!(
             "WHILE {} {}",
-            render_expression(&statement.condition, 0)?,
+            render_predicate_expression(&statement.condition)?,
             render_statement(&statement.body)?
         )),
         Statement::Break { .. } => Ok("BREAK".to_owned()),
@@ -728,7 +714,7 @@ fn render_constraint(constraint: &TableConstraint) -> Result<String, EngineError
                 output.push_str(" NOT FOR REPLICATION");
             }
             output.push_str(" (");
-            output.push_str(&try_render!(render_expression(expression, 0)));
+            output.push_str(&try_render!(render_predicate_expression(expression)));
             output.push(')');
         }
         TableConstraintKind::Default { expression, column } => {
@@ -796,7 +782,7 @@ fn render_index(action: &str, index: &IndexDefinition) -> Result<String, EngineE
     }
     if let Some(predicate) = &index.predicate {
         output.push_str(" WHERE ");
-        output.push_str(&try_render!(render_expression(predicate, 0)));
+        output.push_str(&try_render!(render_predicate_expression(predicate)));
     }
     if let Some(operation) = index.operation {
         output.push(' ');
@@ -1503,7 +1489,7 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
     }
     if let Some(predicate) = &statement.where_clause {
         output.push_str(" WHERE ");
-        output.push_str(&try_render!(render_expression(predicate, 0)));
+        output.push_str(&try_render!(render_predicate_expression(predicate)));
     }
     if !statement.group_by.is_empty() {
         output.push_str(" GROUP BY ");
@@ -1516,7 +1502,7 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
     }
     if let Some(having) = &statement.having {
         output.push_str(" HAVING ");
-        output.push_str(&try_render!(render_expression(having, 0)));
+        output.push_str(&try_render!(render_predicate_expression(having)));
     }
     for operand in &statement.set_operands {
         output.push(' ');
@@ -1730,7 +1716,7 @@ fn render_merge(statement: &MergeStatement) -> Result<String, EngineError> {
     output.push_str(" USING ");
     output.push_str(&try_render!(render_from_source(&statement.source)));
     output.push_str(" ON ");
-    output.push_str(&try_render!(render_expression(&statement.on, 0)));
+    output.push_str(&try_render!(render_predicate_expression(&statement.on)));
     for when in &statement.when_clauses {
         output.push_str(match when.match_type {
             MergeMatchType::Matched => " WHEN MATCHED",
@@ -1739,7 +1725,7 @@ fn render_merge(statement: &MergeStatement) -> Result<String, EngineError> {
         });
         if let Some(condition) = &when.condition {
             output.push_str(" AND ");
-            output.push_str(&try_render!(render_expression(condition, 0)));
+            output.push_str(&try_render!(render_predicate_expression(condition)));
         }
         output.push_str(" THEN ");
         try_render!(render_merge_action(
@@ -1899,7 +1885,7 @@ fn render_dml_tail(
     }
     if let Some(predicate) = where_clause {
         output.push_str(" WHERE ");
-        output.push_str(&render_expression(predicate, 0)?);
+        output.push_str(&render_predicate_expression(predicate)?);
     }
     if !option.is_empty() {
         output.push_str(" OPTION (");
@@ -2162,7 +2148,7 @@ fn render_from_source(source: &FromSource) -> Result<String, EngineError> {
                 match condition {
                     JoinCondition::On(expression) => {
                         output.push_str(" ON ");
-                        output.push_str(&render_expression(expression, 0)?);
+                        output.push_str(&render_predicate_expression(expression)?);
                     }
                     JoinCondition::Using(names) => {
                         if names.is_empty() {
@@ -2280,6 +2266,22 @@ fn render_expression(
     expression: &Expression,
     parent_precedence: u8,
 ) -> Result<String, EngineError> {
+    render_expression_in_context(expression, parent_precedence, ExpressionContext::Scalar)
+}
+
+fn render_predicate_expression(expression: &Expression) -> Result<String, EngineError> {
+    render_expression_in_context(expression, 0, ExpressionContext::Predicate)
+}
+
+#[allow(clippy::too_many_lines)]
+fn render_expression_in_context(
+    expression: &Expression,
+    parent_precedence: u8,
+    context: ExpressionContext,
+) -> Result<String, EngineError> {
+    if let Some(message) = expression_context_error(expression, context) {
+        return Err(EngineError::InvalidInput(message));
+    }
     let (precedence, output) = match expression {
         Expression::Literal(literal) => (100, render_literal(literal)),
         Expression::Name(name) => (100, render_name(name)?),
@@ -2303,13 +2305,18 @@ fn render_expression(
             format!(
                 "{} {}",
                 unary_text(*operator),
-                render_expression(
+                render_expression_in_context(
                     operand,
                     if *operator == UnaryOperator::Not {
                         25
                     } else {
                         60
-                    }
+                    },
+                    if *operator == UnaryOperator::Not {
+                        ExpressionContext::Predicate
+                    } else {
+                        ExpressionContext::Scalar
+                    },
                 )?
             ),
         ),
@@ -2324,15 +2331,35 @@ fn render_expression(
                 precedence,
                 format!(
                     "{} {} {}",
-                    render_expression(left, precedence)?,
+                    render_expression_in_context(
+                        left,
+                        precedence,
+                        if matches!(operator, BinaryOperator::Or | BinaryOperator::And) {
+                            ExpressionContext::Predicate
+                        } else {
+                            ExpressionContext::Scalar
+                        },
+                    )?,
                     binary_text(*operator),
-                    render_expression(right, precedence.saturating_add(1))?
+                    render_expression_in_context(
+                        right,
+                        precedence.saturating_add(1),
+                        if matches!(operator, BinaryOperator::Or | BinaryOperator::And) {
+                            ExpressionContext::Predicate
+                        } else {
+                            ExpressionContext::Scalar
+                        },
+                    )?
                 ),
             )
         }
-        Expression::Parenthesized { expression, .. } => {
-            (100, format!("({})", render_expression(expression, 0)?))
-        }
+        Expression::Parenthesized { expression, .. } => (
+            100,
+            format!(
+                "({})",
+                render_expression_in_context(expression, 0, context)?
+            ),
+        ),
         Expression::Function(function) => {
             (100, render_function(function, FunctionContext::Scalar)?)
         }
@@ -2354,7 +2381,11 @@ fn render_expression(
             }
             for branch in branches {
                 output.push_str(" WHEN ");
-                output.push_str(&render_expression(&branch.condition, 0)?);
+                if operand.is_some() {
+                    output.push_str(&render_expression(&branch.condition, 0)?);
+                } else {
+                    output.push_str(&render_predicate_expression(&branch.condition)?);
+                }
                 output.push_str(" THEN ");
                 output.push_str(&render_expression(&branch.result, 0)?);
             }
@@ -2546,7 +2577,13 @@ fn render_function(
         if index != 0 {
             output.push_str(", ");
         }
-        output.push_str(&render_expression(argument, 0)?);
+        if crate::parser::validation::function_argument_context(&function.name, index)
+            == ExpressionContext::Predicate
+        {
+            output.push_str(&render_predicate_expression(argument)?);
+        } else {
+            output.push_str(&render_expression(argument, 0)?);
+        }
     }
     for (index, token) in function.specialized_tokens.iter().enumerate() {
         let previous = index
@@ -2681,7 +2718,6 @@ const fn binary_precedence(operator: BinaryOperator) -> u8 {
         | BinaryOperator::BitwiseOr
         | BinaryOperator::BitwiseXor => 40,
         BinaryOperator::Multiply | BinaryOperator::Divide | BinaryOperator::Modulo => 50,
-        BinaryOperator::JsonExtract | BinaryOperator::JsonExtractText => 70,
     }
 }
 
@@ -2705,8 +2741,6 @@ const fn binary_text(operator: BinaryOperator) -> &'static str {
         BinaryOperator::BitwiseAnd => "&",
         BinaryOperator::BitwiseOr => "|",
         BinaryOperator::BitwiseXor => "^",
-        BinaryOperator::JsonExtract => "->",
-        BinaryOperator::JsonExtractText => "->>",
     }
 }
 

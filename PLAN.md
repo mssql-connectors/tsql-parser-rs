@@ -132,7 +132,7 @@ The current parser-support profile is `parser-specialized-v1`, layered on
 | SELECT: grouping/query combination | implemented | implemented | `GROUP BY`, `HAVING`, `UNION`, `INTERSECT`, `EXCEPT`, nested/subqueries, set semantics |
 | SELECT: joins and table sources | implemented | implemented | all join forms, derived/function sources, `APPLY`, `PIVOT`/`UNPIVOT`; syntax-level table hints |
 | Expressions: complete operators | implemented | implemented | unary/bitwise/arithmetic/comparison/logical, `IS [NOT] DISTINCT FROM`, predicates, `IN`/`BETWEEN`/`LIKE`/`EXISTS`/`CASE`; audited precedence and associativity |
-| Expressions: calls/types/collections | implemented | implemented | multipart calls, `CAST`/`CONVERT`, subqueries, `COLLATE`, `AT TIME ZONE`, JSON extraction operators, version-gated 2025 regexp/vector scalar functions |
+| Expressions: calls/types/collections | implemented | implemented | multipart calls, `CAST`/`CONVERT`, subqueries, `COLLATE`, `AT TIME ZONE`, strict rejection of unsupported JSON arrow operators, version-gated 2025 regexp/vector scalar functions |
 | CTE/window/analytic query forms | implemented | implemented | nonrecursive CTEs, window clauses, analytic calls, ordering frames |
 | Variables/assignments | implemented | implemented | local variables, `DECLARE`, variable/compound `SET`, and `SELECT` assignment; SET-option configuration remains explicit unsupported |
 | DML: INSERT/VALUES/OUTPUT | implemented | implemented | targets/column lists, `TOP`, CTEs, single/multi-row/default values, SELECT and comma-delimited EXEC sources, OUTPUT/OUTPUT INTO, query options, spans/recovery/generation/round trip |
@@ -228,8 +228,10 @@ Issue #27 expression inventory mapping:
 
 - `expr-is-distinct-from`: typed predicate AST, visitor, fingerprint,
   precedence, generator, recovery, and round-trip evidence.
-- `expr-json-text-extraction`: distinct `->>` operator with SQL Server 2025
-  parser/generator gating, span, visitor, fingerprint, and round-trip evidence.
+- `expr-json-text-extraction`: no SQL Server syntax basis was substantiated, so
+  both `->` and `->>` remain explicit strict-profile rejections rather than
+  self-validating AST operators; `JSON_VALUE`/`JSON_QUERY` remain the grounded
+  expression surface.
 - `expr-regexp-vector-2025`: version-gated scalar/vector calls with built-in
   argument contracts and table-valued regular-expression source coverage.
 | P10 | Support declaration and end-to-end release | P2-P9 | every intended T-SQL family is implemented, explicitly out-of-scope, or version-gated; all matrix thresholds pass twice |

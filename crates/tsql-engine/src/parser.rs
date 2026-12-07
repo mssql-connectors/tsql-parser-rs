@@ -17,6 +17,7 @@ pub(super) const EXPECTED_TOKEN: &str = "PARSER_EXPECTED_TOKEN";
 pub(super) const RECOVERED_ERROR: &str = "PARSER_RECOVERED_ERROR";
 pub(super) const INVALID_GO_REPEAT: &str = "PARSER_INVALID_GO_REPEAT";
 pub(super) const UNCONSUMED_INPUT: &str = "PARSER_UNCONSUMED_INPUT";
+pub(super) const INVALID_EXPRESSION_CONTEXT: &str = "PARSER_INVALID_EXPRESSION_CONTEXT";
 
 #[derive(Clone, Copy, Debug, Default)]
 /// Handwritten Pratt-style parser for the workspace's declared T-SQL profile.

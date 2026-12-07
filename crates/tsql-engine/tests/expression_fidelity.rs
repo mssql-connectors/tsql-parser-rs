@@ -53,75 +53,120 @@ fn round_trip(sql: &str, version: SqlServerVersion) -> String {
 
 #[test]
 fn expr_is_distinct_from_preserves_typed_operands_and_spans() {
-    let sql = "SELECT a /* left */ IS /* gap */ NOT /* gap */ DISTINCT /* gap */ FROM b";
+    let sql =
+        "SELECT 1 FROM t WHERE a /* left */ IS /* gap */ NOT /* gap */ DISTINCT /* gap */ FROM b";
     let statement = select(sql);
+    let predicate = statement.where_clause.as_ref().expect("WHERE predicate");
     let Expression::IsDistinctFrom {
         left,
         not,
         right,
         span,
-    } = &statement.items[0].expression
+    } = predicate
     else {
         panic!("expected typed IS DISTINCT FROM predicate");
     };
     assert!(*not);
     assert!(matches!(left.as_ref(), Expression::Name(_)));
     assert!(matches!(right.as_ref(), Expression::Name(_)));
-    assert_eq!(*span, Span::new(7, sql.len()).expect("valid span"));
+    assert_eq!(*span, Span::new(22, sql.len()).expect("valid span"));
     assert_eq!(
         round_trip(sql, SqlServerVersion::SqlServer2025),
-        "SELECT a IS NOT DISTINCT FROM b"
+        "SELECT 1 FROM t WHERE a IS NOT DISTINCT FROM b"
     );
 }
 
 #[test]
-fn distinct_and_json_operators_observe_expression_precedence() {
-    let statement = select(
-        "SELECT payload ->> '$.a' + 1, a IS DISTINCT FROM b = c AND d, NOT a = b, 1 + 2 & 3",
+fn distinct_predicate_requires_predicate_context() {
+    for sql in [
+        "SELECT a IS DISTINCT FROM b",
+        "SELECT (a IS NOT DISTINCT FROM b)",
+        "SELECT f(a IS DISTINCT FROM b)",
+    ] {
+        let (script, diagnostics) =
+            parse(sql, SqlServerVersion::SqlServer2025).expect("predicate context recovers");
+        assert!(
+            diagnostics.iter().any(|diagnostic| {
+                diagnostic.code == "PARSER_INVALID_EXPRESSION_CONTEXT"
+                    && diagnostic.message.contains("predicate expression")
+            }),
+            "expected typed scalar-context diagnostic for {sql}"
+        );
+        let Statement::Select(select) = &script.batches[0].statements[0] else {
+            panic!("expected SELECT");
+        };
+        assert_eq!(select.items.len(), 1);
+    }
+
+    for sql in [
+        "SELECT 1 WHERE a IS DISTINCT FROM b",
+        "SELECT 1 FROM a JOIN b ON a.id IS NOT DISTINCT FROM b.id",
+        "SELECT 1 GROUP BY a HAVING a IS DISTINCT FROM b",
+        "SELECT CASE WHEN a IS DISTINCT FROM b THEN 1 ELSE 0 END",
+    ] {
+        round_trip(sql, SqlServerVersion::SqlServer2025);
+    }
+
+    let (_, diagnostics) = parse(
+        "SELECT 1 WHERE a IS DISTINCT FROM",
+        SqlServerVersion::SqlServer2025,
+    )
+    .expect("malformed predicate recovers");
+    assert!(diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == "PARSER_EXPECTED_EXPRESSION"));
+}
+
+#[test]
+fn iif_uses_argument_specific_predicate_and_scalar_contexts() {
+    assert_eq!(
+        round_trip(
+            "SELECT IIF(a IS DISTINCT FROM b, 1, 0)",
+            SqlServerVersion::SqlServer2025
+        ),
+        "SELECT IIF(a IS DISTINCT FROM b, 1, 0)"
     );
-    let Expression::Binary {
-        left,
-        operator: BinaryOperator::Add,
-        ..
-    } = &statement.items[0].expression
-    else {
-        panic!("addition must bind outside JSON extraction");
-    };
-    assert!(matches!(
-        left.as_ref(),
-        Expression::Binary {
-            operator: BinaryOperator::JsonExtractText,
-            ..
-        }
-    ));
+
+    for sql in [
+        "SELECT IIF(a, 1, 0)",
+        "SELECT IIF(a = b, a IS DISTINCT FROM b, 0)",
+    ] {
+        let (_, diagnostics) =
+            parse(sql, SqlServerVersion::SqlServer2025).expect("context error should recover");
+        assert!(
+            diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "PARSER_INVALID_EXPRESSION_CONTEXT"),
+            "expected argument-context diagnostic for {sql}"
+        );
+    }
+}
+
+#[test]
+fn distinct_and_logical_predicates_observe_expression_precedence() {
+    let statement = select("SELECT 1 FROM t WHERE a IS DISTINCT FROM b AND c = d");
     let Expression::Binary {
         left,
         operator: BinaryOperator::And,
         ..
-    } = &statement.items[1].expression
+    } = statement.where_clause.as_ref().expect("WHERE predicate")
     else {
         panic!("AND must be outer predicate");
     };
+    assert!(matches!(left.as_ref(), Expression::IsDistinctFrom { .. }));
+
+    let negated = select("SELECT 1 WHERE NOT a = b");
     assert!(matches!(
-        left.as_ref(),
-        Expression::IsDistinctFrom {
-            right,
-            ..
-        } if matches!(right.as_ref(), Expression::Binary {
-            operator: BinaryOperator::Equal,
-            ..
-        })
-    ));
-    assert!(matches!(
-        &statement.items[2].expression,
+        negated.where_clause.as_ref().expect("WHERE predicate"),
         Expression::Unary { operand, .. }
             if matches!(operand.as_ref(), Expression::Binary {
                 operator: BinaryOperator::Equal,
                 ..
             })
     ));
+    let arithmetic = select("SELECT 1 + 2 & 3");
     assert!(matches!(
-        &statement.items[3].expression,
+        &arithmetic.items[0].expression,
         Expression::Binary {
             operator: BinaryOperator::BitwiseAnd,
             left,
@@ -134,24 +179,22 @@ fn distinct_and_json_operators_observe_expression_precedence() {
 }
 
 #[test]
-fn json_text_extraction_is_2025_only_and_round_trips() {
-    for operator in ["->", "->>"] {
-        let error = parse(
-            &format!("SELECT payload {operator} '$.b'"),
-            SqlServerVersion::SqlServer2022,
-        )
-        .expect_err("2022 must reject JSON extraction operators");
-        assert!(matches!(
-            error,
-            EngineError::Unsupported("JSON extraction operator in SQL Server 2022")
-        ));
-    }
-
-    let generated = round_trip(
-        "SELECT (payload /*gap*/ ->> /*gap*/ '$.b')",
+fn json_extraction_operators_are_explicitly_outside_the_strict_profile() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
         SqlServerVersion::SqlServer2025,
-    );
-    assert_eq!(generated, "SELECT (payload ->> '$.b')");
+    ] {
+        for operator in ["->", "->>"] {
+            let error = parse(&format!("SELECT payload {operator} '$.b'"), version)
+                .expect_err("strict SQL Server profiles reject JSON extraction operators");
+            assert!(matches!(
+                error,
+                EngineError::Unsupported(
+                    "JSON extraction operators are not part of the SQL Server profile"
+                )
+            ));
+        }
+    }
 }
 
 #[test]
@@ -173,11 +216,21 @@ fn regexp_and_vector_functions_are_version_gated_with_typed_arguments() {
         "VECTORPROPERTY(v, 'Dimensions')",
     ];
     for call in calls {
-        let sql = format!("SELECT {call}");
+        let predicate = call.starts_with("REGEXP_LIKE");
+        let sql = if predicate {
+            format!("SELECT 1 WHERE {call}")
+        } else {
+            format!("SELECT {call}")
+        };
         let statement = select(&sql);
+        let expression = if predicate {
+            statement.where_clause.as_ref().expect("WHERE predicate")
+        } else {
+            &statement.items[0].expression
+        };
         assert!(
             matches!(
-                &statement.items[0].expression,
+                expression,
                 Expression::Function(function)
                     if !function.specialized_tokens.is_empty()
                         || !function.arguments.is_empty()
@@ -220,7 +273,19 @@ fn regexp_table_functions_retain_typed_from_arguments() {
         "SELECT * FROM REGEXP_MATCHES('abc', '(.)')",
         "SELECT * FROM REGEXP_SPLIT_TO_TABLE('a b', '\\s+')",
     ] {
-        round_trip(sql, SqlServerVersion::SqlServer2025);
+        let generated = round_trip(sql, SqlServerVersion::SqlServer2025);
+        let (script, diagnostics) =
+            parse(&generated, SqlServerVersion::SqlServer2025).expect("table call parses");
+        assert_eq!(diagnostics, []);
+        assert!(matches!(
+            HandwrittenGenerator.generate(
+                &script,
+                &Dialect::sql_server(SqlServerVersion::SqlServer2022)
+            ),
+            Err(EngineError::Unsupported(
+                "regular-expression function in SQL Server 2022"
+            ))
+        ));
     }
 }
 
@@ -264,8 +329,9 @@ fn regexp_and_vector_functions_enforce_call_context() {
             if message.contains("cannot be used as a scalar function")
     ));
 
-    let scalar = select("SELECT REGEXP_LIKE('abc', 'a')");
-    let Expression::Function(scalar_function) = &scalar.items[0].expression else {
+    let scalar = select("SELECT 1 WHERE REGEXP_LIKE('abc', 'a')");
+    let Expression::Function(scalar_function) = scalar.where_clause.as_ref().expect("predicate")
+    else {
         panic!("expected scalar function");
     };
     let (mut table_script, _) = parse(
@@ -415,7 +481,6 @@ fn cast_and_type_arguments_generate_with_full_modifiers() {
 #[derive(Default)]
 struct ExpressionAudit {
     distinct: usize,
-    json_text: usize,
     functions: usize,
 }
 
@@ -423,10 +488,6 @@ impl AstVisitor for ExpressionAudit {
     fn visit_expression(&mut self, expression: &Expression) {
         match expression {
             Expression::IsDistinctFrom { .. } => self.distinct += 1,
-            Expression::Binary {
-                operator: BinaryOperator::JsonExtractText,
-                ..
-            } => self.json_text += 1,
             Expression::Function(_) => self.functions += 1,
             _ => {}
         }
@@ -436,28 +497,21 @@ impl AstVisitor for ExpressionAudit {
 #[test]
 fn new_expression_nodes_are_visited_and_fingerprinted() {
     let (script, diagnostics) = parse(
-        "SELECT a IS NOT DISTINCT FROM b, payload ->> '$.x', REGEXP_COUNT(name, 'a')",
+        "SELECT REGEXP_COUNT(name, 'a') FROM t WHERE a IS NOT DISTINCT FROM b",
         SqlServerVersion::SqlServer2025,
     )
     .expect("expression audit parses");
     assert_eq!(diagnostics, []);
     let mut audit = ExpressionAudit::default();
     walk_script(&mut audit, &script);
-    assert_eq!(
-        (audit.distinct, audit.json_text, audit.functions),
-        (1, 1, 1)
-    );
+    assert_eq!((audit.distinct, audit.functions), (1, 1));
 
     let Statement::Select(select) = &script.batches[0].statements[0] else {
         panic!("expected SELECT");
     };
     assert!(matches!(
-        ExpressionFingerprint::from(&select.items[0].expression),
+        ExpressionFingerprint::from(select.where_clause.as_ref().expect("WHERE predicate")),
         ExpressionFingerprint::IsDistinctFrom { not: true, .. }
-    ));
-    assert!(matches!(
-        ExpressionFingerprint::from(&select.items[1].expression),
-        ExpressionFingerprint::Binary { operator, .. } if operator == "JsonExtractText"
     ));
 }
 
@@ -515,6 +569,64 @@ fn generator_rejects_invalid_manual_window_and_function_asts() {
         ),
         Err(EngineError::Unsupported(
             "GROUPS window frames in SQL Server"
+        ))
+    ));
+}
+
+#[test]
+fn generator_rejects_predicate_ast_in_scalar_slot() {
+    let valid = select("SELECT 1 WHERE a IS DISTINCT FROM b");
+    let predicate = valid.where_clause.expect("predicate");
+    let (mut script, diagnostics) =
+        parse("SELECT 1", SqlServerVersion::SqlServer2025).expect("placeholder parses");
+    assert_eq!(diagnostics, []);
+    let Statement::Select(select) = &mut script.batches[0].statements[0] else {
+        panic!("expected SELECT");
+    };
+    select.items[0].expression = predicate;
+
+    assert!(matches!(
+        HandwrittenGenerator.generate(
+            &script,
+            &Dialect::sql_server(SqlServerVersion::SqlServer2025)
+        ),
+        Err(EngineError::InvalidInput(message))
+            if message == "predicate expression is not valid in scalar context"
+    ));
+}
+
+#[test]
+fn generator_rejects_manual_table_vector_search_in_all_profiles() {
+    let (mut script, diagnostics) = parse(
+        "SELECT * FROM REGEXP_MATCHES('abc', '(.)')",
+        SqlServerVersion::SqlServer2025,
+    )
+    .expect("table source template parses");
+    assert_eq!(diagnostics, []);
+    let Statement::Select(select) = &mut script.batches[0].statements[0] else {
+        panic!("expected SELECT");
+    };
+    let tsql_model::FromSource::Function { function, .. } = &mut select.from[0] else {
+        panic!("expected function source");
+    };
+    function.name.parts[0].text = "VECTOR_SEARCH".to_owned();
+
+    assert!(matches!(
+        HandwrittenGenerator.generate(
+            &script,
+            &Dialect::sql_server(SqlServerVersion::SqlServer2022)
+        ),
+        Err(EngineError::Unsupported(
+            "vector function in SQL Server 2022"
+        ))
+    ));
+    assert!(matches!(
+        HandwrittenGenerator.generate(
+            &script,
+            &Dialect::sql_server(SqlServerVersion::SqlServer2025)
+        ),
+        Err(EngineError::Unsupported(
+            "VECTOR_SEARCH named-argument table-valued function"
         ))
     ));
 }

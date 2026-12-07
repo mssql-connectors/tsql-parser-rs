@@ -1,5 +1,7 @@
 use tsql_api::EngineError;
-use tsql_model::{FunctionCall, Name, Source, Span, Token, TokenKind};
+use tsql_model::{
+    BinaryOperator, Expression, FunctionCall, Name, Source, Span, Token, TokenKind, UnaryOperator,
+};
 
 #[derive(Clone, Copy)]
 pub(crate) struct FunctionContract {
@@ -12,6 +14,12 @@ pub(crate) struct FunctionContract {
 pub(crate) enum FunctionContext {
     Scalar,
     Table,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ExpressionContext {
+    Scalar,
+    Predicate,
 }
 
 impl FunctionContract {
@@ -109,6 +117,233 @@ pub(crate) fn function_contract_error(
         ));
     }
     None
+}
+
+fn is_predicate(expression: &Expression) -> bool {
+    match expression {
+        Expression::Unary {
+            operator: UnaryOperator::Not,
+            ..
+        }
+        | Expression::Is { .. }
+        | Expression::IsDistinctFrom { .. }
+        | Expression::In { .. }
+        | Expression::Between { .. }
+        | Expression::Like { .. }
+        | Expression::Exists { .. }
+        | Expression::Match { .. } => true,
+        Expression::Binary { operator, .. } => matches!(
+            operator,
+            BinaryOperator::Or
+                | BinaryOperator::And
+                | BinaryOperator::Equal
+                | BinaryOperator::NotEqual
+                | BinaryOperator::Less
+                | BinaryOperator::LessOrEqual
+                | BinaryOperator::Greater
+                | BinaryOperator::GreaterOrEqual
+                | BinaryOperator::NotLess
+                | BinaryOperator::NotGreater
+        ),
+        Expression::Function(function) => {
+            function.name.parts.len().eq(&1)
+                && function.name.parts[0]
+                    .text
+                    .eq_ignore_ascii_case("REGEXP_LIKE")
+        }
+        Expression::Parenthesized { expression, .. } => is_predicate(expression),
+        _ => false,
+    }
+}
+
+pub(crate) fn expression_context_error(
+    expression: &Expression,
+    context: ExpressionContext,
+) -> Option<String> {
+    if context == ExpressionContext::Scalar {
+        if is_predicate(expression) {
+            return Some("predicate expression is not valid in scalar context".to_owned());
+        }
+        return validate_scalar_children(expression);
+    }
+    if !is_predicate(expression) {
+        return Some("scalar expression is not valid in predicate context".to_owned());
+    }
+    validate_predicate_children(expression)
+}
+
+pub(crate) fn function_argument_context(name: &Name, index: usize) -> ExpressionContext {
+    if index == 0 && name.parts.len() == 1 && name.parts[0].text.eq_ignore_ascii_case("IIF") {
+        ExpressionContext::Predicate
+    } else {
+        ExpressionContext::Scalar
+    }
+}
+
+fn validate_scalar_children(expression: &Expression) -> Option<String> {
+    match expression {
+        Expression::Literal(_)
+        | Expression::Name(_)
+        | Expression::Variable { .. }
+        | Expression::Wildcard { .. }
+        | Expression::Subquery { .. } => None,
+        Expression::Unary { operand, .. }
+        | Expression::Parenthesized {
+            expression: operand,
+            ..
+        } => expression_context_error(operand, ExpressionContext::Scalar),
+        Expression::Binary { left, right, .. }
+        | Expression::AtTimeZone {
+            expression: left,
+            time_zone: right,
+            ..
+        } => expression_context_error(left, ExpressionContext::Scalar)
+            .or_else(|| expression_context_error(right, ExpressionContext::Scalar)),
+        Expression::Function(function) => function
+            .arguments
+            .iter()
+            .enumerate()
+            .find_map(|(index, argument)| {
+                expression_context_error(argument, function_argument_context(&function.name, index))
+            })
+            .or_else(|| {
+                function.over.as_ref().and_then(|window| {
+                    window
+                        .partition_by
+                        .iter()
+                        .chain(window.order_by.iter().map(|item| &item.expression))
+                        .find_map(|expression| {
+                            expression_context_error(expression, ExpressionContext::Scalar)
+                        })
+                })
+            }),
+        Expression::Case {
+            operand,
+            branches,
+            else_result,
+            ..
+        } => operand
+            .as_deref()
+            .and_then(|operand| expression_context_error(operand, ExpressionContext::Scalar))
+            .or_else(|| {
+                branches.iter().find_map(|branch| {
+                    expression_context_error(
+                        &branch.condition,
+                        if operand.is_some() {
+                            ExpressionContext::Scalar
+                        } else {
+                            ExpressionContext::Predicate
+                        },
+                    )
+                    .or_else(|| expression_context_error(&branch.result, ExpressionContext::Scalar))
+                })
+            })
+            .or_else(|| {
+                else_result
+                    .as_deref()
+                    .and_then(|result| expression_context_error(result, ExpressionContext::Scalar))
+            }),
+        Expression::Cast(cast) => {
+            expression_context_error(&cast.expression, ExpressionContext::Scalar)
+                .or_else(|| {
+                    cast.data_type.arguments.iter().find_map(|argument| {
+                        expression_context_error(argument, ExpressionContext::Scalar)
+                    })
+                })
+                .or_else(|| {
+                    cast.style.as_deref().and_then(|style| {
+                        expression_context_error(style, ExpressionContext::Scalar)
+                    })
+                })
+        }
+        Expression::Collate { expression, .. } => {
+            expression_context_error(expression, ExpressionContext::Scalar)
+        }
+        Expression::Is { .. }
+        | Expression::IsDistinctFrom { .. }
+        | Expression::In { .. }
+        | Expression::Between { .. }
+        | Expression::Like { .. }
+        | Expression::Exists { .. }
+        | Expression::Match { .. } => unreachable!("predicate root was rejected"),
+    }
+}
+
+fn validate_predicate_children(expression: &Expression) -> Option<String> {
+    match expression {
+        Expression::Parenthesized { expression, .. } => {
+            expression_context_error(expression, ExpressionContext::Predicate)
+        }
+        Expression::Unary {
+            operator: UnaryOperator::Not,
+            operand,
+            ..
+        } => expression_context_error(operand, ExpressionContext::Predicate),
+        Expression::Binary {
+            operator: BinaryOperator::Or | BinaryOperator::And,
+            left,
+            right,
+            ..
+        } => expression_context_error(left, ExpressionContext::Predicate)
+            .or_else(|| expression_context_error(right, ExpressionContext::Predicate)),
+        Expression::Binary { left, right, .. } => {
+            expression_context_error(left, ExpressionContext::Scalar)
+                .or_else(|| expression_context_error(right, ExpressionContext::Scalar))
+        }
+        Expression::Is {
+            expression, value, ..
+        } => expression_context_error(expression, ExpressionContext::Scalar)
+            .or_else(|| expression_context_error(value, ExpressionContext::Scalar)),
+        Expression::IsDistinctFrom { left, right, .. } => {
+            expression_context_error(left, ExpressionContext::Scalar)
+                .or_else(|| expression_context_error(right, ExpressionContext::Scalar))
+        }
+        Expression::In {
+            expression, values, ..
+        } => {
+            expression_context_error(expression, ExpressionContext::Scalar).or_else(|| match values
+            {
+                tsql_model::InValues::Expressions(values) => values
+                    .iter()
+                    .find_map(|value| expression_context_error(value, ExpressionContext::Scalar)),
+                tsql_model::InValues::Subquery(_) => None,
+            })
+        }
+        Expression::Between {
+            expression,
+            lower,
+            upper,
+            ..
+        } => expression_context_error(expression, ExpressionContext::Scalar)
+            .or_else(|| expression_context_error(lower, ExpressionContext::Scalar))
+            .or_else(|| expression_context_error(upper, ExpressionContext::Scalar)),
+        Expression::Like {
+            expression,
+            pattern,
+            escape,
+            ..
+        } => expression_context_error(expression, ExpressionContext::Scalar)
+            .or_else(|| expression_context_error(pattern, ExpressionContext::Scalar))
+            .or_else(|| {
+                escape
+                    .as_deref()
+                    .and_then(|escape| expression_context_error(escape, ExpressionContext::Scalar))
+            }),
+        Expression::Function(function) => {
+            function
+                .arguments
+                .iter()
+                .enumerate()
+                .find_map(|(index, argument)| {
+                    expression_context_error(
+                        argument,
+                        function_argument_context(&function.name, index),
+                    )
+                })
+        }
+        Expression::Exists { .. } | Expression::Match { .. } => None,
+        _ => unreachable!("predicate classification is exhaustive"),
+    }
 }
 
 pub(super) fn validate_tokens(source: &Source, tokens: &[Token]) -> Result<(), EngineError> {

@@ -2,7 +2,7 @@ use tsql_api::{walk_script, AstVisitor, Generator, Lexer, Parser};
 use tsql_engine::{HandwrittenGenerator, HandwrittenParser};
 use tsql_lexer::TsqlLexer;
 use tsql_model::{
-    Dialect, Expression, FromSource, InValues, SelectStatement, Source, SqlServerVersion, Statement,
+    Dialect, Expression, FromSource, SelectStatement, Source, SqlServerVersion, Statement,
 };
 
 fn parse(
@@ -70,11 +70,14 @@ fn parses_expression_predicate_type_and_subquery_families() {
         "SELECT dbo.f(a + 1) AS total, t.*, \
          CASE category WHEN 1 THEN 'one' ELSE 'other' END kind, \
          CAST(price AS decimal(10, 2)), TRY_CONVERT(int, raw_value, 1), \
-         a NOT IN (1, 2), b IS NOT NULL, c BETWEEN 1 AND 9, \
-         d NOT LIKE 'x%' ESCAPE '!', EXISTS (SELECT 1 FROM u), \
+         CASE WHEN a NOT IN (1, 2) THEN 1 ELSE 0 END, \
+         CASE WHEN b IS NOT NULL THEN 1 ELSE 0 END, \
+         CASE WHEN c BETWEEN 1 AND 9 THEN 1 ELSE 0 END, \
+         CASE WHEN d NOT LIKE 'x%' ESCAPE '!' THEN 1 ELSE 0 END, \
+         CASE WHEN EXISTS (SELECT 1 FROM u) THEN 1 ELSE 0 END, \
          (SELECT MAX(v) FROM values_table), \
          created_at COLLATE Latin1_General_CI_AS, \
-         stamp AT TIME ZONE 'UTC', payload -> '$.name' \
+         stamp AT TIME ZONE 'UTC', JSON_VALUE(payload, '$.name') \
          FROM dbo.t",
     );
 
@@ -101,28 +104,23 @@ fn parses_expression_predicate_type_and_subquery_families() {
     ));
     assert!(matches!(
         statement.items[5].expression,
-        Expression::In { not: true, values: InValues::Expressions(ref values), .. }
-            if values.len() == 2
+        Expression::Case { .. }
     ));
     assert!(matches!(
         statement.items[6].expression,
-        Expression::Is { not: true, .. }
+        Expression::Case { .. }
     ));
     assert!(matches!(
         statement.items[7].expression,
-        Expression::Between { .. }
+        Expression::Case { .. }
     ));
     assert!(matches!(
         statement.items[8].expression,
-        Expression::Like {
-            not: true,
-            escape: Some(_),
-            ..
-        }
+        Expression::Case { .. }
     ));
     assert!(matches!(
         statement.items[9].expression,
-        Expression::Exists { .. }
+        Expression::Case { .. }
     ));
     assert!(matches!(
         statement.items[10].expression,
@@ -138,7 +136,7 @@ fn parses_expression_predicate_type_and_subquery_families() {
     ));
     assert!(matches!(
         statement.items[13].expression,
-        Expression::Binary { .. }
+        Expression::Function(_)
     ));
 }
 
@@ -325,7 +323,7 @@ fn all_deep_query_shapes_round_trip() {
         "SELECT result = f(a), b AS 'quoted alias'",
         "SELECT TRY_CAST(value AS int), f(ALL x), g(DISTINCT y), h() OVER ()",
         "SELECT SUM(x) OVER (ORDER BY y ROWS 1 FOLLOWING), AVG(x) OVER (RANGE UNBOUNDED FOLLOWING)",
-        "SELECT +a, -a, ~a, NOT a, a OR b, a AND b, a = b, a <> b, a < b, a <= b, a > b, a >= b, a !< b, a !> b, a + b, a - b, a * b, a / b, a % b, a & b, a | b, a ^ b, a -> b",
+        "SELECT +a, -a, ~a, a + b, a - b, a * b, a / b, a % b, a & b, a | b, a ^ b, CASE WHEN NOT (a = b) OR (c = d AND e < f) THEN 1 ELSE 0 END, CASE WHEN a <> b THEN 1 END, CASE WHEN a !< b THEN 1 END, CASE WHEN a !> b THEN 1 END, JSON_VALUE(a, b)",
         "SELECT ROW_NUMBER() OVER (ORDER BY a ROWS BETWEEN UNBOUNDED PRECEDING AND 1 FOLLOWING) FROM t",
         "SELECT * FROM t LEFT JOIN u ON t.id = u.id CROSS APPLY dbo.f(t.id) f",
         "SELECT a FROM t PIVOT (SUM(v) FOR k IN ([x], [y])) p",

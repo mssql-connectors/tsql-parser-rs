@@ -141,7 +141,7 @@ fn expression_dml_and_cursor_variants_cover_remaining_dispatch_branches() {
         "SELECT CAST(1 AS JSON), CAST(1 AS vector(3, float32))",
         "SELECT f(ALL 1), f(DISTINCT 2), f(), t.* FROM dbo.t AS t",
         "SELECT OPENROWSET(BULK 'file.dat', SINGLE_CLOB) bulk_value",
-        "SELECT 1 NOT IN (2), 1 NOT BETWEEN 2 AND 3, 1 NOT LIKE 'x', NOT EXISTS(SELECT 1), 1 IS NULL",
+        "SELECT 1 WHERE 1 NOT IN (2) AND 1 NOT BETWEEN 2 AND 3 AND 1 NOT LIKE 'x' AND NOT EXISTS(SELECT 1) AND 1 IS NULL",
         "SELECT SUM(value) OVER (PARTITION BY kind ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM dbo.t",
         "UPDATE @target SET a /= 2, b %= 3, c &= 4, d |= 5, e ^= 6",
         "UPDATE dbo.t SET a = DEFAULT WHERE id = 1",

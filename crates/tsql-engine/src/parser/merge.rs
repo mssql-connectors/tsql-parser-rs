@@ -35,7 +35,7 @@ impl ParserState<'_> {
         if self.expect_keyword("ON").is_none() {
             return Ok(self.recover_statement(start));
         }
-        let Some(on) = self.parse_expression(0)? else {
+        let Some(on) = self.parse_predicate_expression()? else {
             return Ok(self.recover_statement(start));
         };
 
@@ -102,7 +102,7 @@ impl ParserState<'_> {
             return Ok(None);
         };
         let condition = if self.take_keyword("AND").is_some() {
-            let expression = self.parse_expression(0)?;
+            let expression = self.parse_predicate_expression()?;
             if expression.is_none() {
                 return Ok(None);
             }
