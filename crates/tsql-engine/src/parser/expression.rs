@@ -7,10 +7,10 @@ use tsql_model::{
 };
 
 use super::validation::{
-    expression_context_error, function_argument_context, function_contract_error,
+    expression_context_error, function_children_context_error, function_contract_error,
     sql_server_2025_function, ExpressionContext, FunctionContext,
 };
-use super::{ParserState, EXPECTED_EXPRESSION, INVALID_EXPRESSION_CONTEXT};
+use super::{ParserState, EXPECTED_EXPRESSION};
 
 impl ParserState<'_> {
     pub(super) fn parse_expression(
@@ -76,8 +76,8 @@ impl ParserState<'_> {
     ) -> Result<Option<Expression>, EngineError> {
         let expression = self.parse_expression(minimum_precedence)?;
         if let Some(expression) = &expression {
-            if let Some(message) = expression_context_error(expression, context) {
-                self.error(INVALID_EXPRESSION_CONTEXT, message, expression.span());
+            if let Some(error) = expression_context_error(expression, context) {
+                self.error(error.code, error.message, expression.span());
             }
         }
         Ok(expression)
@@ -276,7 +276,7 @@ impl ParserState<'_> {
                 .parse_name("full-text PROPERTY column")
                 .unwrap_or_else(|| self.missing_full_text_name());
             self.expect_punctuation(",");
-            let Some(property) = self.parse_scalar_expression(0)? else {
+            let Some(property) = self.parse_expression(0)? else {
                 return Ok(None);
             };
             self.expect_punctuation(")");
@@ -305,14 +305,14 @@ impl ParserState<'_> {
         };
 
         self.expect_punctuation(",");
-        let Some(search) = self.parse_scalar_expression(0)? else {
+        let Some(search) = self.parse_expression(0)? else {
             return Ok(None);
         };
         let language = if self.take_punctuation(",").is_some() {
             if self.take_word("LANGUAGE").is_none() {
                 self.expected_token("LANGUAGE", self.current().span);
             }
-            self.parse_scalar_expression(0)?.map(Box::new)
+            self.parse_expression(0)?.map(Box::new)
         } else {
             None
         };
@@ -701,10 +701,7 @@ impl ParserState<'_> {
             }
         } else if !self.at_punctuation(")") {
             loop {
-                let argument = match function_argument_context(&name, arguments.len()) {
-                    ExpressionContext::Scalar => self.parse_scalar_expression(0)?,
-                    ExpressionContext::Predicate => self.parse_predicate_expression()?,
-                };
+                let argument = self.parse_expression(0)?;
                 let Some(argument) = argument else {
                     break;
                 };
@@ -734,13 +731,22 @@ impl ParserState<'_> {
             function.over = Some(Box::new(self.parse_window_specification()?));
             function.span.end = function.over.as_ref().expect("OVER parsed").span.end;
         }
-        if let Some(message) = function_contract_error(&function, Some(context)) {
-            self.error(super::EXPECTED_TOKEN, message, function.span);
-        }
+        self.validate_function_children(&function, context);
         if function.span.start > function.name.span.start {
             function.span.start = function.name.span.start;
         }
         Ok(Some(Expression::Function(function)))
+    }
+
+    fn validate_function_children(&mut self, function: &FunctionCall, context: FunctionContext) {
+        if let Some(message) = function_contract_error(function, Some(context)) {
+            self.error(super::EXPECTED_TOKEN, message, function.span);
+        }
+        if context == FunctionContext::Table {
+            if let Some(error) = function_children_context_error(function) {
+                self.error(error.code, error.message, function.span);
+            }
+        }
     }
 
     fn parse_window_specification(&mut self) -> Result<WindowSpecification, EngineError> {

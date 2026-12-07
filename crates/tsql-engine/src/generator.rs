@@ -1197,8 +1197,8 @@ fn render_declare(statement: &tsql_model::DeclareStatement) -> Result<String, En
 
 fn render_data_type(data_type: &tsql_model::DataType) -> Result<String, EngineError> {
     for argument in &data_type.arguments {
-        if let Some(message) = expression_context_error(argument, ExpressionContext::Scalar) {
-            return Err(EngineError::InvalidInput(message));
+        if let Some(error) = expression_context_error(argument, ExpressionContext::Scalar) {
+            return Err(EngineError::InvalidInput(error.message));
         }
     }
     render_data_type_validated(data_type)
@@ -2279,15 +2279,15 @@ fn render_expression(
     expression: &Expression,
     parent_precedence: u8,
 ) -> Result<String, EngineError> {
-    if let Some(message) = expression_context_error(expression, ExpressionContext::Scalar) {
-        return Err(EngineError::InvalidInput(message));
+    if let Some(error) = expression_context_error(expression, ExpressionContext::Scalar) {
+        return Err(EngineError::InvalidInput(error.message));
     }
     render_expression_validated(expression, parent_precedence, ExpressionContext::Scalar)
 }
 
 fn render_predicate_expression(expression: &Expression) -> Result<String, EngineError> {
-    if let Some(message) = expression_context_error(expression, ExpressionContext::Predicate) {
-        return Err(EngineError::InvalidInput(message));
+    if let Some(error) = expression_context_error(expression, ExpressionContext::Predicate) {
+        return Err(EngineError::InvalidInput(error.message));
     }
     render_expression_validated(expression, 0, ExpressionContext::Predicate)
 }
@@ -2680,8 +2680,8 @@ fn render_function(
     function: &FunctionCall,
     context: FunctionContext,
 ) -> Result<String, EngineError> {
-    if let Some(message) = crate::parser::validation::function_children_context_error(function) {
-        return Err(EngineError::InvalidInput(message));
+    if let Some(error) = crate::parser::validation::function_children_context_error(function) {
+        return Err(EngineError::InvalidInput(error.message));
     }
     render_function_validated(function, context)
 }

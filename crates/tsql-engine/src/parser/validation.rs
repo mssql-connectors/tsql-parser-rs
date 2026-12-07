@@ -1,6 +1,7 @@
 use tsql_api::EngineError;
 use tsql_model::{
-    BinaryOperator, Expression, FunctionCall, Name, Source, Span, Token, TokenKind, UnaryOperator,
+    BinaryOperator, Expression, FunctionCall, LiteralKind, Name, Source, Span, Token, TokenKind,
+    UnaryOperator,
 };
 
 #[cfg(test)]
@@ -28,6 +29,19 @@ pub(crate) enum FunctionContext {
 pub(crate) enum ExpressionContext {
     Scalar,
     Predicate,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ExpressionValidationError {
+    pub(crate) code: &'static str,
+    pub(crate) message: String,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum FullTextOperandRole {
+    Property,
+    Search,
+    Language,
 }
 
 impl FunctionContract {
@@ -173,7 +187,7 @@ fn is_predicate_atom(expression: &Expression) -> bool {
 pub(crate) fn expression_context_error(
     expression: &Expression,
     context: ExpressionContext,
-) -> Option<String> {
+) -> Option<ExpressionValidationError> {
     #[cfg(test)]
     CONTEXT_VALIDATION_VISITS.with(|visits| visits.set(visits.get().saturating_add(1)));
     if let Expression::Parenthesized { expression, .. } = expression {
@@ -181,12 +195,18 @@ pub(crate) fn expression_context_error(
     }
     if context == ExpressionContext::Scalar {
         if is_predicate_atom(expression) {
-            return Some("predicate expression is not valid in scalar context".to_owned());
+            return Some(ExpressionValidationError {
+                code: super::INVALID_EXPRESSION_CONTEXT,
+                message: "predicate expression is not valid in scalar context".to_owned(),
+            });
         }
         return validate_scalar_children(expression);
     }
     if !is_predicate_atom(expression) {
-        return Some("scalar expression is not valid in predicate context".to_owned());
+        return Some(ExpressionValidationError {
+            code: super::INVALID_EXPRESSION_CONTEXT,
+            message: "scalar expression is not valid in predicate context".to_owned(),
+        });
     }
     validate_predicate_children(expression)
 }
@@ -209,7 +229,9 @@ pub(crate) fn function_argument_context(name: &Name, index: usize) -> Expression
     }
 }
 
-pub(crate) fn function_children_context_error(function: &FunctionCall) -> Option<String> {
+pub(crate) fn function_children_context_error(
+    function: &FunctionCall,
+) -> Option<ExpressionValidationError> {
     function
         .arguments
         .iter()
@@ -246,24 +268,69 @@ pub(crate) fn function_children_context_error(function: &FunctionCall) -> Option
         })
 }
 
-fn full_text_children_context_error(predicate: &tsql_model::FullTextPredicate) -> Option<String> {
+fn full_text_children_context_error(
+    predicate: &tsql_model::FullTextPredicate,
+) -> Option<ExpressionValidationError> {
     let target_error = match &predicate.target {
         tsql_model::FullTextTarget::Property { property, .. } => {
-            expression_context_error(property, ExpressionContext::Scalar)
+            full_text_operand_error(property, FullTextOperandRole::Property)
         }
         _ => None,
     };
     target_error
-        .or_else(|| expression_context_error(&predicate.search, ExpressionContext::Scalar))
+        .or_else(|| full_text_operand_error(&predicate.search, FullTextOperandRole::Search))
         .or_else(|| {
-            predicate
-                .language
-                .as_deref()
-                .and_then(|language| expression_context_error(language, ExpressionContext::Scalar))
+            predicate.language.as_deref().and_then(|language| {
+                full_text_operand_error(language, FullTextOperandRole::Language)
+            })
         })
 }
 
-fn validate_scalar_children(expression: &Expression) -> Option<String> {
+fn full_text_operand_error(
+    expression: &Expression,
+    role: FullTextOperandRole,
+) -> Option<ExpressionValidationError> {
+    let valid = match role {
+        FullTextOperandRole::Property => matches!(
+            expression,
+            Expression::Literal(tsql_model::Literal {
+                kind: LiteralKind::String,
+                ..
+            })
+        ),
+        FullTextOperandRole::Search => matches!(
+            expression,
+            Expression::Literal(tsql_model::Literal {
+                kind: LiteralKind::String,
+                ..
+            }) | Expression::Variable { .. }
+        ),
+        FullTextOperandRole::Language => matches!(
+            expression,
+            Expression::Literal(tsql_model::Literal {
+                kind: LiteralKind::Number | LiteralKind::Binary | LiteralKind::String,
+                ..
+            }) | Expression::Variable { .. }
+        ),
+    };
+    (!valid).then(|| ExpressionValidationError {
+        code: super::INVALID_FULL_TEXT_OPERAND,
+        message: match role {
+            FullTextOperandRole::Property => {
+                "full-text PROPERTY requires a string literal".to_owned()
+            }
+            FullTextOperandRole::Search => {
+                "full-text search text requires a string literal or variable".to_owned()
+            }
+            FullTextOperandRole::Language => {
+                "full-text LANGUAGE requires a string, integer, hexadecimal literal, or variable"
+                    .to_owned()
+            }
+        },
+    })
+}
+
+fn validate_scalar_children(expression: &Expression) -> Option<ExpressionValidationError> {
     match expression {
         Expression::Literal(_)
         | Expression::Name(_)
@@ -336,7 +403,7 @@ fn validate_scalar_children(expression: &Expression) -> Option<String> {
     }
 }
 
-fn validate_predicate_children(expression: &Expression) -> Option<String> {
+fn validate_predicate_children(expression: &Expression) -> Option<ExpressionValidationError> {
     match expression {
         Expression::Parenthesized { expression, .. } => {
             expression_context_error(expression, ExpressionContext::Predicate)

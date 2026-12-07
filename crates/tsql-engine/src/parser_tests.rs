@@ -1,10 +1,45 @@
 use tsql_api::{EngineError, LexOutput, Lexer, ParseOutput, Parser};
+use tsql_lexer::TsqlLexer;
 use tsql_model::{
     BinaryOperator, Diagnostic, Dialect, Expression, LiteralKind, Source, Span, SqlServerVersion,
     Statement, Token, TokenKind, Trivia, TriviaKind, UnaryOperator,
 };
 
 use super::{HandwrittenParser, ParserState};
+
+#[test]
+fn nested_function_context_validation_is_linear_during_parsing() {
+    for depth in [8, 16, 32] {
+        let sql = format!("SELECT {}1{}", "ABS(".repeat(depth), ")".repeat(depth));
+        let source = Source::new("nested-function-count", "query.sql", sql);
+        let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
+        let lexed = TsqlLexer
+            .lex(&source, &dialect)
+            .expect("nested functions lex");
+        super::validation::reset_context_validation_visits();
+        let parsed = HandwrittenParser
+            .parse(&source, &dialect, lexed)
+            .expect("nested functions parse");
+        assert_eq!(parsed.diagnostics, []);
+        assert_eq!(super::validation::context_validation_visits(), depth + 1);
+    }
+
+    let source = Source::new(
+        "nested-table-function-count",
+        "query.sql",
+        "SELECT * FROM OPENJSON(ABS(ABS(1))) AS j",
+    );
+    let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
+    let lexed = TsqlLexer
+        .lex(&source, &dialect)
+        .expect("nested table function lexes");
+    super::validation::reset_context_validation_visits();
+    let parsed = HandwrittenParser
+        .parse(&source, &dialect, lexed)
+        .expect("nested table function parses");
+    assert_eq!(parsed.diagnostics, []);
+    assert_eq!(super::validation::context_validation_visits(), 4);
+}
 
 fn parse(sql: &str, tokens: &[(&str, TokenKind)]) -> Result<ParseOutput, EngineError> {
     let source = Source::new("parser-test", "query.sql", sql);

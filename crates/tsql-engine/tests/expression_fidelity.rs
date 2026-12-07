@@ -3,8 +3,8 @@ use tsql_differential::ExpressionFingerprint;
 use tsql_engine::{HandwrittenGenerator, HandwrittenParser};
 use tsql_lexer::TsqlLexer;
 use tsql_model::{
-    BinaryOperator, Dialect, Expression, SelectStatement, Source, Span, SqlServerVersion,
-    Statement, WindowFrameUnit,
+    BinaryOperator, Dialect, Expression, LiteralKind, SelectStatement, Source, Span,
+    SqlServerVersion, Statement, WindowFrameUnit,
 };
 
 fn parse(
@@ -147,10 +147,13 @@ fn iif_uses_argument_specific_predicate_and_scalar_contexts() {
 fn full_text_functions_are_predicates_not_arbitrary_scalar_conditions() {
     for call in [
         "CONTAINS(body, 'word')",
+        "CONTAINS(body, @search)",
+        "CONTAINS(body, 'word', LANGUAGE @lcid)",
         "CONTAINS((Title, Body), 'word', LANGUAGE 1033)",
         "CONTAINS(dbo.docs.*, 'word')",
         "CONTAINS(PROPERTY(body, 'Title'), 'word')",
         "FREETEXT(body, 'phrase words')",
+        "FREETEXT(body, @search)",
         "FREETEXT((Title, Body), 'phrase words', LANGUAGE 'English')",
         "FREETEXT(*, 'phrase words')",
     ] {
@@ -242,13 +245,44 @@ fn full_text_functions_are_predicates_not_arbitrary_scalar_conditions() {
             "SELECT 1 FROM dbo.docs WHERE FREETEXT(body, 'word') OVER ()",
             "does not accept an OVER clause",
         ),
+        (
+            "SELECT 1 FROM dbo.docs WHERE CONTAINS(body, *)",
+            "full-text search text requires a string literal or variable",
+        ),
+        (
+            "SELECT 1 FROM dbo.docs WHERE CONTAINS(PROPERTY(body, *), 'word')",
+            "full-text PROPERTY requires a string literal",
+        ),
+        (
+            "SELECT 1 FROM dbo.docs WHERE CONTAINS(PROPERTY(body, @property), 'word')",
+            "full-text PROPERTY requires a string literal",
+        ),
+        (
+            "SELECT 1 FROM dbo.docs WHERE FREETEXT(body, 'a' + 'b')",
+            "full-text search text requires a string literal or variable",
+        ),
+        (
+            "SELECT 1 FROM dbo.docs WHERE FREETEXT(body, 'word', LANGUAGE 1033 + 1)",
+            "full-text LANGUAGE requires a string, integer, hexadecimal literal, or variable",
+        ),
     ] {
         let (_, diagnostics) =
             parse(sql, SqlServerVersion::SqlServer2025).expect("malformed full-text recovers");
+        let operand_error = matches!(
+            expected,
+            "full-text PROPERTY requires a string literal"
+                | "full-text search text requires a string literal or variable"
+                | "full-text LANGUAGE requires a string, integer, hexadecimal literal, or variable"
+        );
         assert!(
-            diagnostics
-                .iter()
-                .any(|diagnostic| diagnostic.message.contains(expected)),
+            diagnostics.iter().any(|diagnostic| {
+                if operand_error {
+                    diagnostic.code == "PARSER_INVALID_FULL_TEXT_OPERAND"
+                        && diagnostic.message == expected
+                } else {
+                    diagnostic.message.contains(expected)
+                }
+            }),
             "expected `{expected}` for {sql}: {diagnostics:?}"
         );
     }
@@ -292,7 +326,7 @@ fn full_text_functions_are_predicates_not_arbitrary_scalar_conditions() {
             &Dialect::sql_server(SqlServerVersion::SqlServer2025)
         ),
         Err(EngineError::InvalidInput(message))
-            if message == "predicate expression is not valid in scalar context"
+            if message == "full-text PROPERTY requires a string literal"
     ));
 
     let generic = select("SELECT placeholder(body, 'word')");
@@ -316,6 +350,88 @@ fn full_text_functions_are_predicates_not_arbitrary_scalar_conditions() {
         Err(EngineError::InvalidInput(message))
             if message == "full-text predicates require typed full-text syntax"
     ));
+}
+
+#[test]
+fn generator_rejects_invalid_manual_full_text_operands() {
+    let cases = [
+        (
+            "SELECT 1 FROM dbo.docs WHERE CONTAINS(body, 'word')",
+            FullTextOperandMutation::Search,
+            "full-text search text requires a string literal or variable",
+        ),
+        (
+            "SELECT 1 FROM dbo.docs WHERE CONTAINS(PROPERTY(body, 'Title'), 'word')",
+            FullTextOperandMutation::Property,
+            "full-text PROPERTY requires a string literal",
+        ),
+        (
+            "SELECT 1 FROM dbo.docs WHERE FREETEXT(body, 'word', LANGUAGE 1033)",
+            FullTextOperandMutation::Language,
+            "full-text LANGUAGE requires a string, integer, hexadecimal literal, or variable",
+        ),
+    ];
+
+    for (sql, mutation, expected) in cases {
+        let (mut script, diagnostics) =
+            parse(sql, SqlServerVersion::SqlServer2025).expect("full-text template parses");
+        assert_eq!(diagnostics, []);
+        let Statement::Select(select) = &mut script.batches[0].statements[0] else {
+            panic!("expected SELECT");
+        };
+        let Some(Expression::FullTextPredicate(predicate)) = &mut select.where_clause else {
+            panic!("expected full-text predicate");
+        };
+        match mutation {
+            FullTextOperandMutation::Search => {
+                *predicate.search = Expression::Wildcard {
+                    qualifier: None,
+                    span: Span::empty(0),
+                };
+            }
+            FullTextOperandMutation::Property => {
+                let tsql_model::FullTextTarget::Property { property, .. } = &mut predicate.target
+                else {
+                    panic!("expected PROPERTY target");
+                };
+                **property = Expression::Variable {
+                    text: "@property".to_owned(),
+                    span: Span::empty(0),
+                };
+            }
+            FullTextOperandMutation::Language => {
+                let language = predicate.language.as_mut().expect("LANGUAGE");
+                **language = Expression::Binary {
+                    left: Box::new(Expression::Literal(tsql_model::Literal {
+                        kind: LiteralKind::Number,
+                        text: "1033".to_owned(),
+                        span: Span::empty(0),
+                    })),
+                    operator: BinaryOperator::Add,
+                    right: Box::new(Expression::Literal(tsql_model::Literal {
+                        kind: LiteralKind::Number,
+                        text: "1".to_owned(),
+                        span: Span::empty(0),
+                    })),
+                    span: Span::empty(0),
+                };
+            }
+        }
+        assert!(matches!(
+            HandwrittenGenerator.generate(
+                &script,
+                &Dialect::sql_server(SqlServerVersion::SqlServer2025)
+            ),
+            Err(EngineError::InvalidInput(message)) if message == expected
+        ));
+    }
+}
+
+#[derive(Clone, Copy)]
+enum FullTextOperandMutation {
+    Search,
+    Property,
+    Language,
 }
 
 #[test]
@@ -530,6 +646,26 @@ fn regexp_and_vector_functions_enforce_call_context() {
         Err(EngineError::InvalidInput(message))
             if message.contains("cannot be used as a table-valued function")
     ));
+}
+
+#[test]
+fn table_function_arguments_are_validated_once_at_the_source_root() {
+    let (_, diagnostics) = parse(
+        "SELECT * FROM OPENJSON(a = b) AS j",
+        SqlServerVersion::SqlServer2025,
+    )
+    .expect("table function predicate argument recovers");
+    assert!(diagnostics.iter().any(|diagnostic| {
+        diagnostic.code == "PARSER_INVALID_EXPRESSION_CONTEXT"
+            && diagnostic.message == "predicate expression is not valid in scalar context"
+    }));
+
+    let (_, diagnostics) = parse(
+        "SELECT * FROM OPENJSON(ABS(ABS(1))) AS j",
+        SqlServerVersion::SqlServer2025,
+    )
+    .expect("nested table argument parses");
+    assert_eq!(diagnostics, []);
 }
 
 #[test]
