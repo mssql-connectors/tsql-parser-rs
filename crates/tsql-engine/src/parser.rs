@@ -10,7 +10,7 @@ mod merge;
 mod procedural;
 mod select;
 mod specialized;
-mod validation;
+pub(crate) mod validation;
 
 pub(super) const EXPECTED_EXPRESSION: &str = "PARSER_EXPECTED_EXPRESSION";
 pub(super) const EXPECTED_TOKEN: &str = "PARSER_EXPECTED_TOKEN";

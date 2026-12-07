@@ -1352,7 +1352,7 @@ fn count_expression_names(expression: &Expression) -> usize {
         | Expression::Match { .. } => 0,
         Expression::Unary { operand, .. } => count_expression_names(operand),
         Expression::Parenthesized { expression, .. } => count_expression_names(expression),
-        Expression::Binary { left, right, .. } => {
+        Expression::Binary { left, right, .. } | Expression::IsDistinctFrom { left, right, .. } => {
             count_expression_names(left) + count_expression_names(right)
         }
         Expression::Function(function) => {
@@ -2122,7 +2122,7 @@ fn invalidate_expression_name(expression: &mut Expression, target: &mut usize) -
             expression: operand,
             ..
         } => invalidate_expression_name(operand, target),
-        Expression::Binary { left, right, .. } => {
+        Expression::Binary { left, right, .. } | Expression::IsDistinctFrom { left, right, .. } => {
             invalidate_expression_name(left, target) || invalidate_expression_name(right, target)
         }
         Expression::Function(function) => {

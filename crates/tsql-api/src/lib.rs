@@ -1285,7 +1285,7 @@ fn walk_expression(visitor: &mut dyn AstVisitor, expression: &Expression) {
             ..
         } => walk_name(visitor, qualifier),
         Expression::Unary { operand, .. } => walk_expression(visitor, operand),
-        Expression::Binary { left, right, .. } => {
+        Expression::Binary { left, right, .. } | Expression::IsDistinctFrom { left, right, .. } => {
             walk_expression(visitor, left);
             walk_expression(visitor, right);
         }

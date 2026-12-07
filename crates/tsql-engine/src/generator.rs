@@ -1,4 +1,4 @@
-use tsql_api::{EngineError, Generator};
+use tsql_api::{walk_script, AstVisitor, EngineError, Generator};
 use tsql_model::{
     Alias, Assignment, AssignmentOperator, Batch, BinaryOperator, ColumnDefinition, CursorAction,
     CursorOption, CursorStatement, CursorType, DdlAction, DdlObject, DdlOption, DdlStatement,
@@ -13,6 +13,8 @@ use tsql_model::{
     UnaryOperator, UpdateStatement, ViewDefinition, WaitForKind, WindowFrameBound,
     WindowFrameDirection, WindowFrameUnit, WindowSpecification, WithClause,
 };
+
+use crate::parser::validation::FunctionContext;
 
 macro_rules! try_render {
     ($expression:expr) => {
@@ -40,16 +42,108 @@ impl Generator for HandwrittenGenerator {
 
     fn generate(&self, script: &Script, dialect: &Dialect) -> Result<String, EngineError> {
         crate::parser::validate_dialect(dialect)?;
+        validate_expression_features(script, dialect)?;
         let mut output = String::new();
         for batch in &script.batches {
             let rendered = render_batch(batch)?;
             if !output.is_empty() && !rendered.is_empty() {
                 output.push('\n');
             }
+
             output.push_str(&rendered);
         }
         Ok(output)
     }
+}
+
+fn validate_expression_features(script: &Script, dialect: &Dialect) -> Result<(), EngineError> {
+    struct Validator {
+        version: tsql_model::SqlServerVersion,
+        error: Option<EngineError>,
+    }
+
+    impl AstVisitor for Validator {
+        fn visit_data_type(&mut self, data_type: &tsql_model::DataType) {
+            if self.version == tsql_model::SqlServerVersion::SqlServer2022
+                && data_type.name.parts.last().is_some_and(|part| {
+                    part.text.eq_ignore_ascii_case("JSON")
+                        || part.text.eq_ignore_ascii_case("VECTOR")
+                })
+            {
+                self.error = Some(EngineError::Unsupported(
+                    "native JSON or VECTOR data type in SQL Server 2022",
+                ));
+            }
+        }
+
+        fn visit_expression(&mut self, expression: &Expression) {
+            if self.error.is_some() {
+                return;
+            }
+            match expression {
+                Expression::Binary {
+                    operator: BinaryOperator::JsonExtract | BinaryOperator::JsonExtractText,
+                    ..
+                } if self.version == tsql_model::SqlServerVersion::SqlServer2022 => {
+                    self.error = Some(EngineError::Unsupported(
+                        "JSON extraction operator in SQL Server 2022",
+                    ));
+                }
+                Expression::Function(function) => {
+                    if function.name.parts.len() == 1
+                        && function.name.parts[0]
+                            .text
+                            .eq_ignore_ascii_case("VECTOR_SEARCH")
+                    {
+                        self.error = Some(EngineError::Unsupported(
+                            if self.version == tsql_model::SqlServerVersion::SqlServer2022 {
+                                "vector function in SQL Server 2022"
+                            } else {
+                                "VECTOR_SEARCH named-argument table-valued function"
+                            },
+                        ));
+                        return;
+                    }
+                    if self.version == tsql_model::SqlServerVersion::SqlServer2022 {
+                        if let Some(contract) =
+                            crate::parser::validation::sql_server_2025_function(&function.name)
+                        {
+                            self.error = Some(EngineError::Unsupported(
+                                if contract.display_name.starts_with("REGEXP_") {
+                                    "regular-expression function in SQL Server 2022"
+                                } else {
+                                    "vector function in SQL Server 2022"
+                                },
+                            ));
+                            return;
+                        }
+                    }
+                    if let Some(message) =
+                        crate::parser::validation::function_contract_error(function, None)
+                    {
+                        self.error = Some(EngineError::InvalidInput(message));
+                    } else if function
+                        .over
+                        .as_ref()
+                        .and_then(|window| window.rows.as_ref())
+                        .is_some_and(|frame| frame.unit == WindowFrameUnit::Groups)
+                    {
+                        self.error = Some(EngineError::Unsupported(
+                            "GROUPS window frames in SQL Server",
+                        ));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let mut validator = Validator {
+        version: dialect.sql_server_version,
+        error: None,
+    };
+    walk_script(&mut validator, script);
+    validator.error.map_or(Ok(()), Err)
 }
 
 fn render_batch(batch: &Batch) -> Result<String, EngineError> {
@@ -1983,7 +2077,7 @@ fn render_from_source(source: &FromSource) -> Result<String, EngineError> {
             schema,
             ..
         } => {
-            let mut output = render_function(function)?;
+            let mut output = render_function(function, FunctionContext::Table)?;
             if !schema.is_empty() {
                 output.push_str(" WITH (");
                 output.push_str(
@@ -2201,11 +2295,22 @@ fn render_expression(
         Expression::Unary {
             operator, operand, ..
         } => (
-            60,
+            if *operator == UnaryOperator::Not {
+                25
+            } else {
+                60
+            },
             format!(
                 "{} {}",
                 unary_text(*operator),
-                render_expression(operand, 60)?
+                render_expression(
+                    operand,
+                    if *operator == UnaryOperator::Not {
+                        25
+                    } else {
+                        60
+                    }
+                )?
             ),
         ),
         Expression::Binary {
@@ -2228,7 +2333,9 @@ fn render_expression(
         Expression::Parenthesized { expression, .. } => {
             (100, format!("({})", render_expression(expression, 0)?))
         }
-        Expression::Function(function) => (100, render_function(function)?),
+        Expression::Function(function) => {
+            (100, render_function(function, FunctionContext::Scalar)?)
+        }
         Expression::Case {
             operand,
             branches,
@@ -2268,17 +2375,7 @@ fn render_expression(
                 output.push_str(&render_expression(&cast.expression, 0)?);
                 output.push_str(" AS ");
             }
-            output.push_str(&render_name(&cast.data_type.name)?);
-            if !cast.data_type.arguments.is_empty() {
-                output.push('(');
-                for (index, argument) in cast.data_type.arguments.iter().enumerate() {
-                    if index != 0 {
-                        output.push_str(", ");
-                    }
-                    output.push_str(&render_expression(argument, 0)?);
-                }
-                output.push(')');
-            }
+            output.push_str(&render_data_type(&cast.data_type)?);
             if cast.convert {
                 output.push_str(", ");
                 output.push_str(&render_expression(&cast.expression, 0)?);
@@ -2302,6 +2399,17 @@ fn render_expression(
                 render_expression(expression, 25)?,
                 if *not { "NOT " } else { "" },
                 render_expression(value, 26)?
+            ),
+        ),
+        Expression::IsDistinctFrom {
+            left, not, right, ..
+        } => (
+            25,
+            format!(
+                "{} IS {}DISTINCT FROM {}",
+                render_expression(left, 25)?,
+                if *not { "NOT " } else { "" },
+                render_expression(right, 26)?
             ),
         ),
         Expression::In {
@@ -2418,7 +2526,15 @@ fn render_expression(
     }
 }
 
-fn render_function(function: &FunctionCall) -> Result<String, EngineError> {
+fn render_function(
+    function: &FunctionCall,
+    context: FunctionContext,
+) -> Result<String, EngineError> {
+    if let Some(message) =
+        crate::parser::validation::function_contract_error(function, Some(context))
+    {
+        return Err(EngineError::InvalidInput(message));
+    }
     let mut output = render_name(&function.name)?;
     output.push('(');
     if function.distinct {
@@ -2559,12 +2675,13 @@ const fn binary_precedence(operator: BinaryOperator) -> u8 {
         | BinaryOperator::GreaterOrEqual
         | BinaryOperator::NotLess
         | BinaryOperator::NotGreater => 30,
-        BinaryOperator::JsonExtract
+        BinaryOperator::Add
+        | BinaryOperator::Subtract
         | BinaryOperator::BitwiseAnd
         | BinaryOperator::BitwiseOr
-        | BinaryOperator::BitwiseXor => 35,
-        BinaryOperator::Add | BinaryOperator::Subtract => 40,
+        | BinaryOperator::BitwiseXor => 40,
         BinaryOperator::Multiply | BinaryOperator::Divide | BinaryOperator::Modulo => 50,
+        BinaryOperator::JsonExtract | BinaryOperator::JsonExtractText => 70,
     }
 }
 
@@ -2589,6 +2706,7 @@ const fn binary_text(operator: BinaryOperator) -> &'static str {
         BinaryOperator::BitwiseOr => "|",
         BinaryOperator::BitwiseXor => "^",
         BinaryOperator::JsonExtract => "->",
+        BinaryOperator::JsonExtractText => "->>",
     }
 }
 

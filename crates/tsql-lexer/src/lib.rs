@@ -608,9 +608,9 @@ impl<'a> Scanner<'a> {
     }
 
     fn scan_operator_or_punctuation(&mut self) -> Option<TokenKind> {
-        const OPERATORS: [&str; 22] = [
+        const OPERATORS: [&str; 23] = [
             "::", "!=", "!<", "!>", "<=", ">=", "<>", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
-            "^=", "&&", "||", "->", "+", "-", "*", "/",
+            "^=", "&&", "||", "->>", "->", "+", "-", "*", "/",
         ];
         const SHORT_OPERATORS: [&str; 10] = ["%", "=", "&", "|", "^", "~", "<", ">", "!", "?"];
         const PUNCTUATION: [&str; 8] = ["(", ")", ",", ";", ".", ":", "[", "]"];
@@ -800,7 +800,7 @@ mod tests {
 
     #[test]
     fn recognizes_operators_and_punctuation_with_longest_match() {
-        let output = lex(":: != !< !> <= >= <> += -= *= /= %= &= |= ^= && || -> + - * / % = & | ^ ~ < > ! ? () , ; . :");
+        let output = lex(":: != !< !> <= >= <> += -= *= /= %= &= |= ^= && || ->> -> + - * / % = & | ^ ~ < > ! ? () , ; . :");
         let texts: Vec<_> = output.tokens[..output.tokens.len() - 1]
             .iter()
             .map(|token| token.text.as_str())
@@ -809,8 +809,8 @@ mod tests {
             texts,
             vec![
                 "::", "!=", "!<", "!>", "<=", ">=", "<>", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
-                "^=", "&&", "||", "->", "+", "-", "*", "/", "%", "=", "&", "|", "^", "~", "<", ">",
-                "!", "?", "(", ")", ",", ";", ".", ":",
+                "^=", "&&", "||", "->>", "->", "+", "-", "*", "/", "%", "=", "&", "|", "^", "~",
+                "<", ">", "!", "?", "(", ")", ",", ";", ".", ":",
             ]
         );
     }
@@ -937,7 +937,7 @@ mod tests {
 
     #[test]
     fn covers_numeric_and_operator_boundaries() {
-        let output = lex(".5 1. 1e2 1e-2 0XFACE :: && || -> !< !> ? @@name");
+        let output = lex(".5 1. 1e2 1e-2 0XFACE :: && || ->> -> !< !> ? @@name");
         assert_eq!(output.diagnostics, []);
         assert!(output
             .tokens
@@ -947,7 +947,7 @@ mod tests {
             .tokens
             .iter()
             .filter(|token| token.kind == TokenKind::Operator)
-            .any(|token| token.text == "->"));
+            .any(|token| token.text == "->>"));
 
         let invalid = lex("0X 1e-");
         assert_eq!(

@@ -6,6 +6,7 @@ use tsql_model::{
     SetOperator, SortDirection, Span, TokenKind, TopClause, WithClause,
 };
 
+use super::validation::FunctionContext;
 use super::ParserState;
 
 impl ParserState<'_> {
@@ -382,7 +383,7 @@ impl ParserState<'_> {
             });
             if self.at_punctuation("(") {
                 let expression = self
-                    .parse_function(name)?
+                    .parse_function(name, FunctionContext::Table)?
                     .expect("function token has a parsed expression");
                 let Expression::Function(function) = expression else {
                     unreachable!("parse_function returns a function")

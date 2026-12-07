@@ -10,8 +10,10 @@ parser that handles the complete query/expression slice:
 - variables, wildcards, unary operators, bitwise/arithmetic/comparison/logical
   operators, JSON extraction operators, and parenthesized expressions;
 - function calls, `CASE`, `CAST`/`CONVERT`, predicates (`IS`, `IN`, `BETWEEN`,
-  `LIKE`, `EXISTS`), collation/time-zone operations, and scalar/derived
-  subqueries;
+  `IS [NOT] DISTINCT FROM`, `IN`, `BETWEEN`, `LIKE`, `EXISTS`), collation/time-zone
+  operations, and scalar/derived subqueries. SQL Server 2025 additionally
+  enables the JSON text-extraction operator and version-gated regular-expression
+  and vector scalar functions;
 - window functions with partitioning, ordering, and frame clauses; and
 - CTEs, `SELECT` modifiers and aliases, `INTO`, named/derived/function sources,
   joins, `APPLY`, `PIVOT`/`UNPIVOT`, grouping, set operators, ordering,

@@ -438,6 +438,12 @@ pub enum ExpressionFingerprint {
         value: Box<Self>,
         span: SpanFingerprint,
     },
+    IsDistinctFrom {
+        left: Box<Self>,
+        not: bool,
+        right: Box<Self>,
+        span: SpanFingerprint,
+    },
     In {
         expression: Box<Self>,
         not: bool,
@@ -560,6 +566,17 @@ impl From<&Expression> for ExpressionFingerprint {
                 expression: Box::new(expression.as_ref().into()),
                 not: *not,
                 value: Box::new(value.as_ref().into()),
+                span: (*span).into(),
+            },
+            Expression::IsDistinctFrom {
+                left,
+                not,
+                right,
+                span,
+            } => Self::IsDistinctFrom {
+                left: Box::new(left.as_ref().into()),
+                not: *not,
+                right: Box::new(right.as_ref().into()),
                 span: (*span).into(),
             },
             Expression::In {

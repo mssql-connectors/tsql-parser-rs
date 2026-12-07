@@ -6,6 +6,7 @@ use tsql_model::{
     WindowSpecification,
 };
 
+use super::validation::{function_contract_error, sql_server_2025_function, FunctionContext};
 use super::{ParserState, EXPECTED_EXPRESSION};
 
 impl ParserState<'_> {
@@ -32,6 +33,15 @@ impl ParserState<'_> {
                 break;
             }
             self.advance();
+            if matches!(
+                operator,
+                BinaryOperator::JsonExtract | BinaryOperator::JsonExtractText
+            ) && self.sql_server_version == tsql_model::SqlServerVersion::SqlServer2022
+            {
+                return Err(EngineError::Unsupported(
+                    "JSON extraction operator in SQL Server 2022",
+                ));
+            }
             let Some(right) = self.parse_expression(precedence.saturating_add(1))? else {
                 break;
             };
@@ -162,13 +172,18 @@ impl ParserState<'_> {
                 self.expected_token("*", self.current().span);
             }
             if self.at_punctuation("(") {
-                return self.parse_function(name);
+                return self.parse_function(name, FunctionContext::Scalar);
             }
             return Ok(Some(Expression::Name(name)));
         }
         if let Some(operator) = Self::unary_operator(&token) {
             self.advance();
-            let Some(operand) = self.parse_expression(60)? else {
+            let precedence = if operator == UnaryOperator::Not {
+                25
+            } else {
+                60
+            };
+            let Some(operand) = self.parse_expression(precedence)? else {
                 return Ok(None);
             };
             let end = operand.span().end;
@@ -471,7 +486,34 @@ impl ParserState<'_> {
         })
     }
 
-    pub(super) fn parse_function(&mut self, name: Name) -> Result<Option<Expression>, EngineError> {
+    pub(super) fn parse_function(
+        &mut self,
+        name: Name,
+        context: FunctionContext,
+    ) -> Result<Option<Expression>, EngineError> {
+        if self.sql_server_version == tsql_model::SqlServerVersion::SqlServer2022 {
+            if let Some(contract) = sql_server_2025_function(&name) {
+                return Err(EngineError::Unsupported(match contract.display_name {
+                    "REGEXP_LIKE"
+                    | "REGEXP_REPLACE"
+                    | "REGEXP_SUBSTR"
+                    | "REGEXP_INSTR"
+                    | "REGEXP_COUNT"
+                    | "REGEXP_MATCHES"
+                    | "REGEXP_SPLIT_TO_TABLE" => "regular-expression function in SQL Server 2022",
+                    _ => "vector function in SQL Server 2022",
+                }));
+            }
+        }
+        if name.parts.len() == 1 && name.parts[0].text.eq_ignore_ascii_case("VECTOR_SEARCH") {
+            return Err(EngineError::Unsupported(
+                if self.sql_server_version == tsql_model::SqlServerVersion::SqlServer2022 {
+                    "vector function in SQL Server 2022"
+                } else {
+                    "VECTOR_SEARCH named-argument table-valued function"
+                },
+            ));
+        }
         let open = self.advance();
         let distinct = self.take_keyword("DISTINCT").is_some();
         let all = !distinct && self.take_keyword("ALL").is_some();
@@ -535,6 +577,9 @@ impl ParserState<'_> {
             function.over = Some(Box::new(self.parse_window_specification()?));
             function.span.end = function.over.as_ref().expect("OVER parsed").span.end;
         }
+        if let Some(message) = function_contract_error(&function, Some(context)) {
+            self.error(super::EXPECTED_TOKEN, message, function.span);
+        }
         if function.span.start > function.name.span.start {
             function.span.start = function.name.span.start;
         }
@@ -553,12 +598,15 @@ impl ParserState<'_> {
             let _ = self.expect_keyword("BY");
             self.parse_order_by_list(&mut order_by)?;
         }
-        let rows =
-            if self.at_keyword("ROWS") || self.at_keyword("RANGE") || self.at_keyword("GROUPS") {
-                Some(self.parse_window_frame()?)
-            } else {
-                None
-            };
+        let rows = if self.at_keyword("ROWS") || self.at_keyword("RANGE") {
+            self.parse_window_frame()?
+        } else if self.take_keyword("GROUPS").is_some() {
+            return Err(EngineError::Unsupported(
+                "GROUPS window frames in SQL Server",
+            ));
+        } else {
+            None
+        };
         let close = self.expect_punctuation(")");
         let start = open.map_or(self.current().span.start, |token| token.span.start);
         let end = close
@@ -572,7 +620,7 @@ impl ParserState<'_> {
         })
     }
 
-    fn parse_window_frame(&mut self) -> Result<WindowFrame, EngineError> {
+    fn parse_window_frame(&mut self) -> Result<Option<WindowFrame>, EngineError> {
         let unit_token = self.advance();
         let unit = if Self::is_keyword(&unit_token, "ROWS") {
             WindowFrameUnit::Rows
@@ -582,66 +630,78 @@ impl ParserState<'_> {
             WindowFrameUnit::Groups
         };
         let end = if self.take_keyword("BETWEEN").is_some() {
-            let lower = self.parse_window_bound()?;
+            let Some(lower) = self.parse_window_bound()? else {
+                return Ok(None);
+            };
             let _ = self.expect_keyword("AND");
-            let upper = self.parse_window_bound()?;
+            let Some(upper) = self.parse_window_bound()? else {
+                return Ok(None);
+            };
             Some((lower, upper))
         } else {
             None
         };
-        let (start, end) = match end {
-            Some((lower, upper)) => (lower, Some(upper)),
-            None => (self.parse_window_bound()?, None),
+        let (start, end) = if let Some((lower, upper)) = end {
+            (lower, Some(upper))
+        } else {
+            let Some(bound) = self.parse_window_bound()? else {
+                return Ok(None);
+            };
+            (bound, None)
         };
         let end_span = end.as_ref().map_or(start.span(), WindowFrameBound::span);
-        Ok(WindowFrame {
+        Ok(Some(WindowFrame {
             unit,
             start,
             end,
             span: Span::new(unit_token.span.start, end_span.end)
                 .expect("window frame tokens preserve order"),
-        })
+        }))
     }
 
-    fn parse_window_bound(&mut self) -> Result<WindowFrameBound, EngineError> {
+    fn parse_window_bound(&mut self) -> Result<Option<WindowFrameBound>, EngineError> {
         if self.take_keyword("UNBOUNDED").is_some() {
             let start = self.previous_span();
             let direction = if self.take_keyword("PRECEDING").is_some() {
                 WindowFrameDirection::Preceding
+            } else if self.take_keyword("FOLLOWING").is_some() {
+                WindowFrameDirection::Following
             } else {
                 let _ = self.expect_keyword("FOLLOWING");
-                WindowFrameDirection::Following
+                return Ok(None);
             };
-            return Ok(WindowFrameBound::Unbounded {
+            return Ok(Some(WindowFrameBound::Unbounded {
                 direction,
                 span: span_between(start, self.previous_span()),
-            });
+            }));
         }
         if self.take_keyword("CURRENT").is_some() {
             let start = self.previous_span();
-            let _ = self.expect_keyword("ROW");
-            return Ok(WindowFrameBound::CurrentRow {
+            let Some(_) = self.expect_keyword("ROW") else {
+                return Ok(None);
+            };
+            return Ok(Some(WindowFrameBound::CurrentRow {
                 span: span_between(start, self.previous_span()),
-            });
+            }));
         }
         let Some(expression) = self.parse_expression(0)? else {
-            return Ok(WindowFrameBound::CurrentRow {
-                span: self.current().span,
-            });
+            return Ok(None);
         };
         let direction = if self.take_keyword("PRECEDING").is_some() {
             WindowFrameDirection::Preceding
+        } else if self.take_keyword("FOLLOWING").is_some() {
+            WindowFrameDirection::Following
         } else {
             let _ = self.expect_keyword("FOLLOWING");
-            WindowFrameDirection::Following
+            return Ok(None);
         };
         let end = self.previous_span();
         let expression_start = expression.span().start;
-        Ok(WindowFrameBound::Offset {
+        Ok(Some(WindowFrameBound::Offset {
             expression: Box::new(expression),
             direction,
             span: Span::new(expression_start, end.end).expect("bound tokens preserve order"),
-        })
+        }))
     }
 
     fn postfix_precedence(&self, _left: &Expression) -> Option<u8> {
@@ -678,13 +738,9 @@ impl ParserState<'_> {
         if self.take_keyword("AT").is_some() {
             let _ = self.expect_keyword("TIME");
             let _ = self.expect_keyword("ZONE");
-            let time_zone = self.parse_expression(80)?.unwrap_or_else(|| {
-                Expression::Literal(Literal {
-                    kind: LiteralKind::Null,
-                    text: "NULL".to_owned(),
-                    span: self.current().span,
-                })
-            });
+            let Some(time_zone) = self.parse_expression(80)? else {
+                return Ok(left);
+            };
             return Ok(Expression::AtTimeZone {
                 span: span_between(left.span(), time_zone.span()),
                 expression: Box::new(left),
@@ -695,13 +751,21 @@ impl ParserState<'_> {
         let start = left.span();
         if self.take_keyword("IS").is_some() {
             let not = self.take_keyword("NOT").is_some();
-            let value = self.parse_expression(26)?.unwrap_or_else(|| {
-                Expression::Literal(Literal {
-                    kind: LiteralKind::Null,
-                    text: "NULL".to_owned(),
-                    span: self.current().span,
-                })
-            });
+            if self.take_keyword("DISTINCT").is_some() {
+                let _ = self.expect_keyword("FROM");
+                let Some(right) = self.parse_expression(26)? else {
+                    return Ok(left);
+                };
+                return Ok(Expression::IsDistinctFrom {
+                    span: span_between(start, right.span()),
+                    left: Box::new(left),
+                    not,
+                    right: Box::new(right),
+                });
+            }
+            let Some(value) = self.parse_expression(26)? else {
+                return Ok(left);
+            };
             return Ok(Expression::Is {
                 span: span_between(start, value.span()),
                 expression: Box::new(left),
@@ -732,21 +796,13 @@ impl ParserState<'_> {
             });
         }
         if self.take_keyword("BETWEEN").is_some() {
-            let lower = self.parse_expression(30)?.unwrap_or_else(|| {
-                Expression::Literal(Literal {
-                    kind: LiteralKind::Null,
-                    text: "NULL".to_owned(),
-                    span: self.current().span,
-                })
-            });
+            let Some(lower) = self.parse_expression(30)? else {
+                return Ok(left);
+            };
             let _ = self.expect_keyword("AND");
-            let upper = self.parse_expression(26)?.unwrap_or_else(|| {
-                Expression::Literal(Literal {
-                    kind: LiteralKind::Null,
-                    text: "NULL".to_owned(),
-                    span: self.current().span,
-                })
-            });
+            let Some(upper) = self.parse_expression(26)? else {
+                return Ok(left);
+            };
             return Ok(Expression::Between {
                 span: span_between(start, upper.span()),
                 expression: Box::new(left),
@@ -756,13 +812,9 @@ impl ParserState<'_> {
             });
         }
         if self.take_keyword("LIKE").is_some() {
-            let pattern = self.parse_expression(26)?.unwrap_or_else(|| {
-                Expression::Literal(Literal {
-                    kind: LiteralKind::Null,
-                    text: "NULL".to_owned(),
-                    span: self.current().span,
-                })
-            });
+            let Some(pattern) = self.parse_expression(26)? else {
+                return Ok(left);
+            };
             let escape = if self.take_keyword("ESCAPE").is_some() {
                 self.parse_expression(26)?
             } else {
@@ -805,6 +857,7 @@ impl ParserState<'_> {
                 "|" => BinaryOperator::BitwiseOr,
                 "^" => BinaryOperator::BitwiseXor,
                 "->" => BinaryOperator::JsonExtract,
+                "->>" => BinaryOperator::JsonExtractText,
                 _ => return None,
             };
             let precedence = match operator {
@@ -817,10 +870,13 @@ impl ParserState<'_> {
                 | BinaryOperator::GreaterOrEqual
                 | BinaryOperator::NotLess
                 | BinaryOperator::NotGreater => 30,
-                BinaryOperator::BitwiseAnd | BinaryOperator::JsonExtract => 35,
-                BinaryOperator::BitwiseOr | BinaryOperator::BitwiseXor => 34,
-                BinaryOperator::Add | BinaryOperator::Subtract => 40,
+                BinaryOperator::Add
+                | BinaryOperator::Subtract
+                | BinaryOperator::BitwiseAnd
+                | BinaryOperator::BitwiseOr
+                | BinaryOperator::BitwiseXor => 40,
                 BinaryOperator::Multiply | BinaryOperator::Divide | BinaryOperator::Modulo => 50,
+                BinaryOperator::JsonExtract | BinaryOperator::JsonExtractText => 70,
             };
             Some((operator, precedence))
         } else {

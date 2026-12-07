@@ -374,6 +374,7 @@ pub enum BinaryOperator {
     NotLess,
     NotGreater,
     JsonExtract,
+    JsonExtractText,
 }
 
 /// Explicit or implicit output alias.
@@ -528,6 +529,12 @@ pub enum Expression {
         value: Box<Self>,
         span: Span,
     },
+    IsDistinctFrom {
+        left: Box<Self>,
+        not: bool,
+        right: Box<Self>,
+        span: Span,
+    },
     In {
         expression: Box<Self>,
         not: bool,
@@ -594,6 +601,7 @@ impl Expression {
             | Self::Parenthesized { span, .. }
             | Self::Case { span, .. }
             | Self::Is { span, .. }
+            | Self::IsDistinctFrom { span, .. }
             | Self::In { span, .. }
             | Self::Between { span, .. }
             | Self::Like { span, .. }
