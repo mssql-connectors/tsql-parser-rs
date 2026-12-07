@@ -597,7 +597,7 @@ impl InventoryReport {
             }
             output.push('\n');
         }
-        output
+        format!("{}\n", output.trim_end())
     }
 }
 

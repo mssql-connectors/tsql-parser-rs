@@ -83,4 +83,3 @@ Counts are inventory units, not grammar-production or test-case counts. `passing
 | `json-xml-graph` | 5 | 0 | 0 | 0 | 0 |
 | `bulk-backup-restore-dbcc` | 5 | 0 | 0 | 0 | 0 |
 | `service-broker` | 4 | 0 | 0 | 0 | 0 |
-
