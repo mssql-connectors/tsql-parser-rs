@@ -90,6 +90,10 @@ gates.
 
 ## Validate
 
+Agent contributors and reviewers must follow [AGENTS.md](AGENTS.md) for
+authorization, issue labels, design-first review, validation safety, and merge
+gates. The proposed author-agent dispatcher is not enabled by those instructions.
+
 ```bash
 cargo check --workspace --all-targets --all-features
 cargo fmt --all -- --check
