@@ -11,8 +11,10 @@ use crate::{
     ReviewMetadata, IMPORT_SCHEMA_VERSION,
 };
 
+/// Current serialized corpus-index schema.
 pub const CORPUS_SCHEMA_VERSION: u32 = 1;
 
+/// Root inventory for a reviewed corpus directory.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CorpusIndex {
@@ -22,6 +24,7 @@ pub struct CorpusIndex {
     pub fixtures: Vec<String>,
 }
 
+/// Approved origin classification recorded for each SQL fixture.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProvenanceClassification {
@@ -32,6 +35,7 @@ pub enum ProvenanceClassification {
     Adversarial,
 }
 
+/// Manifest for one source and frozen observation inside the committed corpus.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FixtureManifest {
@@ -49,6 +53,7 @@ pub struct FixtureManifest {
     pub review: ReviewMetadata,
 }
 
+/// In-memory fixture after its manifest, source, and snapshot have validated.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LoadedFixture {
     pub manifest: FixtureManifest,
@@ -57,7 +62,7 @@ pub struct LoadedFixture {
 }
 
 impl LoadedFixture {
-    /// Converts a loaded, validated fixture into a comparison request.
+    /// Converts the validated fixture into a source-preserving comparison case.
     ///
     /// # Errors
     ///
@@ -75,6 +80,7 @@ impl LoadedFixture {
     }
 }
 
+/// SQL-only import manifest accepted by a reviewed fixture producer.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FixtureImportManifest {
@@ -91,12 +97,14 @@ pub struct FixtureImportManifest {
     pub review: ReviewMetadata,
 }
 
+/// Generic SQL-only package before approval and contract validation.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ImportPackage {
     pub manifest: FixtureImportManifest,
     pub sql: String,
 }
 
+/// SQL-only fixture whose manifest and source passed import validation.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReviewedSqlFixture {
     pub manifest: FixtureImportManifest,
@@ -143,6 +151,7 @@ impl ReviewedSqlFixture {
     }
 }
 
+/// Boundary for reviewed producers that supply public SQL fixture values.
 pub trait FixtureImporter: Send + Sync {
     /// Converts a generic, already-reviewed SQL-only package into a fixture.
     ///
@@ -152,6 +161,7 @@ pub trait FixtureImporter: Send + Sync {
     fn import(&self, package: ImportPackage) -> Result<ReviewedSqlFixture, EngineError>;
 }
 
+/// Importer that validates every package before returning it as reviewed data.
 pub struct ApprovedFixtureImporter;
 
 impl FixtureImporter for ApprovedFixtureImporter {
@@ -165,6 +175,7 @@ impl FixtureImporter for ApprovedFixtureImporter {
     }
 }
 
+/// Stable counts identifying a successfully verified corpus load.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VerificationReport {
     pub corpus_id: String,
@@ -173,6 +184,7 @@ pub struct VerificationReport {
 }
 
 impl VerificationReport {
+    /// Renders a concise one-line success summary.
     #[must_use]
     pub fn render(&self) -> String {
         format!(
@@ -182,6 +194,7 @@ impl VerificationReport {
     }
 }
 
+/// Validated, deterministic view of all committed corpus fixtures.
 #[derive(Clone, Debug)]
 pub struct Corpus {
     index: CorpusIndex,
@@ -273,11 +286,13 @@ impl Corpus {
         Ok(Self { index, fixtures })
     }
 
+    /// Returns fixtures sorted by case ID.
     #[must_use]
     pub fn fixtures(&self) -> &[LoadedFixture] {
         &self.fixtures
     }
 
+    /// Returns identity and count data for the validated corpus inventory.
     #[must_use]
     pub fn verification_report(&self) -> VerificationReport {
         VerificationReport {

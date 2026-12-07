@@ -1,3 +1,31 @@
+//! Versioned, public-value conformance and differential testing contracts.
+//!
+//! This crate deliberately depends on stage traits and model values, not on a
+//! concrete facade. A [`Subject`] observes a [`ComparisonCase`] as a
+//! [`NormalizedObservation`], and [`DifferentialHarness`] compares that result
+//! to a reviewed [`FrozenSnapshot`]. Fingerprints retain semantic AST fields,
+//! token spelling, trivia, diagnostics, and byte spans while omitting
+//! source-specific display identity.
+//!
+//! Snapshot structures are serialized contracts. Their field changes require a
+//! schema/profile revision and reviewed corpus regeneration; changing a
+//! spelling, span, diagnostic, or semantic field changes the observation hash.
+//! The committed corpus loader additionally enforces paths, provenance,
+//! approvals, dialect/profile identity, exact inventory, and SHA-256 drift.
+//!
+//! A fixture can be loaded and compared independently of private parser state:
+//!
+//! ```
+//! use std::path::Path;
+//! use tsql_differential::Corpus;
+//!
+//! let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/manifest.json");
+//! let corpus = Corpus::load(manifest)?;
+//! assert!(!corpus.fixtures().is_empty());
+//! assert!(corpus.verification_report().render().contains("fixture"));
+//! # Ok::<(), tsql_api::EngineError>(())
+//! ```
+
 mod corpus;
 
 use serde::{Deserialize, Serialize};
@@ -15,9 +43,12 @@ pub use corpus::{
     VerificationReport,
 };
 
+/// Current serialized normalized-snapshot schema.
 pub const SNAPSHOT_SCHEMA_VERSION: u32 = 5;
+/// Current SQL-only fixture import schema.
 pub const IMPORT_SCHEMA_VERSION: u32 = 1;
 
+/// Stable case identity, exact source, and dialect supplied to a subject.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ComparisonCase {
     pub id: String,
@@ -25,6 +56,8 @@ pub struct ComparisonCase {
     pub dialect: Dialect,
 }
 
+/// Serializable trivia classification, spelling, and byte span.
+/// Canonical AST, token, and diagnostic observation used for a snapshot.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TriviaFingerprint {
@@ -34,6 +67,7 @@ pub struct TriviaFingerprint {
     pub end: usize,
 }
 
+/// Serializable token classification, spelling, span, and leading trivia.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TokenFingerprint {
@@ -71,6 +105,7 @@ impl From<&tsql_model::Trivia> for TriviaFingerprint {
     }
 }
 
+/// Serializable semantic representation of a parsed script.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AstFingerprint {
@@ -78,6 +113,7 @@ pub struct AstFingerprint {
     pub span: SpanFingerprint,
 }
 
+/// Serializable semantic representation of one batch.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct BatchFingerprint {
@@ -100,6 +136,7 @@ impl From<&Batch> for BatchFingerprint {
     }
 }
 
+/// Serializable `GO` separator repeat count and span.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct GoSeparatorFingerprint {
@@ -116,6 +153,7 @@ impl From<&GoSeparator> for GoSeparatorFingerprint {
     }
 }
 
+/// Byte range used in stable serialized fingerprints.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpanFingerprint {
@@ -132,6 +170,7 @@ impl From<Span> for SpanFingerprint {
     }
 }
 
+/// Identifier spelling and byte span.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct IdentifierFingerprint {
@@ -148,6 +187,7 @@ impl From<&Identifier> for IdentifierFingerprint {
     }
 }
 
+/// Multipart name components and full byte span.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NameFingerprint {
@@ -164,6 +204,7 @@ impl From<&Name> for NameFingerprint {
     }
 }
 
+/// Alias spelling, explicitness, and span.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AliasFingerprint {
@@ -182,6 +223,7 @@ impl From<&tsql_model::Alias> for AliasFingerprint {
     }
 }
 
+/// Normalized query-source form.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[allow(clippy::large_enum_variant)]
@@ -235,6 +277,7 @@ pub enum FromSourceFingerprint {
     },
 }
 
+/// Normalized join predicate.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[allow(clippy::large_enum_variant)]
@@ -342,6 +385,7 @@ impl From<&FromSource> for FromSourceFingerprint {
     }
 }
 
+/// Normalized expression tree used by snapshots and mismatch reports.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ExpressionFingerprint {
@@ -599,6 +643,7 @@ impl From<&Expression> for ExpressionFingerprint {
     }
 }
 
+/// Normalized branch in a `CASE` expression.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CaseWhenFingerprint {
@@ -607,6 +652,7 @@ pub struct CaseWhenFingerprint {
     pub span: SpanFingerprint,
 }
 
+/// Normalized `CAST` or `CONVERT` expression.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CastFingerprint {
@@ -634,6 +680,7 @@ impl From<&tsql_model::CastExpression> for CastFingerprint {
     }
 }
 
+/// Normalized SQL data type name, arguments, and modifiers.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct DataTypeFingerprint {
@@ -663,6 +710,7 @@ impl From<&tsql_model::DataType> for DataTypeFingerprint {
     }
 }
 
+/// Normalized expression list or subquery used by `IN`.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum InValuesFingerprint {
@@ -683,6 +731,7 @@ impl From<&InValues> for InValuesFingerprint {
     }
 }
 
+/// Normalized function name, arguments, modifiers, and window.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FunctionFingerprint {
@@ -722,6 +771,7 @@ impl From<&tsql_model::FunctionCall> for FunctionFingerprint {
     }
 }
 
+/// Normalized analytic window specification.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WindowFingerprint {
@@ -755,6 +805,7 @@ impl From<&tsql_model::WindowSpecification> for WindowFingerprint {
     }
 }
 
+/// Normalized window-frame unit and endpoints.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FrameFingerprint {
@@ -764,6 +815,7 @@ pub struct FrameFingerprint {
     pub span: SpanFingerprint,
 }
 
+/// Normalized lower or upper window-frame endpoint.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FrameBoundFingerprint {
@@ -804,6 +856,7 @@ impl From<tsql_model::WindowFrameBound> for FrameBoundFingerprint {
     }
 }
 
+/// Normalized SELECT projection item.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SelectItemFingerprint {
@@ -825,6 +878,7 @@ impl From<&SelectItem> for SelectItemFingerprint {
     }
 }
 
+/// Normalized ordering expression and direction.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrderByItemFingerprint {
@@ -843,6 +897,7 @@ impl From<&OrderByItem> for OrderByItemFingerprint {
     }
 }
 
+/// Normalized statement form, recovery marker, or specialized command.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[allow(clippy::large_enum_variant)]
@@ -1057,6 +1112,7 @@ pub enum StatementFingerprint {
     },
 }
 
+/// Normalized token retained in a specialized statement.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpecializedTokenFingerprint {
@@ -1065,6 +1121,7 @@ pub struct SpecializedTokenFingerprint {
     pub span: SpanFingerprint,
 }
 
+/// Normalized permission and optional column scope.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PermissionFingerprint {
@@ -1073,6 +1130,7 @@ pub struct PermissionFingerprint {
     pub span: SpanFingerprint,
 }
 
+/// Normalized permission target class and name.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PermissionTargetFingerprint {
@@ -1081,6 +1139,7 @@ pub struct PermissionTargetFingerprint {
     pub span: SpanFingerprint,
 }
 
+/// Normalized variable or cursor declaration.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DeclarationFingerprint {
@@ -1100,6 +1159,7 @@ pub enum DeclarationFingerprint {
     },
 }
 
+/// Normalized procedural block.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct BlockFingerprint {
@@ -1107,6 +1167,7 @@ pub struct BlockFingerprint {
     pub span: SpanFingerprint,
 }
 
+/// Normalized cursor lifecycle or fetch operation.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CursorFingerprint {
@@ -1585,6 +1646,7 @@ impl From<&tsql_model::MergeStatement> for StatementFingerprint {
     }
 }
 
+/// Normalized `MERGE WHEN` clause.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct MergeWhenClauseFingerprint {
@@ -1605,6 +1667,7 @@ impl From<&tsql_model::MergeWhenClause> for MergeWhenClauseFingerprint {
     }
 }
 
+/// Normalized `MERGE` update, insert, or delete action.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MergeActionFingerprint {
@@ -1648,6 +1711,7 @@ impl From<&tsql_model::MergeAction> for MergeActionFingerprint {
     }
 }
 
+/// Normalized DML target name, alias, and hints.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct DmlTargetFingerprint {
@@ -1672,6 +1736,7 @@ impl From<&DmlTarget> for DmlTargetFingerprint {
     }
 }
 
+/// Normalized compound assignment.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AssignmentFingerprint {
@@ -1692,6 +1757,7 @@ impl From<&Assignment> for AssignmentFingerprint {
     }
 }
 
+/// Normalized generic query option.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct QueryOptionFingerprint {
@@ -1720,6 +1786,7 @@ impl From<&tsql_model::QueryOption> for QueryOptionFingerprint {
     }
 }
 
+/// Normalized `FOR JSON`/`FOR XML` clause.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ForClauseFingerprint {
@@ -1742,6 +1809,7 @@ impl From<&tsql_model::ForClause> for ForClauseFingerprint {
     }
 }
 
+/// Normalized DML output projection and target.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct OutputClauseFingerprint {
@@ -1764,6 +1832,7 @@ impl From<&tsql_model::OutputClause> for OutputClauseFingerprint {
     }
 }
 
+/// Normalized destination for DML output.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct OutputTargetFingerprint {
@@ -1786,6 +1855,7 @@ impl From<&tsql_model::OutputTarget> for OutputTargetFingerprint {
     }
 }
 
+/// Normalized VALUES, default, SELECT, or EXECUTE insert source.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[allow(clippy::large_enum_variant)]
@@ -1825,6 +1895,7 @@ impl From<&InsertSource> for InsertSourceFingerprint {
     }
 }
 
+/// Normalized row in an insert VALUES source.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct InsertValueRowFingerprint {
@@ -1841,6 +1912,7 @@ impl From<&tsql_model::InsertValueRow> for InsertValueRowFingerprint {
     }
 }
 
+/// Normalized stored-procedure or dynamic EXECUTE source.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExecuteSourceFingerprint {
@@ -1876,6 +1948,7 @@ impl From<&ExecuteSource> for ExecuteSourceFingerprint {
     }
 }
 
+/// Normalized positional or named EXECUTE argument.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExecuteArgumentFingerprint {
@@ -1896,6 +1969,7 @@ impl From<&tsql_model::ExecuteArgument> for ExecuteArgumentFingerprint {
     }
 }
 
+/// Normalized common-table-expression list.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WithFingerprint {
@@ -1912,6 +1986,7 @@ impl From<&tsql_model::WithClause> for WithFingerprint {
     }
 }
 
+/// Normalized common table expression.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CteFingerprint {
@@ -1936,6 +2011,7 @@ impl From<&tsql_model::CommonTableExpression> for CteFingerprint {
     }
 }
 
+/// Normalized `TOP` expression and modifiers.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TopFingerprint {
@@ -1956,6 +2032,7 @@ impl From<&tsql_model::TopClause> for TopFingerprint {
     }
 }
 
+/// Normalized set-operation operand.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SetOperandFingerprint {
@@ -1974,6 +2051,7 @@ impl From<&tsql_model::SetOperand> for SetOperandFingerprint {
     }
 }
 
+/// Normalized pagination clause.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct OffsetFetchFingerprint {
@@ -1996,6 +2074,8 @@ impl From<&tsql_model::OffsetFetch> for OffsetFetchFingerprint {
     }
 }
 
+/// Normalized diagnostic ordering fields; the human message is intentionally
+/// excluded from frozen hashes.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct DiagnosticFingerprint {
@@ -2005,6 +2085,7 @@ pub struct DiagnosticFingerprint {
     pub end: Option<usize>,
 }
 
+/// Canonical AST, token, and diagnostic observation used for a snapshot.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NormalizedObservation {
@@ -2014,6 +2095,7 @@ pub struct NormalizedObservation {
 }
 
 impl NormalizedObservation {
+    /// Builds an observation from a parser result and its exact input tokens.
     #[must_use]
     pub fn from_parse(output: &ParseOutput, tokens: Vec<TokenFingerprint>) -> Self {
         Self {
@@ -2040,6 +2122,8 @@ impl NormalizedObservation {
         }
     }
 
+    /// Builds an observation for a lexical failure without inventing a parsed
+    /// AST.
     #[must_use]
     pub fn from_lexical_failure(lexed: &LexOutput) -> Self {
         let source_len = lexed.tokens.last().map_or(0, |token| token.span.end);
@@ -2081,6 +2165,7 @@ impl NormalizedObservation {
     }
 }
 
+/// Human review state of a fixture or snapshot.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReviewStatus {
@@ -2089,6 +2174,7 @@ pub enum ReviewStatus {
     Rejected,
 }
 
+/// Required license, privacy, IP, and reviewer approvals for conformance data.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewMetadata {
@@ -2119,6 +2205,7 @@ impl ReviewMetadata {
     }
 }
 
+/// Expected result category for a reviewed conformance case.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExpectedAcceptance {
@@ -2127,6 +2214,7 @@ pub enum ExpectedAcceptance {
     Unsupported,
 }
 
+/// Versioned snapshot identity, hashes, profile, acceptance, and review data.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SnapshotManifest {
@@ -2144,6 +2232,7 @@ pub struct SnapshotManifest {
     pub review: ReviewMetadata,
 }
 
+/// Frozen reviewed manifest and normalized observation.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FrozenSnapshot {
@@ -2189,7 +2278,9 @@ impl FrozenSnapshot {
     }
 }
 
+/// Parser-like boundary that produces a normalized observation.
 pub trait Subject: Send + Sync {
+    /// Returns a stable subject label used in mismatch reports.
     fn name(&self) -> &'static str;
 
     /// Produces a normalized observation for one comparison case.
@@ -2200,6 +2291,7 @@ pub trait Subject: Send + Sync {
     fn observe(&self, case: &ComparisonCase) -> Result<NormalizedObservation, EngineError>;
 }
 
+/// Boundary for retrieving a frozen snapshot by comparison case.
 pub trait SnapshotStore: Send + Sync {
     /// Loads one snapshot from the committed public compatibility dataset.
     ///
@@ -2209,6 +2301,7 @@ pub trait SnapshotStore: Send + Sync {
     fn load(&self, case: &ComparisonCase) -> Result<FrozenSnapshot, EngineError>;
 }
 
+/// Exact match or a structured mismatch between expected and actual values.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ComparisonOutcome {
     Match,
@@ -2244,12 +2337,14 @@ impl ComparisonOutcome {
     }
 }
 
+/// Subject/store composition used to compare public observations.
 pub struct DifferentialHarness<S, R> {
     subject: S,
     snapshots: R,
 }
 
 impl<S: Subject, R: SnapshotStore> DifferentialHarness<S, R> {
+    /// Creates a comparison harness that owns both boundaries.
     #[must_use]
     pub const fn new(subject: S, snapshots: R) -> Self {
         Self { subject, snapshots }
@@ -2278,6 +2373,7 @@ impl<S: Subject, R: SnapshotStore> DifferentialHarness<S, R> {
     }
 }
 
+/// Snapshot store that always reports a missing snapshot explicitly.
 pub struct MissingSnapshotStore;
 
 impl SnapshotStore for MissingSnapshotStore {
@@ -2286,6 +2382,7 @@ impl SnapshotStore for MissingSnapshotStore {
     }
 }
 
+/// Subject extension for parse/generate/reparse invariants.
 pub trait RoundTripSubject: Send + Sync {
     /// Produces a generated form and verifies structural and formatting stability.
     ///
@@ -2299,6 +2396,7 @@ pub trait RoundTripSubject: Send + Sync {
     ) -> Result<RoundTripObservation, EngineError>;
 }
 
+/// Evidence from one parse/generate/reparse check.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RoundTripObservation {
     pub normalized_ast_equal: bool,
@@ -2307,6 +2405,7 @@ pub struct RoundTripObservation {
     pub generated_sql: String,
 }
 
+/// Computes a lowercase SHA-256 digest of arbitrary bytes.
 #[must_use]
 pub fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))

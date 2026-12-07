@@ -1,3 +1,20 @@
+//! Bounded deterministic mutation and throughput support for the public T-SQL
+//! pipeline.
+//!
+//! `tsql-fuzz` is intended for maintained release validation, not as a general
+//! arbitrary-input fuzzing framework. [`run_fuzz`] starts from built-in T-SQL
+//! seeds, applies a seeded local PRNG, enforces iteration/input/runtime bounds,
+//! and checks token reconstruction, normalization, parser recovery, semantic
+//! generation/reparse, and generator idempotence through public interfaces.
+//! A captured panic or invariant failure is persisted to the requested
+//! reproduction directory before an error is returned.
+//!
+//! The executable wraps this library with CLI arguments documented by
+//! `tsql-fuzz --help`; release drivers should prefer the bounded smoke command
+//! in the workspace README.
+
+#![warn(missing_docs)]
+
 use std::fs;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
@@ -52,19 +69,29 @@ const INSERTIONS: &[&str] = &[
     "\u{0000}",
 ];
 
+/// Deterministic resource bounds and random seed for one fuzz run.
 #[derive(Clone, Copy, Debug)]
 pub struct FuzzConfig {
+    /// Seed controlling every input mutation in this run.
     pub seed: u64,
+    /// Maximum number of completed cases, unless runtime expires first.
     pub iterations: usize,
+    /// Maximum byte length after each mutation.
     pub max_input_bytes: usize,
+    /// Soft in-process wall-clock limit checked before each case.
     pub max_runtime: Duration,
 }
 
+/// Completed work and elapsed time for a successful bounded fuzz run.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FuzzSummary {
+    /// Seed supplied in the configuration.
     pub seed: u64,
+    /// Number of cases completed before success or the runtime bound.
     pub iterations: usize,
+    /// Number of individual mutations applied across completed cases.
     pub mutations: usize,
+    /// Total elapsed wall-clock milliseconds.
     pub elapsed_ms: u128,
 }
 
@@ -95,6 +122,10 @@ struct CaseFailure {
 }
 
 /// Runs deterministic bounded mutation fuzzing and persists minimized failures.
+///
+/// The run ends after the configured iteration count or runtime bound. A hard
+/// external timeout should wrap release jobs as a second safety layer because
+/// `max_runtime` is checked between cases.
 ///
 /// # Errors
 ///
@@ -148,7 +179,11 @@ pub fn run_fuzz(config: FuzzConfig, reproduction_dir: &Path) -> Result<FuzzSumma
     })
 }
 
-/// Runs the full supported pipeline for one benchmark fixture.
+/// Runs the SQL Server 2025 parser repeatedly for one UTF-8 benchmark fixture.
+///
+/// Parsing continues until both the requested iteration count and minimum
+/// runtime have been reached. The returned JSON reports requested/completed
+/// iterations, statement count, elapsed seconds, and statements per second.
 ///
 /// # Errors
 ///

@@ -24,6 +24,13 @@ macro_rules! try_render {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
+/// Deterministic SQL generator for the supported public AST.
+///
+/// Output is canonical rather than source-preserving: original whitespace and
+/// spelling are not recoverable from an AST alone. Every unsupported,
+/// inconsistent, or invalid AST shape is returned as [`EngineError`] instead of
+/// being silently omitted. The generated SQL is intended to be parsed with the
+/// same dialect and normalized through the visitor/conformance interfaces.
 pub struct HandwrittenGenerator;
 
 impl Generator for HandwrittenGenerator {

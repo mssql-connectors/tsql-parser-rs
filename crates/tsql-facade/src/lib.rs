@@ -1,3 +1,61 @@
+//! Stable, batteries-included facade for tokenizing, parsing, visiting, and
+//! generating T-SQL.
+//!
+//! Most applications should depend on this crate (published as `tsql-parser`)
+//! rather than on the individual workspace crates. [`TsqlParser::default`]
+//! composes the source-preserving [`TsqlLexer`], [`HandwrittenParser`], and
+//! [`HandwrittenGenerator`]. The concrete stages currently target the frozen
+//! `parser-specialized-v1` SQL Server profile documented in the workspace
+//! support matrix; syntax outside that profile is either recovered with
+//! diagnostics or rejected with [`EngineError::Unsupported`], never accepted as
+//! a fabricated `Unknown` AST.
+//!
+//! Parse a script and distinguish returned syntax diagnostics from pipeline
+//! failures:
+//!
+//! ```
+//! use tsql_parser::{Dialect, Source, SqlServerVersion, TsqlParser};
+//!
+//! let source = Source::new("example", "query.sql", "SELECT 1;");
+//! let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
+//! let output = TsqlParser::default().parse(&source, &dialect)?;
+//!
+//! assert!(output.diagnostics.is_empty());
+//! assert_eq!(output.script.batches.len(), 1);
+//! # Ok::<(), tsql_parser::EngineError>(())
+//! ```
+//!
+//! Diagnostics are data rather than an implicit parse failure. A malformed but
+//! recognized construct can produce a script containing recovery nodes plus
+//! ordered diagnostics. An [`EngineError`] instead indicates invalid stage
+//! input, a pipeline/infrastructure problem, or explicitly unsupported
+//! behavior. Callers should inspect both values before trusting the AST.
+//!
+//! The default stages may be replaced without changing the facade contract:
+//!
+//! ```
+//! use tsql_parser::{
+//!     HandwrittenGenerator, HandwrittenParser, TsqlLexer, TsqlParser,
+//! };
+//!
+//! let parser = TsqlParser::with_stages(
+//!     Box::new(TsqlLexer),
+//!     Box::new(HandwrittenParser),
+//!     Box::new(HandwrittenGenerator),
+//! );
+//! assert_eq!(
+//!     parser.stage_names(),
+//!     ("handwritten-lexer", "handwritten-pratt")
+//! );
+//! assert_eq!(parser.generator_name(), "handwritten-generator");
+//! ```
+//!
+//! See [`walk_script`] for read-only AST traversal and [`Generator`] for the
+//! generator extension contract. Source coordinates throughout the public API
+//! are UTF-8 byte offsets with half-open spans.
+
+#![warn(missing_docs)]
+
 pub use tsql_api::{
     walk_script, AstVisitor, EngineError, Generator, LexOutput, Lexer, ParseOutput, Parser,
 };
@@ -17,17 +75,31 @@ pub use tsql_model::{
     ViewDefinition,
 };
 
+/// Configured composition of lexer, parser, and generator stages.
+///
+/// The parser stores owned trait objects, is independent of any global state,
+/// and may be reused for multiple sources. Each call still receives the source
+/// and dialect explicitly so plugins can validate that their contracts match
+/// the input.
 pub struct TsqlParser {
     engine: Engine,
     generator: Box<dyn Generator>,
 }
 
 impl TsqlParser {
+    /// Creates a parser with the concrete lexer, parser, and generator.
+    ///
+    /// This is equivalent to [`Default::default`].
     #[must_use]
     pub fn with_default_lexer() -> Self {
         Self::with_lexer(Box::new(TsqlLexer))
     }
 
+    /// Replaces the lexer and parser while retaining the handwritten generator.
+    ///
+    /// The plugins own no special privileges: the same [`Source`] and
+    /// [`Dialect`] are forwarded to both stages, and the parser receives the
+    /// lexer output by value.
     #[must_use]
     pub fn with_plugins(lexer: Box<dyn Lexer>, parser: Box<dyn Parser>) -> Self {
         Self {
@@ -36,6 +108,10 @@ impl TsqlParser {
         }
     }
 
+    /// Replaces all three processing stages.
+    ///
+    /// This is the appropriate constructor for an entirely custom pipeline or
+    /// for supplying a generator with different formatting semantics.
     #[must_use]
     pub fn with_stages(
         lexer: Box<dyn Lexer>,
@@ -48,6 +124,11 @@ impl TsqlParser {
         }
     }
 
+    /// Creates a composition whose parse and generation calls always fail with
+    /// [`EngineError::Unsupported`].
+    ///
+    /// This sentinel is useful for wiring and capability tests; it never
+    /// produces a placeholder AST or successful SQL.
     #[must_use]
     pub fn unsupported() -> Self {
         Self {
@@ -56,6 +137,8 @@ impl TsqlParser {
         }
     }
 
+    /// Replaces only the lexer while retaining the handwritten parser and
+    /// generator.
     #[must_use]
     pub fn with_lexer(lexer: Box<dyn Lexer>) -> Self {
         Self {
@@ -64,31 +147,46 @@ impl TsqlParser {
         }
     }
 
-    /// Parses source text with the configured plugins.
+    /// Parses one source with the configured lexer and parser.
+    ///
+    /// Recovery diagnostics belong to [`ParseOutput::diagnostics`]. They do
+    /// not imply that the resulting recovery AST is valid SQL.
     ///
     /// # Errors
     ///
-    /// Returns the first lexer or parser error. Unsupported syntax remains an
-    /// explicit error rather than a fabricated syntax tree.
+    /// Returns the first lexer or parser error. The stages must not manufacture
+    /// successful output for unsupported input.
     pub fn parse(&self, source: &Source, dialect: &Dialect) -> Result<ParseOutput, EngineError> {
         self.engine.parse(source, dialect)
     }
 
-    /// Generates deterministic SQL for the public AST subset supported by the
-    /// default handwritten implementation.
+    /// Generates SQL from a public AST with the configured generator.
+    ///
+    /// The default generator is deterministic and formatting is canonical,
+    /// rather than an attempt to reproduce the original source layout.
     ///
     /// # Errors
     ///
     /// Returns an error when the AST contains unsupported or invalid syntax.
+    /// A custom generator may define a different supported dialect/profile, but
+    /// still returns that boundary through [`EngineError`].
     pub fn generate(&self, script: &Script, dialect: &Dialect) -> Result<String, EngineError> {
         self.generator.generate(script, dialect)
     }
 
+    /// Returns the stable names of the configured lexer and parser.
+    ///
+    /// Names are intended for diagnostics and telemetry, not authorization or
+    /// semantic version comparison.
     #[must_use]
     pub fn stage_names(&self) -> (&str, &str) {
         self.engine.stage_names()
     }
 
+    /// Returns the stable name of the configured generator.
+    ///
+    /// The name is supplied by the plugin and does not imply that it supports
+    /// the same syntax profile as the handwritten stages.
     #[must_use]
     pub fn generator_name(&self) -> &str {
         self.generator.name()

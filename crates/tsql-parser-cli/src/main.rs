@@ -1,3 +1,24 @@
+//! Command-line facade for one-off parsing, generation, and corpus
+//! verification.
+//!
+//! The binary fixes the dialect to SQL Server 2025:
+//!
+//! ```text
+//! tsql-parser-cli "SELECT 1;"
+//! tsql-parser-cli parse "SELECT 1;"
+//! tsql-parser-cli generate "SELECT (1 + 2) * 3;"
+//! tsql-parser-cli verify conformance/manifest.json
+//! ```
+//!
+//! Parse and generate print operation diagnostics to standard error and exit
+//! with status 1 on parser, generator, or verification failure. Invalid command
+//! usage prints help and exits with status 2. A successful parse prints the
+//! non-empty statement count; generation prints canonical SQL; verification
+//! prints each validated fixture followed by a corpus summary.
+//!
+//! This binary has no library API. Library consumers should use `tsql-parser`,
+//! `tsql-differential`, or `tsql-fuzz` directly.
+
 use std::{env, process::ExitCode};
 
 use tsql_differential::{

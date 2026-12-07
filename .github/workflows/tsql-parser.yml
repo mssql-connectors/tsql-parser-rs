@@ -27,6 +27,8 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: Test
         run: cargo test --workspace --all-targets --all-features
+      - name: Rustdoc doctests
+        run: cargo test --workspace --doc --all-features
       - name: Documentation
         env:
           RUSTDOCFLAGS: -D warnings

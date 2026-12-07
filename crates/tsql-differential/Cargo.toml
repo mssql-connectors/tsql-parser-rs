@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+description = "Reviewed conformance, snapshot, and differential-testing contracts for T-SQL"
+readme = "../../README.md"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

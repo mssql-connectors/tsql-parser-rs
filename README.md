@@ -84,6 +84,70 @@ exposes parse and generation through replaceable public stages.
 - `tsql-differential`: normalized, versioned compatibility-snapshot contracts;
 - `tsql-parser-cli`: parse, generation, and reviewed-corpus commands.
 
+## Rust quick start
+
+The stable application entry point is the `tsql-parser` crate. It composes the
+default lexer, parser, and generator while re-exporting the public model,
+visitor, and replaceable-stage contracts:
+
+```rust
+use tsql_parser::{
+    walk_script, AstVisitor, Dialect, Source, SqlServerVersion, Statement, TsqlParser,
+};
+
+#[derive(Default)]
+struct Statements(usize);
+
+impl AstVisitor for Statements {
+    fn visit_statement(&mut self, _: &Statement) {
+        self.0 += 1;
+    }
+}
+
+fn main() -> Result<(), tsql_parser::EngineError> {
+    let source = Source::new("quick-start", "query.sql", "SELECT 1;");
+    let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
+    let parser = TsqlParser::default();
+    let parsed = parser.parse(&source, &dialect)?;
+
+    assert!(parsed.diagnostics.is_empty());
+    let mut visitor = Statements::default();
+    walk_script(&mut visitor, &parsed.script);
+    assert_eq!(visitor.0, 2); // SELECT and its explicit semicolon boundary
+
+    let generated = parser.generate(&parsed.script, &dialect)?;
+    assert_eq!(generated, "SELECT 1;");
+    Ok(())
+}
+```
+
+`parse` separates two outcomes. Recoverable malformed input returns a
+`ParseOutput` containing an AST and ordered diagnostics; stage/infrastructure
+errors and explicit unsupported behavior return `EngineError`. Inspect
+`diagnostics` before treating a recovered AST as valid. Source spans are
+half-open UTF-8 byte offsets, while lexer tokens retain exact spelling and all
+leading whitespace/comments.
+
+For source-preserving lexical access, call `TsqlLexer::lex`; for a custom
+pipeline, use `TsqlParser::with_plugins` or `with_stages`. The
+[runnable facade example](crates/tsql-facade/examples/public_api.rs) demonstrates
+tokenization, parsing, diagnostics, AST visitation, stage injection, generation,
+and an idempotent round trip.
+
+Generated rustdoc is the authoritative API guide. Build it locally with:
+
+```bash
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
+```
+
+Crate guides: [facade](crates/tsql-facade/src/lib.rs),
+[contracts](crates/tsql-api/src/lib.rs), [lexer](crates/tsql-lexer/src/lib.rs),
+[engine](crates/tsql-engine/src/lib.rs), [AST model](crates/tsql-model/src/lib.rs),
+[differential/conformance](crates/tsql-differential/src/lib.rs), and
+[fuzz support](crates/tsql-fuzz/src/lib.rs). Dialect and syntax scope is defined
+by the [measured support matrix](PLAN.md#3-measured-support-matrix); existing
+variants are not claims that a complete SQL Server grammar is supported.
+
 See [PLAN.md](PLAN.md) for the measured support matrix, finite completion
 backlog, dependency graph, parallel-session boundaries, provenance policy, and
 gates.
@@ -99,6 +163,7 @@ cargo check --workspace --all-targets --all-features
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-targets --all-features
+cargo test --workspace --doc --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
 ```
 

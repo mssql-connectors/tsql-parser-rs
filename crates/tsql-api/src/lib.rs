@@ -1,3 +1,41 @@
+//! Public extension contracts shared by T-SQL parser pipeline stages.
+//!
+//! This crate contains interfaces and cross-stage values only. Concrete
+//! implementations live in `tsql-lexer` and `tsql-engine`, while `tsql-parser`
+//! provides the usual composition. Implementations can be substituted at
+//! lexer, parser, or generator boundaries without depending on parser-private
+//! state.
+//!
+//! Every stage receives the same [`Source`] and [`Dialect`] on a pipeline
+//! invocation. Spans are byte offsets into `Source::text`; plugins must preserve
+//! a complete, ordered token stream from offset zero through source length,
+//! including trivia and EOF. Recoverable syntax and lexical problems belong in
+//! diagnostics. [`EngineError`] is reserved for invalid stage input,
+//! infrastructure failures, and behavior explicitly outside a stage's
+//! supported profile.
+//!
+//! To walk a parsed tree:
+//!
+//! ```
+//! use tsql_api::{walk_script, AstVisitor};
+//! use tsql_model::{Identifier, Script};
+//!
+//! #[derive(Default)]
+//! struct Counter(usize);
+//!
+//! impl AstVisitor for Counter {
+//!     fn visit_identifier(&mut self, _identifier: &Identifier) {
+//!         self.0 += 1;
+//!     }
+//! }
+//!
+//! let mut visitor = Counter::default();
+//! walk_script(&mut visitor, &Script::empty());
+//! assert_eq!(visitor.0, 0);
+//! ```
+
+#![warn(missing_docs)]
+
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
@@ -20,8 +58,12 @@ use tsql_model::{
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+/// Error returned when a stage cannot produce an output for the requested
+/// operation.
 pub enum EngineError {
+    /// The named capability is intentionally outside the implementation.
     Unsupported(&'static str),
+    /// The source, dialect, AST, or cross-stage input violates a contract.
     InvalidInput(String),
 }
 
@@ -37,18 +79,31 @@ impl Display for EngineError {
 impl Error for EngineError {}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+/// Output from lexical analysis, including recoverable lexical diagnostics.
+///
+/// `tokens` is ordered and must cover the complete source exactly when token
+/// spelling and leading trivia are reconstructed. An EOF token is expected at
+/// the source length for the default parser.
 pub struct LexOutput {
+    /// Tokens in source order, ending in an EOF token.
     pub tokens: Vec<Token>,
+    /// Lexical diagnostics accumulated in source order.
     pub diagnostics: Vec<Diagnostic>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+/// Output from syntax analysis.
 pub struct ParseOutput {
+    /// Batch-first AST, which may contain explicit recovery nodes.
     pub script: Script,
+    /// Ordered lexical and parser diagnostics; empty does not require checking
+    /// source spans because stage contracts already validate their shape.
     pub diagnostics: Vec<Diagnostic>,
 }
 
+/// Contract for converting source text and dialect into tokens.
 pub trait Lexer: Send + Sync {
+    /// Returns a stable name for diagnostics and configured-stage reporting.
     fn name(&self) -> &'static str;
 
     /// Lexes a source with the selected dialect.
@@ -60,7 +115,9 @@ pub trait Lexer: Send + Sync {
     fn lex(&self, source: &Source, dialect: &Dialect) -> Result<LexOutput, EngineError>;
 }
 
+/// Contract for converting a complete lexical result into an AST.
 pub trait Parser: Send + Sync {
+    /// Returns a stable name for diagnostics and configured-stage reporting.
     fn name(&self) -> &'static str;
 
     /// Parses lexed input for a source and dialect.
@@ -76,7 +133,9 @@ pub trait Parser: Send + Sync {
     ) -> Result<ParseOutput, EngineError>;
 }
 
+/// Contract for rendering a syntax tree for a dialect.
 pub trait Generator: Send + Sync {
+    /// Returns a stable name for diagnostics and configured-stage reporting.
     fn name(&self) -> &'static str;
 
     /// Generates SQL for a syntax tree and dialect.
@@ -87,136 +146,233 @@ pub trait Generator: Send + Sync {
     fn generate(&self, script: &Script, dialect: &Dialect) -> Result<String, EngineError>;
 }
 
+/// Read-only callbacks for a deterministic pre-order AST traversal.
+///
+/// Every callback is a no-op by default, so a visitor can override only the
+/// nodes it needs. [`walk_script`] invokes a node callback before its
+/// descendants and visits batches, statements, and fields in model order.
+/// Optional values and vector elements are skipped when absent. Traversal does
+/// not revisit the lexer token or trivia streams and does not mutate the AST.
 pub trait AstVisitor {
+    /// Called for the root script before its batches.
     fn visit_script(&mut self, _script: &Script) {}
 
+    /// Called when entering a batch, before any statements.
     fn visit_batch(&mut self, _batch: &Batch) {}
 
+    /// Called for a batch's trailing `GO` separator.
     fn visit_go_separator(&mut self, _separator: &GoSeparator) {}
 
+    /// Called for every statement before its variant-specific callback.
     fn visit_statement(&mut self, _statement: &Statement) {}
 
+    /// Called for an explicit empty/semicolon statement boundary.
     fn visit_empty_statement(&mut self, _statement: &Statement) {}
 
+    /// Called for a parser recovery statement.
     fn visit_error_statement(&mut self, _statement: &Statement) {}
 
+    /// Called for a compatibility unknown-statement marker.
     fn visit_unknown_statement(&mut self, _statement: &Statement) {}
 
+    /// Called before traversing a SELECT statement.
     fn visit_select_statement(&mut self, _statement: &SelectStatement) {}
 
+    /// Called before traversing an INSERT statement.
     fn visit_insert_statement(&mut self, _statement: &InsertStatement) {}
 
+    /// Called before traversing an UPDATE statement.
     fn visit_update_statement(&mut self, _statement: &UpdateStatement) {}
 
+    /// Called before traversing a DELETE statement.
     fn visit_delete_statement(&mut self, _statement: &DeleteStatement) {}
 
+    /// Called before traversing a MERGE statement.
     fn visit_merge_statement(&mut self, _statement: &MergeStatement) {}
 
+    /// Called before traversing a MERGE `WHEN` clause.
     fn visit_merge_when_clause(&mut self, _clause: &MergeWhenClause) {}
 
+    /// Called before traversing a MERGE action.
     fn visit_merge_action(&mut self, _action: &MergeAction) {}
 
+    /// Called before traversing a DECLARE statement.
     fn visit_declare_statement(&mut self, _statement: &DeclareStatement) {}
+    /// Called before traversing one declaration.
     fn visit_declaration(&mut self, _declaration: &Declaration) {}
+    /// Called before traversing a SET statement.
     fn visit_set_statement(&mut self, _statement: &SetStatement) {}
+    /// Called before traversing a PRINT statement.
     fn visit_print_statement(&mut self, _statement: &PrintStatement) {}
+    /// Called before traversing a RETURN statement.
     fn visit_return_statement(&mut self, _statement: &ReturnStatement) {}
+    /// Called before traversing a BEGIN/END block.
     fn visit_block_statement(&mut self, _statement: &BlockStatement) {}
+    /// Called before traversing an IF statement.
     fn visit_if_statement(&mut self, _statement: &IfStatement) {}
+    /// Called before traversing a WHILE statement.
     fn visit_while_statement(&mut self, _statement: &WhileStatement) {}
+    /// Called for a BREAK statement.
     fn visit_break_statement(&mut self, _statement: &Statement) {}
+    /// Called for a CONTINUE statement.
     fn visit_continue_statement(&mut self, _statement: &Statement) {}
+    /// Called before traversing a TRY/CATCH statement.
     fn visit_try_catch_statement(&mut self, _statement: &TryCatchStatement) {}
+    /// Called before traversing a THROW statement.
     fn visit_throw_statement(&mut self, _statement: &ThrowStatement) {}
+    /// Called before traversing a RAISERROR statement.
     fn visit_raiserror_statement(&mut self, _statement: &RaiserrorStatement) {}
+    /// Called before traversing a transaction statement.
     fn visit_transaction_statement(&mut self, _statement: &TransactionStatement) {}
+    /// Called before traversing a WAITFOR statement.
     fn visit_wait_for_statement(&mut self, _statement: &WaitForStatement) {}
+    /// Called before traversing a GOTO statement.
     fn visit_goto_statement(&mut self, _statement: &GotoStatement) {}
+    /// Called for a label declaration.
     fn visit_label_statement(&mut self, _statement: &LabelStatement) {}
+    /// Called before traversing an EXECUTE statement.
     fn visit_execute_statement(&mut self, _statement: &ExecuteStatement) {}
+    /// Called before traversing a cursor statement.
     fn visit_cursor_statement(&mut self, _statement: &CursorStatement) {}
+    /// Called before traversing a DDL statement.
     fn visit_ddl_statement(&mut self, _statement: &DdlStatement) {}
+    /// Called before traversing a DDL object definition.
     fn visit_ddl_object(&mut self, _object: &DdlObject) {}
+    /// Called for a schema definition.
     fn visit_schema_definition(&mut self, _definition: &SchemaDefinition) {}
+    /// Called before traversing a table definition.
     fn visit_table_definition(&mut self, _definition: &TableDefinition) {}
+    /// Called before traversing a table element.
     fn visit_table_element(&mut self, _element: &TableElement) {}
+    /// Called before traversing an ALTER TABLE operation.
     fn visit_table_operation(&mut self, _operation: &TableOperation) {}
+    /// Called before traversing a column definition.
     fn visit_column_definition(&mut self, _definition: &ColumnDefinition) {}
+    /// Called before traversing a table constraint.
     fn visit_table_constraint(&mut self, _constraint: &TableConstraint) {}
+    /// Called for a temporal period definition.
     fn visit_period_definition(&mut self, _definition: &PeriodDefinition) {}
+    /// Called before traversing an index definition.
     fn visit_index_definition(&mut self, _definition: &IndexDefinition) {}
+    /// Called before traversing a view definition.
     fn visit_view_definition(&mut self, _definition: &ViewDefinition) {}
+    /// Called for a synonym definition.
     fn visit_synonym_definition(&mut self, _definition: &SynonymDefinition) {}
+    /// Called before traversing a sequence definition.
     fn visit_sequence_definition(&mut self, _definition: &SequenceDefinition) {}
+    /// Called before traversing a stored-program definition.
     fn visit_program_definition(&mut self, _definition: &ProgramDefinition) {}
+    /// Called before traversing a procedure or function parameter.
     fn visit_procedure_parameter(&mut self, _parameter: &ProcedureParameter) {}
+    /// Called before traversing a trigger definition.
     fn visit_trigger_definition(&mut self, _definition: &TriggerDefinition) {}
+    /// Called before traversing a type definition.
     fn visit_type_definition(&mut self, _definition: &TypeDefinition) {}
+    /// Called before traversing a security-principal definition.
     fn visit_principal_definition(&mut self, _definition: &PrincipalDefinition) {}
+    /// Called before traversing a DDL option and its nested options.
     fn visit_ddl_option(&mut self, _option: &DdlOption) {}
+    /// Called before traversing a permission statement.
     fn visit_permission_statement(&mut self, _statement: &PermissionStatement) {}
+    /// Called before traversing one permission.
     fn visit_permission(&mut self, _permission: &Permission) {}
+    /// Called before traversing a permission target.
     fn visit_permission_target(&mut self, _target: &PermissionTarget) {}
+    /// Called before traversing a specialized utility statement.
     fn visit_specialized_statement(&mut self, _statement: &SpecializedStatement) {}
+    /// Called for a token retained in a specialized statement.
     fn visit_specialized_token(&mut self, _token: &SpecializedToken) {}
 
+    /// Called before traversing a DML target.
     fn visit_dml_target(&mut self, _target: &DmlTarget) {}
 
+    /// Called before traversing an assignment.
     fn visit_assignment(&mut self, _assignment: &Assignment) {}
 
+    /// Called before traversing an OUTPUT clause.
     fn visit_output_clause(&mut self, _clause: &OutputClause) {}
 
+    /// Called before traversing an OUTPUT destination.
     fn visit_output_target(&mut self, _target: &OutputTarget) {}
 
+    /// Called before traversing an INSERT source.
     fn visit_insert_source(&mut self, _source: &InsertSource) {}
 
+    /// Called before traversing one INSERT VALUES row.
     fn visit_insert_value_row(&mut self, _row: &InsertValueRow) {}
 
+    /// Called before traversing an EXECUTE source.
     fn visit_execute_source(&mut self, _source: &ExecuteSource) {}
 
+    /// Called before traversing an EXECUTE argument.
     fn visit_execute_argument(&mut self, _argument: &ExecuteArgument) {}
 
+    /// Called before traversing a CTE WITH clause.
     fn visit_with_clause(&mut self, _clause: &WithClause) {}
 
+    /// Called before traversing a common table expression.
     fn visit_common_table_expression(&mut self, _cte: &CommonTableExpression) {}
 
+    /// Called before traversing a TOP clause.
     fn visit_top_clause(&mut self, _clause: &TopClause) {}
 
+    /// Called before traversing a SELECT projection item.
     fn visit_select_item(&mut self, _item: &SelectItem) {}
 
+    /// Called for an alias.
     fn visit_alias(&mut self, _alias: &Alias) {}
 
+    /// Called before traversing a FROM source.
     fn visit_from_source(&mut self, _source: &FromSource) {}
 
+    /// Called before traversing a join condition.
     fn visit_join_condition(&mut self, _condition: &JoinCondition) {}
 
+    /// Called before traversing an ORDER BY item.
     fn visit_order_by_item(&mut self, _item: &OrderByItem) {}
 
+    /// Called before traversing an OFFSET/FETCH clause.
     fn visit_offset_fetch(&mut self, _offset_fetch: &OffsetFetch) {}
 
+    /// Called before traversing a set-operation operand.
     fn visit_set_operand(&mut self, _operand: &SetOperand) {}
 
+    /// Called before traversing a query option.
     fn visit_query_option(&mut self, _option: &QueryOption) {}
 
+    /// Called before traversing an expression and its child expressions.
     fn visit_expression(&mut self, _expression: &Expression) {}
 
+    /// Called for a literal expression.
     fn visit_literal(&mut self, _literal: &Literal) {}
 
+    /// Called before traversing a function call.
     fn visit_function_call(&mut self, _function: &FunctionCall) {}
 
+    /// Called before traversing a data type.
     fn visit_data_type(&mut self, _data_type: &DataType) {}
 
+    /// Called before traversing an analytic window specification.
     fn visit_window_specification(&mut self, _window: &WindowSpecification) {}
 
+    /// Called before traversing a window frame.
     fn visit_window_frame(&mut self, _frame: &WindowFrame) {}
 
+    /// Called before traversing a window-frame bound.
     fn visit_window_frame_bound(&mut self, _bound: &WindowFrameBound) {}
 
+    /// Called before traversing the identifiers in a multipart name.
     fn visit_name(&mut self, _name: &Name) {}
 
+    /// Called for an identifier leaf in the AST.
     fn visit_identifier(&mut self, _identifier: &Identifier) {}
 }
 
+/// Walks a script and all reachable semantic AST children in pre-order.
+///
+/// Recovery [`Statement::Error`] and unsupported marker nodes are visited
+/// through their dedicated callbacks. Source tokens and leading trivia are not
+/// part of the walk.
 pub fn walk_script(visitor: &mut dyn AstVisitor, script: &Script) {
     visitor.visit_script(script);
     for batch in &script.batches {

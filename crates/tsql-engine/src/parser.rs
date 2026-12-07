@@ -19,6 +19,17 @@ pub(super) const INVALID_GO_REPEAT: &str = "PARSER_INVALID_GO_REPEAT";
 pub(super) const UNCONSUMED_INPUT: &str = "PARSER_UNCONSUMED_INPUT";
 
 #[derive(Clone, Copy, Debug, Default)]
+/// Handwritten Pratt-style parser for the workspace's declared T-SQL profile.
+///
+/// The parser validates that token spans cover the source exactly, applies the
+/// supplied dialect/profile, and produces recovery nodes with ordered
+/// diagnostics for malformed recognized framing. Unsupported statement
+/// families and incompatible dialect names return [`EngineError`] rather than
+/// an `Unknown` syntax tree.
+///
+/// [`ParseOutput::diagnostics`](tsql_api::ParseOutput::diagnostics) is the
+/// authority on recovered syntax. A returned script alone is not proof that
+/// the input was valid.
 pub struct HandwrittenParser;
 
 impl Parser for HandwrittenParser {
