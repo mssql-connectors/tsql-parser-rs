@@ -2,7 +2,7 @@
 
 Revision `2026.12.7`; reference retrieval review `2026-12-07T15:31:36Z`; 84 independently grounded entries.
 
-Counts are inventory units, not grammar-production or test-case counts. `passing` includes exact accepted/recovered/unsupported outcomes from profile runtime validation; `untested` identifies applicable entries without passing evidence.
+Counts are inventory units, not grammar-production or test-case counts. `passing` includes exact accepted/recovered/unsupported outcomes from profile runtime validation; `untested` identifies applicable entries without passing evidence. Committed inventory artifacts are generated with LF line endings and byte-checked by the offline validator.
 
 ## SQL Server 2022
 

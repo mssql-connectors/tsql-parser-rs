@@ -128,8 +128,8 @@ def expand_catalog(catalog: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def write_json(path: Path, value: Any) -> None:
-    path.write_text(
-        json.dumps(value, indent=2, ensure_ascii=True) + "\n", encoding="utf-8"
+    path.write_bytes(
+        (json.dumps(value, indent=2, ensure_ascii=True) + "\n").encode("utf-8")
     )
 
 

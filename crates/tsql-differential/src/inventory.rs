@@ -562,7 +562,8 @@ impl InventoryReport {
              Revision `{}`; reference retrieval review `{}`; {} independently grounded entries.\n\n\
              Counts are inventory units, not grammar-production or test-case counts. `passing` includes exact \
              accepted/recovered/unsupported outcomes from profile runtime validation; `untested` identifies \
-             applicable entries without passing evidence.\n\n",
+             applicable entries without passing evidence. Committed inventory artifacts are generated with \
+             LF line endings and byte-checked by the offline validator.\n\n",
             self.revision, self.generated_at_utc, self.entry_count
         );
         for profile in [
@@ -699,6 +700,7 @@ mod tests {
         assert!(markdown.contains("`service-broker`"));
         assert!(markdown.contains("Unsupported"));
         assert!(markdown.contains("Untested"));
+        assert!(!markdown.contains('\r'));
     }
 
     #[test]
