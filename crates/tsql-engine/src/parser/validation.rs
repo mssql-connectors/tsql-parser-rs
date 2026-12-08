@@ -305,13 +305,19 @@ fn full_text_operand_error(
                 ..
             }) | Expression::Variable { .. }
         ),
-        FullTextOperandRole::Language => matches!(
-            expression,
+        FullTextOperandRole::Language => match expression {
             Expression::Literal(tsql_model::Literal {
-                kind: LiteralKind::Number | LiteralKind::Binary | LiteralKind::String,
+                kind: LiteralKind::Number,
+                text,
                 ..
-            }) | Expression::Variable { .. }
-        ),
+            }) => !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()),
+            Expression::Literal(tsql_model::Literal {
+                kind: LiteralKind::Binary | LiteralKind::String,
+                ..
+            })
+            | Expression::Variable { .. } => true,
+            _ => false,
+        },
     };
     (!valid).then(|| ExpressionValidationError {
         code: super::INVALID_FULL_TEXT_OPERAND,

@@ -149,6 +149,7 @@ fn full_text_functions_are_predicates_not_arbitrary_scalar_conditions() {
         "CONTAINS(body, 'word')",
         "CONTAINS(body, @search)",
         "CONTAINS(body, 'word', LANGUAGE @lcid)",
+        "CONTAINS(body, 'word', LANGUAGE 0x409)",
         "CONTAINS((Title, Body), 'word', LANGUAGE 1033)",
         "CONTAINS(dbo.docs.*, 'word')",
         "CONTAINS(PROPERTY(body, 'Title'), 'word')",
@@ -265,6 +266,26 @@ fn full_text_functions_are_predicates_not_arbitrary_scalar_conditions() {
             "SELECT 1 FROM dbo.docs WHERE FREETEXT(body, 'word', LANGUAGE 1033 + 1)",
             "full-text LANGUAGE requires a string, integer, hexadecimal literal, or variable",
         ),
+        (
+            "SELECT 1 FROM dbo.docs WHERE FREETEXT(body, 'word', LANGUAGE 1033.0)",
+            "full-text LANGUAGE requires a string, integer, hexadecimal literal, or variable",
+        ),
+        (
+            "SELECT 1 FROM dbo.docs WHERE CONTAINS(body, 'word', LANGUAGE 1e3)",
+            "full-text LANGUAGE requires a string, integer, hexadecimal literal, or variable",
+        ),
+        (
+            "SELECT 1 FROM dbo.docs WHERE CONTAINS(body, 'word', LANGUAGE .5)",
+            "full-text LANGUAGE requires a string, integer, hexadecimal literal, or variable",
+        ),
+        (
+            "SELECT 1 FROM dbo.docs WHERE CONTAINS(body, 'word', LANGUAGE +1033)",
+            "full-text LANGUAGE requires a string, integer, hexadecimal literal, or variable",
+        ),
+        (
+            "SELECT 1 FROM dbo.docs WHERE CONTAINS(body, 'word', LANGUAGE -1033)",
+            "full-text LANGUAGE requires a string, integer, hexadecimal literal, or variable",
+        ),
     ] {
         let (_, diagnostics) =
             parse(sql, SqlServerVersion::SqlServer2025).expect("malformed full-text recovers");
@@ -353,6 +374,7 @@ fn full_text_functions_are_predicates_not_arbitrary_scalar_conditions() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn generator_rejects_invalid_manual_full_text_operands() {
     let cases = [
         (
@@ -367,7 +389,22 @@ fn generator_rejects_invalid_manual_full_text_operands() {
         ),
         (
             "SELECT 1 FROM dbo.docs WHERE FREETEXT(body, 'word', LANGUAGE 1033)",
-            FullTextOperandMutation::Language,
+            FullTextOperandMutation::LanguageArithmetic,
+            "full-text LANGUAGE requires a string, integer, hexadecimal literal, or variable",
+        ),
+        (
+            "SELECT 1 FROM dbo.docs WHERE FREETEXT(body, 'word', LANGUAGE 1033)",
+            FullTextOperandMutation::LanguageDecimal,
+            "full-text LANGUAGE requires a string, integer, hexadecimal literal, or variable",
+        ),
+        (
+            "SELECT 1 FROM dbo.docs WHERE FREETEXT(body, 'word', LANGUAGE 1033)",
+            FullTextOperandMutation::LanguageExponent,
+            "full-text LANGUAGE requires a string, integer, hexadecimal literal, or variable",
+        ),
+        (
+            "SELECT 1 FROM dbo.docs WHERE FREETEXT(body, 'word', LANGUAGE 1033)",
+            FullTextOperandMutation::LanguageLeadingDot,
             "full-text LANGUAGE requires a string, integer, hexadecimal literal, or variable",
         ),
     ];
@@ -399,7 +436,7 @@ fn generator_rejects_invalid_manual_full_text_operands() {
                     span: Span::empty(0),
                 };
             }
-            FullTextOperandMutation::Language => {
+            FullTextOperandMutation::LanguageArithmetic => {
                 let language = predicate.language.as_mut().expect("LANGUAGE");
                 **language = Expression::Binary {
                     left: Box::new(Expression::Literal(tsql_model::Literal {
@@ -416,6 +453,22 @@ fn generator_rejects_invalid_manual_full_text_operands() {
                     span: Span::empty(0),
                 };
             }
+            FullTextOperandMutation::LanguageDecimal
+            | FullTextOperandMutation::LanguageExponent
+            | FullTextOperandMutation::LanguageLeadingDot => {
+                let language = predicate.language.as_mut().expect("LANGUAGE");
+                **language = Expression::Literal(tsql_model::Literal {
+                    kind: LiteralKind::Number,
+                    text: match mutation {
+                        FullTextOperandMutation::LanguageDecimal => "1033.0",
+                        FullTextOperandMutation::LanguageExponent => "1e3",
+                        FullTextOperandMutation::LanguageLeadingDot => ".5",
+                        _ => unreachable!("numeric mutation was matched"),
+                    }
+                    .to_owned(),
+                    span: Span::empty(0),
+                });
+            }
         }
         assert!(matches!(
             HandwrittenGenerator.generate(
@@ -431,7 +484,10 @@ fn generator_rejects_invalid_manual_full_text_operands() {
 enum FullTextOperandMutation {
     Search,
     Property,
-    Language,
+    LanguageArithmetic,
+    LanguageDecimal,
+    LanguageExponent,
+    LanguageLeadingDot,
 }
 
 #[test]
