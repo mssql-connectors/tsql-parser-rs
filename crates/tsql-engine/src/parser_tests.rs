@@ -1,4 +1,4 @@
-use tsql_api::{EngineError, LexOutput, Lexer, ParseOutput, Parser};
+use tsql_api::{walk_script, AstVisitor, EngineError, LexOutput, Lexer, ParseOutput, Parser};
 use tsql_lexer::TsqlLexer;
 use tsql_model::{
     BinaryOperator, Diagnostic, Dialect, Expression, LiteralKind, Source, Span, SqlServerVersion,
@@ -11,17 +11,7 @@ use super::{HandwrittenParser, ParserState};
 fn nested_function_context_validation_is_linear_during_parsing() {
     for depth in [8, 16, 32] {
         let sql = format!("SELECT {}1{}", "ABS(".repeat(depth), ")".repeat(depth));
-        let source = Source::new("nested-function-count", "query.sql", sql);
-        let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
-        let lexed = TsqlLexer
-            .lex(&source, &dialect)
-            .expect("nested functions lex");
-        super::validation::reset_context_validation_visits();
-        let parsed = HandwrittenParser
-            .parse(&source, &dialect, lexed)
-            .expect("nested functions parse");
-        assert_eq!(parsed.diagnostics, []);
-        assert_eq!(super::validation::context_validation_visits(), depth + 1);
+        assert_single_validation_boundary(&sql);
     }
 
     let source = Source::new(
@@ -39,6 +29,95 @@ fn nested_function_context_validation_is_linear_during_parsing() {
         .expect("nested table function parses");
     assert_eq!(parsed.diagnostics, []);
     assert_eq!(super::validation::context_validation_visits(), 4);
+}
+
+#[test]
+fn composite_child_context_validation_matches_ast_node_count() {
+    for depth in [8, 16, 32] {
+        let casts = format!(
+            "SELECT {}1{}",
+            "CAST(".repeat(depth),
+            " AS int)".repeat(depth)
+        );
+        assert_single_validation_boundary(&casts);
+
+        let converts = format!(
+            "SELECT {}1{}",
+            "CONVERT(int, ".repeat(depth),
+            ")".repeat(depth)
+        );
+        assert_single_validation_boundary(&converts);
+
+        let mut searched_case = String::from("1");
+        for _ in 0..depth {
+            searched_case = format!("CASE WHEN 1 = 1 THEN {searched_case} ELSE 0 END");
+        }
+        assert_single_validation_boundary(&format!("SELECT {searched_case}"));
+
+        let mixed = format!(
+            "SELECT IIF(a = b, CAST(CASE WHEN c IS NOT DISTINCT FROM d THEN {} ELSE 0 END AS int), CONVERT(int, {}))",
+            nested_abs("x", depth),
+            nested_abs("y", depth)
+        );
+        assert_single_validation_boundary(&mixed);
+    }
+}
+
+#[test]
+fn postfix_window_and_type_children_use_the_enclosing_validation_boundary() {
+    for depth in [8, 16, 32] {
+        let postfix = format!(
+            "SELECT {} COLLATE Latin1_General_CI_AS AT TIME ZONE 'UTC'",
+            nested_abs("stamp", depth)
+        );
+        assert_single_validation_boundary(&postfix);
+
+        let window = format!(
+            "SELECT SUM(value) OVER (PARTITION BY {} ORDER BY {} ROWS {} PRECEDING)",
+            nested_abs("kind", depth),
+            nested_abs("order_key", depth),
+            nested_abs("offset_value", depth)
+        );
+        assert_single_validation_boundary(&window);
+
+        let type_list = format!(
+            "SELECT CAST(1 AS decimal({}, {}))",
+            nested_abs("precision_value", depth),
+            nested_abs("scale_value", depth)
+        );
+        assert_single_validation_boundary(&type_list);
+    }
+}
+
+#[derive(Default)]
+struct ExpressionNodeCounter(usize);
+
+impl AstVisitor for ExpressionNodeCounter {
+    fn visit_expression(&mut self, _expression: &Expression) {
+        self.0 += 1;
+    }
+}
+
+fn nested_abs(expression: &str, depth: usize) -> String {
+    format!("{}{expression}{}", "ABS(".repeat(depth), ")".repeat(depth))
+}
+
+fn assert_single_validation_boundary(sql: &str) {
+    let source = Source::new("expression-validation-count", "query.sql", sql);
+    let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
+    let lexed = TsqlLexer.lex(&source, &dialect).expect("query lexes");
+    super::validation::reset_context_validation_visits();
+    let parsed = HandwrittenParser
+        .parse(&source, &dialect, lexed)
+        .expect("query parses");
+    assert_eq!(parsed.diagnostics, [], "{sql}");
+    let mut counter = ExpressionNodeCounter::default();
+    walk_script(&mut counter, &parsed.script);
+    assert_eq!(
+        super::validation::context_validation_visits(),
+        counter.0,
+        "validation visits for {sql}"
+    );
 }
 
 fn parse(sql: &str, tokens: &[(&str, TokenKind)]) -> Result<ParseOutput, EngineError> {

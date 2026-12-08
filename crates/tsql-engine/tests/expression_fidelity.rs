@@ -118,6 +118,32 @@ fn distinct_predicate_requires_predicate_context() {
 }
 
 #[test]
+fn owned_composite_children_still_enforce_scalar_and_predicate_contexts() {
+    for sql in [
+        "SELECT CAST(a = b AS int)",
+        "SELECT CONVERT(int, a IS DISTINCT FROM b)",
+        "SELECT CASE a = b WHEN 1 THEN 2 ELSE 3 END",
+        "SELECT CASE WHEN 1 THEN 2 END",
+        "SELECT stamp AT TIME ZONE (a = b)",
+        "SELECT SUM(x) OVER (PARTITION BY a = b ORDER BY c = d)",
+        "SELECT CAST(1 AS decimal(a = b, 2))",
+        "CREATE TABLE dbo.t (x decimal(a = b, 2))",
+        "DECLARE @x decimal(a = b)",
+        "SELECT IIF(a, 1, 2)",
+        "SELECT ABS(a = b)",
+    ] {
+        let (_, diagnostics) =
+            parse(sql, SqlServerVersion::SqlServer2025).expect("owned child recovers");
+        assert!(
+            diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "PARSER_INVALID_EXPRESSION_CONTEXT"),
+            "expected context diagnostic for {sql}: {diagnostics:?}"
+        );
+    }
+}
+
+#[test]
 fn iif_uses_argument_specific_predicate_and_scalar_contexts() {
     assert_eq!(
         round_trip(

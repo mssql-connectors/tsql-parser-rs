@@ -649,8 +649,28 @@ impl ParserState<'_> {
         &mut self,
         destination: &mut Vec<OrderByItem>,
     ) -> Result<(), EngineError> {
+        self.parse_order_by_list_with_root_validation(destination, true)
+    }
+
+    pub(super) fn parse_child_order_by_list(
+        &mut self,
+        destination: &mut Vec<OrderByItem>,
+    ) -> Result<(), EngineError> {
+        self.parse_order_by_list_with_root_validation(destination, false)
+    }
+
+    fn parse_order_by_list_with_root_validation(
+        &mut self,
+        destination: &mut Vec<OrderByItem>,
+        validate_root: bool,
+    ) -> Result<(), EngineError> {
         loop {
-            let Some(expression) = self.parse_scalar_expression(0)? else {
+            let expression = if validate_root {
+                self.parse_scalar_expression(0)?
+            } else {
+                self.parse_expression(0)?
+            };
+            let Some(expression) = expression else {
                 self.synchronize_after_expression();
                 break;
             };

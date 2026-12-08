@@ -396,20 +396,16 @@ impl ParserState<'_> {
         let operand = if self.at_keyword("WHEN") {
             None
         } else {
-            self.parse_scalar_expression(0)?.map(Box::new)
+            self.parse_expression(0)?.map(Box::new)
         };
         let mut branches = Vec::new();
         while self.take_keyword("WHEN").is_some() {
-            let condition = if operand.is_some() {
-                self.parse_scalar_expression(0)?
-            } else {
-                self.parse_predicate_expression()?
-            };
+            let condition = self.parse_expression(0)?;
             let Some(condition) = condition else {
                 continue;
             };
             let _ = self.expect_keyword("THEN");
-            let Some(result) = self.parse_scalar_expression(0)? else {
+            let Some(result) = self.parse_expression(0)? else {
                 continue;
             };
             branches.push(CaseWhen {
@@ -426,7 +422,7 @@ impl ParserState<'_> {
             );
         }
         let else_result = if self.take_keyword("ELSE").is_some() {
-            self.parse_scalar_expression(0)?.map(Box::new)
+            self.parse_expression(0)?.map(Box::new)
         } else {
             None
         };
@@ -449,23 +445,23 @@ impl ParserState<'_> {
         let start = self.advance().span.start;
         let _ = self.expect_punctuation("(");
         let (expression, data_type, style) = if convert {
-            let data_type = self.parse_data_type()?;
+            let data_type = self.parse_data_type_child()?;
             let _ = self.expect_punctuation(",");
-            let Some(expression) = self.parse_scalar_expression(0)? else {
+            let Some(expression) = self.parse_expression(0)? else {
                 return Ok(None);
             };
             let style = if self.take_punctuation(",").is_some() {
-                self.parse_scalar_expression(0)?.map(Box::new)
+                self.parse_expression(0)?.map(Box::new)
             } else {
                 None
             };
             (expression, data_type, style)
         } else {
-            let Some(expression) = self.parse_scalar_expression(0)? else {
+            let Some(expression) = self.parse_expression(0)? else {
                 return Ok(None);
             };
             let _ = self.expect_keyword("AS");
-            let data_type = self.parse_data_type()?;
+            let data_type = self.parse_data_type_child()?;
             (expression, data_type, None)
         };
         let end = self
@@ -483,6 +479,17 @@ impl ParserState<'_> {
 
     #[allow(clippy::too_many_lines)]
     pub(super) fn parse_data_type(&mut self) -> Result<DataType, EngineError> {
+        let data_type = self.parse_data_type_child()?;
+        for argument in &data_type.arguments {
+            if let Some(error) = expression_context_error(argument, ExpressionContext::Scalar) {
+                self.error(error.code, error.message, argument.span());
+            }
+        }
+        Ok(data_type)
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn parse_data_type_child(&mut self) -> Result<DataType, EngineError> {
         let Some(name) = self.parse_type_name() else {
             return Ok(DataType {
                 name: Name {
@@ -568,7 +575,7 @@ impl ParserState<'_> {
                         if self.at_word("MAX") {
                             let max = self.word_as_name();
                             arguments.push(tsql_model::Expression::Name(max));
-                        } else if let Some(argument) = self.parse_scalar_expression(0)? {
+                        } else if let Some(argument) = self.parse_expression(0)? {
                             arguments.push(argument);
                         } else {
                             break;
@@ -754,12 +761,12 @@ impl ParserState<'_> {
         let mut partition_by = Vec::new();
         if self.take_keyword("PARTITION").is_some() {
             let _ = self.expect_keyword("BY");
-            self.parse_expression_list(&mut partition_by)?;
+            self.parse_child_expression_list(&mut partition_by)?;
         }
         let mut order_by = Vec::new();
         if self.take_keyword("ORDER").is_some() {
             let _ = self.expect_keyword("BY");
-            self.parse_order_by_list(&mut order_by)?;
+            self.parse_child_order_by_list(&mut order_by)?;
         }
         let rows = if self.at_keyword("ROWS") || self.at_keyword("RANGE") {
             self.parse_window_frame()?
@@ -847,7 +854,7 @@ impl ParserState<'_> {
                 span: span_between(start, self.previous_span()),
             }));
         }
-        let Some(expression) = self.parse_scalar_expression(0)? else {
+        let Some(expression) = self.parse_expression(0)? else {
             return Ok(None);
         };
         let direction = if self.take_keyword("PRECEDING").is_some() {
@@ -901,7 +908,7 @@ impl ParserState<'_> {
         if self.take_keyword("AT").is_some() {
             let _ = self.expect_keyword("TIME");
             let _ = self.expect_keyword("ZONE");
-            let Some(time_zone) = self.parse_scalar_expression(80)? else {
+            let Some(time_zone) = self.parse_expression(80)? else {
                 return Ok(left);
             };
             return Ok(Expression::AtTimeZone {
@@ -916,7 +923,7 @@ impl ParserState<'_> {
             let not = self.take_keyword("NOT").is_some();
             if self.take_keyword("DISTINCT").is_some() {
                 let _ = self.expect_keyword("FROM");
-                let Some(right) = self.parse_scalar_expression(26)? else {
+                let Some(right) = self.parse_expression(26)? else {
                     return Ok(left);
                 };
                 return Ok(Expression::IsDistinctFrom {
@@ -926,7 +933,7 @@ impl ParserState<'_> {
                     right: Box::new(right),
                 });
             }
-            let Some(value) = self.parse_scalar_expression(26)? else {
+            let Some(value) = self.parse_expression(26)? else {
                 return Ok(left);
             };
             return Ok(Expression::Is {
@@ -943,7 +950,7 @@ impl ParserState<'_> {
                 InValues::Subquery(Box::new(self.parse_select()?))
             } else {
                 let mut values = Vec::new();
-                self.parse_expression_list(&mut values)?;
+                self.parse_child_expression_list(&mut values)?;
                 InValues::Expressions(values)
             };
             let close = self.expect_punctuation(")");
@@ -959,11 +966,11 @@ impl ParserState<'_> {
             });
         }
         if self.take_keyword("BETWEEN").is_some() {
-            let Some(lower) = self.parse_scalar_expression(30)? else {
+            let Some(lower) = self.parse_expression(30)? else {
                 return Ok(left);
             };
             let _ = self.expect_keyword("AND");
-            let Some(upper) = self.parse_scalar_expression(26)? else {
+            let Some(upper) = self.parse_expression(26)? else {
                 return Ok(left);
             };
             return Ok(Expression::Between {
@@ -975,11 +982,11 @@ impl ParserState<'_> {
             });
         }
         if self.take_keyword("LIKE").is_some() {
-            let Some(pattern) = self.parse_scalar_expression(26)? else {
+            let Some(pattern) = self.parse_expression(26)? else {
                 return Ok(left);
             };
             let escape = if self.take_keyword("ESCAPE").is_some() {
-                self.parse_scalar_expression(26)?
+                self.parse_expression(26)?
             } else {
                 None
             };
@@ -1084,6 +1091,19 @@ impl ParserState<'_> {
         destination: &mut Vec<Expression>,
     ) -> Result<(), EngineError> {
         while let Some(expression) = self.parse_scalar_expression(0)? {
+            destination.push(expression);
+            if self.take_punctuation(",").is_none() {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn parse_child_expression_list(
+        &mut self,
+        destination: &mut Vec<Expression>,
+    ) -> Result<(), EngineError> {
+        while let Some(expression) = self.parse_expression(0)? {
             destination.push(expression);
             if self.take_punctuation(",").is_none() {
                 break;
