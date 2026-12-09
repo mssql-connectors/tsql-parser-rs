@@ -151,6 +151,112 @@ The current parser-support profile is `parser-specialized-v1`, layered on
 | Fuzz/performance | experimental | experimental | 500-iteration deterministic malformed-recovery smoke with a fixed five-second budget; nightly randomized fuzz and RSS accounting tracked in #11 |
 | Cross-platform release gates | implemented | implemented | Linux+Windows stable CI, strict docs/lint/tests, corpus, measured coverage, audit and contract checks |
 
+### Bounded platform exclusion evidence (issue #32)
+
+This is capability data, not a platform profile/API or a complete inventory.
+`Dialect::sql_server` still selects only SQL Server 2022/2025. Platform
+availability below never means parser support. This tranche of
+[issue #32](https://github.com/mssql-connectors/tsql-parser-rs/issues/32) leaves
+the broad issue open.
+
+All references were retrieved **2026-12-09** from the official MicrosoftDocs
+authoring sources linked below; rendered `learn.microsoft.com` pages could not
+be retrieved in the hosted sandbox (DNS failure). Monikers describe document
+scope, not sufficient evidence of feature support by themselves.
+
+| Reference / Learn URL | Retrieved source / document scope |
+| --- | --- |
+| [A: CTAS](https://learn.microsoft.com/en-us/sql/t-sql/statements/create-table-as-select-azure-sql-data-warehouse?view=azure-sqldw-latest), also `view=fabric` | [Source](https://raw.githubusercontent.com/MicrosoftDocs/sql-docs/live/docs/t-sql/statements/create-table-as-select-azure-sql-data-warehouse.md), `ms.date` 2026-05-01; `=azure-sqldw-latest \|\| =fabric`. Dedicated-pool distribution option is required; Fabric examples also show bare `CREATE TABLE ... AS SELECT`. |
+| [B: COPY INTO](https://learn.microsoft.com/en-us/sql/t-sql/statements/copy-into-transact-sql?view=azure-sqldw-latest), also `view=fabric` | [Source](https://raw.githubusercontent.com/MicrosoftDocs/sql-docs/live/docs/t-sql/statements/copy-into-transact-sql.md), 2026-09-16; `=azure-sqldw-latest \|\| =fabric`; separate per-moniker grammars, not a common bulk-load profile. |
+| [C: WITH CTE](https://learn.microsoft.com/en-us/sql/t-sql/queries/with-common-table-expression-transact-sql?view=sql-server-ver17) | [Source](https://raw.githubusercontent.com/MicrosoftDocs/sql-docs/live/docs/t-sql/queries/with-common-table-expression-transact-sql.md), 2026-04-10; SQL Server 2017+, Azure SQL Database/MI, Synapse, Fabric and `fabric-sqldb`. Explicitly prohibits another WITH inside a CTE definition, including subqueries; links separately to Fabric nesting. |
+| [D: Nested CTE](https://learn.microsoft.com/en-us/sql/t-sql/queries/nested-common-table-expression?view=fabric) | [Source](https://raw.githubusercontent.com/MicrosoftDocs/sql-docs/live/docs/t-sql/queries/nested-common-table-expression.md), 2025-09-11; blank `monikerRange`, explicit Fabric Warehouse/SQL analytics endpoint applicability include and prose. |
+| [E: Fabric surface area](https://learn.microsoft.com/en-us/fabric/data-warehouse/tsql-surface-area) | [Source](https://raw.githubusercontent.com/MicrosoftDocs/fabric-docs/main/docs/data-warehouse/tsql-surface-area.md), 2026-09-16; Warehouse and Lakehouse SQL analytics endpoint, not SQL database. Nested CTE is preview; MERGE is generally available (not changed here). |
+| [F: Synapse feature comparison](https://learn.microsoft.com/en-us/azure/synapse-analytics/sql/overview-features) | [Source](https://raw.githubusercontent.com/MicrosoftDocs/azure-docs/main/articles/synapse-analytics/sql/overview-features.md), 2026-10-05; separate dedicated/serverless columns explicitly exclude serverless CTAS and data loading, while allowing CETAS (a different statement). |
+| [G: Azure SQL Database vs MI](https://learn.microsoft.com/en-us/azure/azure-sql/database/features-comparison) | [Source](https://raw.githubusercontent.com/MicrosoftDocs/sql-docs/live/azure-sql/database/features-comparison.md), 2026-10-30; `=azuresql \|\| =azuresql-db \|\| =azuresql-mi`; shared engine does not imply identical surface area. |
+| [H: Fabric SQL database limitations](https://learn.microsoft.com/en-us/fabric/database/sql/limitations) | [Source](https://raw.githubusercontent.com/MicrosoftDocs/fabric-docs/main/docs/database/sql/limitations.md), 2026-08-24; SQL database only. Bulk import differs from Azure SQL Database (OneLake OPENROWSET versus Blob); not Warehouse COPY INTO evidence. |
+| [I: CREATE TABLE](https://learn.microsoft.com/en-us/sql/t-sql/statements/create-table-transact-sql?view=sql-server-ver17) / [SELECT INTO](https://learn.microsoft.com/en-us/sql/t-sql/queries/select-into-clause-transact-sql?view=sql-server-ver17) | [CREATE source](https://raw.githubusercontent.com/MicrosoftDocs/sql-docs/live/docs/t-sql/statements/create-table-transact-sql.md), [SELECT INTO source](https://raw.githubusercontent.com/MicrosoftDocs/sql-docs/live/docs/t-sql/queries/select-into-clause-transact-sql.md); standard SQL Server/Azure grammar requires column definitions, not an AS SELECT production. SELECT INTO is the shared control, not a CTAS synonym. |
+
+| Product surface | CTAS applicability | COPY INTO applicability | Nested CTE applicability | Platform evidence status |
+| --- | --- | --- | --- | --- |
+| SQL Server 2022 / 2025 | Outside standard CREATE TABLE grammar [I] | Not in the documented COPY surfaces [B]; not a ban on BULK INSERT | Explicit CTE restriction [C] | Grammar/prose evidence; parser executions below, no database-server execution |
+| Azure SQL Database | Standard CREATE TABLE, not CTAS [I] | Not established for this surface by [B]; bulk import is separately documented [G,H] | Explicit restriction [C] | Documentation only; no Azure parser profile or service execution |
+| Azure SQL Managed Instance | Standard CREATE TABLE, not CTAS [I] | Not established for this surface by [B]; do not inherit Warehouse syntax from shared engine [G] | Explicit restriction [C] | Documentation only; MI tracked separately from Database |
+| Synapse dedicated SQL pool | Available, requires distribution option [A] | Available [B,F] | Explicit Synapse restriction [C] | Explicit grammar/prose; no service execution |
+| Synapse serverless SQL pool | Explicitly unavailable [A,F] | No data loading into pool [F], distinct from CETAS export | No nested extension established; shared restriction [C] | Explicit CTAS/load exclusion; no service execution |
+| Fabric Warehouse | Available, distinct Fabric grammar [A] | Available, distinct Fabric options [B] | Available, **preview** [D,E] | Explicit grammar/prose; no service execution |
+| Fabric Lakehouse SQL analytics endpoint | No table creation [E] | No table DML [E]; COPY exclusion follows from writable-target requirement [B] | Available, **preview** [D,E] | CTAS/nested explicit; COPY target-based inference, not a verbatim exclusion |
+| Fabric SQL database | Standard CREATE TABLE grammar [I], not evidence of Warehouse CTAS | Not established by [B,H]; explicit product-specific exclusion still unverified | Shared restriction [C]; [D,E] do not extend Warehouse preview to SQL database | Separate surface [H]; no inferred support from common engine or missing badges |
+
+Implementation/evidence status is deliberately separate from platform availability:
+
+| Representative family | SQL Server 2022/2025 implementation status | Executable evidence |
+| --- | --- | --- |
+| CTAS | Excluded by existing diagnostics; no production change | `ctas_is_rejected_and_following_statements_survive`: Fabric bare form, Synapse distribution form, comments and malformed form; `PARSER_EXPECTED_TOKEN: expected table element` |
+| COPY INTO | Existing recovered error, no generic successful AST; no production change | `copy_into_is_rejected_and_following_statements_survive`: CSV/Parquet, mixed case/comments and malformed forms; initial `Statement::Error` and `PARSER_RECOVERED_ERROR` |
+| Directly nested WITH in CTE definition | Previously accepted accidentally; now `PARSER_EXPECTED_TOKEN` at inner WITH, using existing diagnostic helper | `nested_cte_is_not_successful_sql_server_syntax`: original well-formed nesting, trivia, deeper nesting, malformed body, and no-semicolon form |
+| Shared SQL Server syntax / boundaries | Preserved; no global keyword bans | `shared_sql_server_controls_remain_typed_and_generate`: typed CREATE TABLE, SELECT INTO, sequential/recursive CTE, derived SELECT, table hint, quoted names/strings and generation/reparse. Exclusion tests assert following SELECT 901/902 source spans and GO repeat count 2; `platform_exclusions_preserve_eof_and_unterminated_batch_boundaries` tests EOF and direct GO without semicolons. |
+
+Tests live in
+[`crates/tsql-engine/tests/platform_exclusions.rs`](crates/tsql-engine/tests/platform_exclusions.rs).
+Diagnostics make the nested query unsuccessful; the parser still traverses it
+to retain source spans and following statements. A diagnostic-bearing partial
+typed AST is not platform support. This does not claim exhaustive enforcement
+of all invalid subquery/CTE placements.
+
+#### Author handoff and validation
+
+Base: `829de1167b6fb784be28a311913b6b53d6fe5491`; author branch:
+`copilot/issue-32-bounded-first-tranche`,
+[draft PR #49](https://github.com/mssql-connectors/tsql-parser-rs/pull/49).
+Dispatch claim: `issue-pickup:mssql-connectors/tsql-parser-rs:32:v1`;
+[monitor receipt](https://github.com/mssql-connectors/tsql-parser-rs/issues/32#issuecomment-7554263266).
+
+Intent/invariants: distinguish documented capabilities before expanding APIs.
+Only the demonstrated direct nested-WITH acceptance changes; preserve normal
+SQL Server CTEs, table hints, spans, recovery and both version profiles. Rejecting
+every WITH/COPY/AS token would reject shared syntax; adding global platform
+profiles would make unsupported claims. Data plus executable exclusions is the
+smaller alternative. Reuse `expected_token` and existing query traversal rather
+than introducing a token bucket, synchronization policy, AST type or profile.
+
+Baseline production parser, with original tests added:
+`cargo test -p tsql-engine --test platform_exclusions -- --nocapture`:
+**3 passed, 1 failed**, `SqlServer2022: nested CTE silently accepted: []`.
+The 2025 CLI likewise printed `parsed 1 statement(s)` for
+`WITH outer_cte AS (WITH inner_cte AS (SELECT 1 AS id) SELECT id FROM inner_cte) SELECT id FROM outer_cte;`.
+CTAS/COPY already rejected and retained both following controls. An earlier
+test-only compile attempt used non-optional span/repeat fields and failed;
+corrected before this behavioral baseline. A later inner-test placement warning
+was corrected and the boundary test executed, not counted as passing while hidden.
+Local transcript references: `/tmp/issue32-baseline.log`,
+`/tmp/issue32-focused.log`, `/tmp/issue32-query.log` (ephemeral).
+
+No dependencies, I/O, credentials, dispatch, workflows, public types or policy
+files change. The added branch is constant-time per CTE definition; one existing
+diagnostic allocation per directly nested WITH, linear in encountered nesting.
+Existing recursive traversal/resource limits are unchanged, not certified safe
+for arbitrary depth by these small tests. Resource-hardening work remains
+separate; no performance improvement or benchmark result is claimed.
+
+Future integration only:
+[PR #33](https://github.com/mssql-connectors/tsql-parser-rs/pull/33) at
+`42d153a18583d3d34e7ff3571ab0489886bcee53` owns inventory schema/catalog/reporting.
+Its stable `ddl-synapse-fabric-ctas` and `dml-copy-into` entries can reference
+these tests/provenance after review. No existing dedicated nested-CTE ID was
+found in the inspected catalog; future additions belong there, not a parallel
+inventory here.
+`query-fabric-from-first` and `ddl-fabric-alter-table` are adjacent entries,
+not evidence that those families were implemented or tested here.
+
+Deferred issue32 scope: platform profile/API design and rollout; remaining
+RENAME/EXPLAIN/FROM-first/GROUP BY or ORDER BY ALL/hints/MERGE and
+procedural/backup/Service Broker differences; full service/version matrices;
+additional malformed placements and exhaustive grammar coverage. OPENJSON,
+JSON function tails and VECTOR_SEARCH remain owned by their separate work.
+Human design deliberation and independent correctness/testing/security/performance
+review are mandatory; author rationale or automated checks are not approval.
+Keep this PR draft pending those gates and adequate exact-head/current-base CI.
+
 ## 4. Required implementation gates
 
 Every feature work item must pass:

@@ -1,0 +1,197 @@
+use tsql_api::{Generator, Lexer, Parser};
+use tsql_engine::{HandwrittenGenerator, HandwrittenParser};
+use tsql_lexer::TsqlLexer;
+use tsql_model::{Diagnostic, Dialect, Script, Source, SqlServerVersion, Statement};
+
+const VERSIONS: [SqlServerVersion; 2] = [
+    SqlServerVersion::SqlServer2022,
+    SqlServerVersion::SqlServer2025,
+];
+
+fn parse(sql: &str, version: SqlServerVersion) -> (Script, Vec<Diagnostic>) {
+    let source = Source::new("platform-exclusions", "platform.sql", sql);
+    let dialect = Dialect::sql_server(version);
+    let lexed = TsqlLexer
+        .lex(&source, &dialect)
+        .expect("original SQL lexes");
+    let parsed = HandwrittenParser
+        .parse(&source, &dialect, lexed)
+        .expect("framing remains recoverable");
+    (parsed.script, parsed.diagnostics)
+}
+
+fn assert_retained(script: &Script, sql: &str) {
+    let statements: Vec<_> = script
+        .batches
+        .iter()
+        .flat_map(|batch| &batch.statements)
+        .collect();
+    for control in ["SELECT 901", "SELECT 902"] {
+        assert!(
+            statements.iter().any(|statement| matches!(
+                statement,
+                Statement::Select(select) if &sql[select.span.start..select.span.end] == control
+            )),
+            "{control} was lost: {script:#?}"
+        );
+    }
+    assert_eq!(script.batches.len(), 2, "{script:#?}");
+    assert_eq!(
+        script.batches[0]
+            .separator
+            .as_ref()
+            .expect("GO retained")
+            .repeat_count,
+        Some(2)
+    );
+}
+
+#[test]
+fn shared_sql_server_controls_remain_typed_and_generate() {
+    for version in VERSIONS {
+        for sql in [
+            "CREATE TABLE dbo.stage (id int);",
+            "SELECT 1 AS id INTO dbo.stage;",
+            "WITH first_cte AS (SELECT 1 AS id), second_cte AS \
+             (SELECT id FROM first_cte) SELECT id FROM second_cte;",
+            "WITH recursive_cte AS (SELECT 1 AS id UNION ALL \
+             SELECT id + 1 FROM recursive_cte WHERE id < 3) SELECT id FROM recursive_cte;",
+            "WITH outer_cte AS (SELECT id FROM (SELECT 1 AS id) AS derived) \
+             SELECT id FROM outer_cte;",
+            "SELECT [COPY], [INTO], [WITH] FROM dbo.stage WITH (NOLOCK);",
+            "SELECT 'COPY INTO', 'WITH nested AS', 'CREATE TABLE AS SELECT';",
+        ] {
+            let (script, diagnostics) = parse(sql, version);
+            assert!(
+                diagnostics.is_empty(),
+                "{version:?}: {sql}: {diagnostics:#?}"
+            );
+            assert!(matches!(
+                script.batches[0].statements[0],
+                Statement::Select(_) | Statement::Ddl(_)
+            ));
+            let generated = HandwrittenGenerator
+                .generate(&script, &Dialect::sql_server(version))
+                .expect("typed SQL Server AST generates");
+            let (_, diagnostics) = parse(&generated, version);
+            assert!(diagnostics.is_empty(), "{generated}: {diagnostics:#?}");
+        }
+    }
+}
+
+#[test]
+fn ctas_is_rejected_and_following_statements_survive() {
+    for version in VERSIONS {
+        for ctas in [
+            "CREATE TABLE dbo.stage AS SELECT 1 AS id;",
+            "CREATE TABLE dbo.stage WITH (DISTRIBUTION = ROUND_ROBIN) AS SELECT 1 AS id;",
+            "CREATE /* platform DDL */ TABLE dbo.stage AS\nSELECT 1 AS id;",
+            "CREATE TABLE dbo.stage AS;",
+        ] {
+            let sql = format!("{ctas}\nSELECT 901;\nGO 2\nSELECT 902;");
+            let (script, diagnostics) = parse(&sql, version);
+            assert!(
+                diagnostics.iter().any(|diagnostic| {
+                    diagnostic.code == "PARSER_EXPECTED_TOKEN"
+                        && diagnostic.message == "expected table element"
+                }),
+                "{version:?}: {sql}: {diagnostics:#?}"
+            );
+            assert_retained(&script, &sql);
+        }
+    }
+}
+
+#[test]
+fn copy_into_is_rejected_and_following_statements_survive() {
+    for version in VERSIONS {
+        for copy in [
+            "COPY INTO dbo.stage FROM 'https://example.invalid/input.csv' \
+             WITH (FILE_TYPE = 'CSV');",
+            "copy /* load */ into dbo.stage\nFROM 'https://example.invalid/input.parquet' \
+             WITH (FILE_TYPE = 'PARQUET');",
+            "COPY INTO;",
+            "COPY INTO dbo.stage FROM;",
+        ] {
+            let sql = format!("{copy}\nSELECT 901;\nGO 2\nSELECT 902;");
+            let (script, diagnostics) = parse(&sql, version);
+            assert!(
+                diagnostics.iter().any(|diagnostic| {
+                    diagnostic.code == "PARSER_RECOVERED_ERROR"
+                        && diagnostic.span.is_some_and(|span| span.start == 0)
+                }),
+                "{version:?}: {sql}: {diagnostics:#?}"
+            );
+            assert!(matches!(
+                script.batches[0].statements[0],
+                Statement::Error { .. }
+            ));
+            assert_retained(&script, &sql);
+        }
+    }
+}
+
+#[test]
+fn nested_cte_is_not_successful_sql_server_syntax() {
+    for version in VERSIONS {
+        for nested in [
+            "WITH outer_cte AS (WITH inner_cte AS (SELECT 1 AS id) \
+             SELECT id FROM inner_cte) SELECT id FROM outer_cte;",
+            "with outer_cte as (\n/* nested query */ with inner_cte as \
+             (SELECT 1 AS id) SELECT id FROM inner_cte) SELECT id FROM outer_cte;",
+            "WITH outer_cte AS (WITH inner_cte AS (WITH leaf AS (SELECT 1 AS id) \
+             SELECT id FROM leaf) SELECT id FROM inner_cte) SELECT id FROM outer_cte;",
+            "WITH outer_cte AS (WITH inner_cte AS (SELECT 1 AS id) \
+             SELECT id FROM inner_cte) SELECT id FROM outer_cte",
+            "WITH outer_cte AS (WITH inner_cte AS (SELECT) \
+             SELECT id FROM inner_cte) SELECT id FROM outer_cte;",
+        ] {
+            let sql = format!("{nested}\nSELECT 901;\nGO 2\nSELECT 902;");
+            let (script, diagnostics) = parse(&sql, version);
+            assert!(
+                diagnostics.iter().any(|diagnostic| {
+                    diagnostic.code == "PARSER_EXPECTED_TOKEN"
+                        && diagnostic.message
+                            == "expected SELECT (nested CTEs are outside the SQL Server profile)"
+                        && diagnostic.span.is_some_and(|span| {
+                            sql[span.start..span.end].eq_ignore_ascii_case("WITH") && span.start > 0
+                        })
+                }),
+                "{version:?}: nested CTE silently accepted: {diagnostics:#?}"
+            );
+            assert_retained(&script, &sql);
+        }
+    }
+}
+
+#[test]
+fn platform_exclusions_preserve_eof_and_unterminated_batch_boundaries() {
+    for version in VERSIONS {
+        for excluded in [
+            "CREATE TABLE dbo.stage AS SELECT 1 AS id",
+            "COPY INTO dbo.stage FROM 'https://example.invalid/input.csv' \
+                 WITH (FILE_TYPE = 'CSV')",
+            "WITH outer_cte AS (WITH inner_cte AS (SELECT 1 AS id) \
+                 SELECT id FROM inner_cte) SELECT id FROM outer_cte",
+        ] {
+            let (_, diagnostics) = parse(excluded, version);
+            assert!(!diagnostics.is_empty(), "{version:?}: {excluded}");
+            let sql = format!("{excluded}\n-- batch boundary\nGO 2\nSELECT 902;");
+            let (script, diagnostics) = parse(&sql, version);
+            assert!(!diagnostics.is_empty(), "{version:?}: {sql}");
+            assert_eq!(script.batches.len(), 2, "{script:#?}");
+            assert_eq!(
+                script.batches[0]
+                    .separator
+                    .as_ref()
+                    .expect("unterminated excluded statement must not swallow GO")
+                    .repeat_count,
+                Some(2)
+            );
+            let Statement::Select(control) = &script.batches[1].statements[0] else {
+                panic!("following batch lost: {script:#?}");
+            };
+            assert_eq!(&sql[control.span.start..control.span.end], "SELECT 902");
+        }
+    }
+}
