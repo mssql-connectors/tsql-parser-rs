@@ -182,14 +182,16 @@ fn select(output: &ParseOutput) -> &tsql_model::SelectStatement {
 }
 
 fn parse_text(sql: &str) -> ParseOutput {
+    parse_text_result(sql).expect("supported framing should parse")
+}
+
+fn parse_text_result(sql: &str) -> Result<ParseOutput, EngineError> {
     let source = Source::new("framing-test", "query.sql", sql);
     let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
     let lexed = tsql_lexer::TsqlLexer
         .lex(&source, &dialect)
         .expect("UTF-8 source should lex");
-    HandwrittenParser
-        .parse(&source, &dialect, lexed)
-        .expect("supported framing should parse")
+    HandwrittenParser.parse(&source, &dialect, lexed)
 }
 
 #[test]
@@ -308,6 +310,52 @@ fn parses_unary_parenthesized_and_logical_expressions() {
             }
         )
     ));
+}
+
+#[test]
+fn recursive_expression_nesting_is_bounded() {
+    for depth in [
+        super::MAX_EXPRESSION_NESTING - 1,
+        super::MAX_EXPRESSION_NESTING,
+    ] {
+        let sql = format!("SELECT {}1{}", "(".repeat(depth), ")".repeat(depth));
+        let output = parse_text(&sql);
+        assert_eq!(output.diagnostics, [], "{sql}");
+        let expression = &select(&output).items[0].expression;
+        assert_eq!(
+            expression.span(),
+            Span::new(7, sql.len()).expect("valid expression span")
+        );
+
+        let mut nested = expression;
+        let mut actual_depth = 0;
+        while let Expression::Parenthesized { expression, .. } = nested {
+            actual_depth += 1;
+            nested = expression;
+        }
+        assert_eq!(actual_depth, depth, "{sql}");
+    }
+
+    for sql in [
+        format!(
+            "SELECT {}1{}",
+            "(".repeat(super::MAX_EXPRESSION_NESTING + 1),
+            ")".repeat(super::MAX_EXPRESSION_NESTING + 1)
+        ),
+        format!("SELECT {}1 +", "(".repeat(128)),
+    ] {
+        let first = parse_text_result(&sql);
+        let second = parse_text_result(&sql);
+        assert_eq!(first, second, "{sql}");
+        assert!(
+            matches!(
+                first,
+                Err(EngineError::InvalidInput(message))
+                    if message.starts_with("expression nesting limit exceeded")
+            ),
+            "{sql}"
+        );
+    }
 }
 
 #[test]
