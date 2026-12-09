@@ -1760,14 +1760,7 @@ impl ParserState<'_> {
             "REVOKE" => PermissionAction::Revoke,
             _ => unreachable!("permission dispatch guarantees an action"),
         };
-        let mut revoke_grant_option = false;
-        if action == PermissionAction::Revoke
-            && self.take_keyword("GRANT").is_some()
-            && self.take_keyword("OPTION").is_some()
-            && self.take_keyword("FOR").is_some()
-        {
-            revoke_grant_option = true;
-        }
+        let revoke_grant_option = self.parse_revoke_grant_option(action);
         let mut permissions = Vec::new();
         while !self.at_keyword("ON") && !self.at_keyword("TO") && !self.at_keyword("FROM") {
             let permission_start = self.current().span.start;
@@ -1817,6 +1810,7 @@ impl ParserState<'_> {
         };
         let principal_keyword = if action == PermissionAction::Revoke {
             self.take_keyword("FROM")
+                .or_else(|| self.take_keyword("TO"))
         } else {
             self.take_keyword("TO")
         };
@@ -1831,16 +1825,8 @@ impl ParserState<'_> {
             );
         }
         let principals = self.parse_name_list("permission principal", ",")?;
-        let cascade = self.take_keyword("CASCADE").is_some();
-        let grant_option = revoke_grant_option
-            || (self.take_keyword("WITH").is_some()
-                && self.take_keyword("GRANT").is_some()
-                && self.take_keyword("OPTION").is_some());
-        let as_principal = if self.take_keyword("AS").is_some() {
-            self.parse_ddl_name("grantor")
-        } else {
-            None
-        };
+        let (grant_option, cascade, as_principal) =
+            self.parse_permission_trailing_options(action, revoke_grant_option);
         Ok(Statement::Permission(PermissionStatement {
             action,
             permissions,
@@ -1854,19 +1840,109 @@ impl ParserState<'_> {
         }))
     }
 
+    fn parse_permission_trailing_options(
+        &mut self,
+        action: PermissionAction,
+        revoke_grant_option: bool,
+    ) -> (bool, bool, Option<Name>) {
+        let cascade_token = self.take_keyword("CASCADE");
+        let with_token = self.take_keyword("WITH");
+        let with_grant_option = if let Some(with) = with_token {
+            let grant = self.expect_keyword("GRANT");
+            let option = self.expect_keyword("OPTION");
+            match (grant, option) {
+                (Some(_), Some(option)) => {
+                    if action != PermissionAction::Grant {
+                        self.error(
+                            super::EXPECTED_TOKEN,
+                            "WITH GRANT OPTION is valid only with GRANT".to_owned(),
+                            Span::new(with.span.start, option.span.end)
+                                .expect("grant-option tokens preserve order"),
+                        );
+                    }
+                    true
+                }
+                _ => false,
+            }
+        } else {
+            false
+        };
+        if let Some(cascade) = &cascade_token {
+            if action == PermissionAction::Grant {
+                self.error(
+                    super::EXPECTED_TOKEN,
+                    "CASCADE is not valid with GRANT".to_owned(),
+                    cascade.span,
+                );
+            } else if action == PermissionAction::Revoke && !revoke_grant_option {
+                self.error(
+                    super::EXPECTED_TOKEN,
+                    "CASCADE with REVOKE requires GRANT OPTION FOR".to_owned(),
+                    cascade.span,
+                );
+            }
+        }
+        let as_principal = if self.take_keyword("AS").is_some() {
+            self.parse_ddl_name("grantor")
+        } else {
+            None
+        };
+        let cascade = cascade_token.is_some();
+        let grant_option =
+            revoke_grant_option || (action == PermissionAction::Grant && with_grant_option);
+        (grant_option, cascade, as_principal)
+    }
+
+    fn parse_revoke_grant_option(&mut self, action: PermissionAction) -> bool {
+        if !self.at_keyword("GRANT")
+            || !self.peek_keyword(1, "OPTION")
+            || !self.peek_keyword(2, "FOR")
+        {
+            return false;
+        }
+        let start = self.advance().span.start;
+        self.advance();
+        let end = self.advance().span.end;
+        if action != PermissionAction::Revoke {
+            self.error(
+                super::EXPECTED_TOKEN,
+                "GRANT OPTION FOR is valid only with REVOKE".to_owned(),
+                Span::new(start, end).expect("grant-option tokens preserve order"),
+            );
+        }
+        action == PermissionAction::Revoke
+    }
+
     #[allow(clippy::unnecessary_wraps)]
     fn parse_permission_target(&mut self) -> Result<PermissionTarget, EngineError> {
         let start = self.current().span.start;
-        let mut class = None;
         let saved = self.position;
-        if let Some(candidate) = self.take_identifier_or_ddl_keyword() {
+        let mut class_words = Vec::new();
+        let mut class = None;
+        while class_words.len() < 3 {
+            let Some(word) = self.take_identifier_or_ddl_keyword() else {
+                break;
+            };
+            class_words.push(word);
             if self.current().kind == tsql_model::TokenKind::Operator && self.current().text == "::"
             {
                 self.advance();
-                class = Some(candidate);
-            } else {
-                self.position = saved;
+                let first = class_words.first().expect("class has a word");
+                let last = class_words.last().expect("class has a word");
+                class = Some(Identifier {
+                    text: class_words
+                        .iter()
+                        .map(|word| word.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                    span: Span::new(first.span.start, last.span.end)
+                        .expect("class words preserve order"),
+                });
+                break;
             }
+        }
+        if class.is_none() {
+            self.position = saved;
         }
         let name = self
             .parse_ddl_name("permission target")
