@@ -1042,6 +1042,10 @@ pub enum TableConstraintKind {
 }
 
 /// Index definition or maintenance operation.
+///
+/// For [`IndexOperation::Set`], each option has a single name in `words`,
+/// an `ON`/`OFF` name or decimal number in `value`, and no nested options.
+/// For `COMPRESSION_DELAY`, an optional `MINUTES` token is the second word.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IndexDefinition {
     pub name: Identifier,
@@ -1066,6 +1070,8 @@ pub enum IndexOperation {
     Resume,
     Pause,
     Abort,
+    /// Set index options without rebuilding the index.
+    Set,
 }
 
 /// Indexed expression or column with optional sort direction.

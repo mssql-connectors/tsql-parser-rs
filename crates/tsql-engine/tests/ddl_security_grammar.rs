@@ -3,8 +3,8 @@ use tsql_differential::StatementFingerprint;
 use tsql_engine::{HandwrittenGenerator, HandwrittenParser};
 use tsql_lexer::TsqlLexer;
 use tsql_model::{
-    DdlAction, DdlObject, Dialect, PermissionAction, ProgramKind, Source, SqlServerVersion,
-    Statement, TableConstraintKind, TableElement,
+    DdlAction, DdlObject, Dialect, Expression, IndexOperation, LiteralKind, PermissionAction,
+    ProgramKind, Source, Span, SqlServerVersion, Statement, TableConstraintKind, TableElement,
 };
 
 fn parse(
@@ -66,6 +66,236 @@ fn assert_round_trip(sql: &str, version: SqlServerVersion) {
             .expect("reparsed DDL generates"),
         generated
     );
+}
+
+#[test]
+fn alter_index_set_and_required_operation() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let sql = "ALTER INDEX ix ON dbo.t SET (ALLOW_ROW_LOCKS = ON);";
+        let (script, diagnostics) = parse(sql, version).expect("SET parses");
+        assert_eq!(diagnostics, [], "{sql}");
+        let Statement::Ddl(ddl) = &script.batches[0].statements[0] else {
+            panic!("expected DDL");
+        };
+        assert_eq!(ddl.action, DdlAction::Alter);
+        let DdlObject::Index(index) = &ddl.object else {
+            panic!("expected index");
+        };
+        assert_eq!(index.operation, Some(IndexOperation::Set));
+        assert_eq!(index.options.len(), 1);
+        assert_eq!(
+            HandwrittenGenerator
+                .generate(&script, &Dialect::sql_server(version))
+                .unwrap(),
+            sql
+        );
+        let (_, diagnostics) = parse("ALTER INDEX ix ON dbo.t;", version).unwrap();
+        assert!(!diagnostics.is_empty(), "operation is required");
+    }
+}
+
+#[test]
+fn alter_index_set_options_have_typed_values_and_source_spans() {
+    let sql = "ALTER INDEX [ALL] ON [dbo].[t] SET (allow_row_locks = on, ALLOW_PAGE_LOCKS = OFF, OPTIMIZE_FOR_SEQUENTIAL_KEY = ON, IGNORE_DUP_KEY = OFF, STATISTICS_NORECOMPUTE = ON, COMPRESSION_DELAY = 0, COMPRESSION_DELAY = 17 minutes);";
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let (script, diagnostics) = parse(sql, version).unwrap();
+        assert_eq!(diagnostics, []);
+        let Statement::Ddl(ddl) = &script.batches[0].statements[0] else {
+            panic!("DDL")
+        };
+        assert_eq!(ddl.action, DdlAction::Alter);
+        assert_eq!(ddl.span, Span::new(0, sql.len()).unwrap());
+        let DdlObject::Index(index) = &ddl.object else {
+            panic!("index")
+        };
+        assert_eq!(index.name.text, "[ALL]");
+        assert_eq!(index.name.span, Span::new(12, 17).unwrap());
+        assert_eq!(index.operation, Some(IndexOperation::Set));
+        assert_eq!(index.options.len(), 7);
+        for (option, (text, value)) in index.options.iter().zip([
+            ("allow_row_locks = on", "on"),
+            ("ALLOW_PAGE_LOCKS = OFF", "OFF"),
+            ("OPTIMIZE_FOR_SEQUENTIAL_KEY = ON", "ON"),
+            ("IGNORE_DUP_KEY = OFF", "OFF"),
+            ("STATISTICS_NORECOMPUTE = ON", "ON"),
+            ("COMPRESSION_DELAY = 0", "0"),
+            ("COMPRESSION_DELAY = 17 minutes", "17"),
+        ]) {
+            let start = sql.find(text).unwrap();
+            assert_eq!(option.span, Span::new(start, start + text.len()).unwrap());
+            assert_eq!(option.words[0].span.start, start);
+            let value_start = start + text.find(value).unwrap();
+            let expr = option.value.as_ref().unwrap();
+            assert_eq!(
+                expr.span(),
+                Span::new(value_start, value_start + value.len()).unwrap()
+            );
+            match expr {
+                Expression::Name(name) => assert_eq!(name.parts[0].text, value),
+                Expression::Literal(literal) => {
+                    assert_eq!(literal.kind, LiteralKind::Number);
+                    assert_eq!(literal.text, value);
+                }
+                _ => panic!("unexpected value"),
+            }
+        }
+        assert_eq!(index.options[6].words[1].text, "minutes");
+        assert_eq!(
+            HandwrittenGenerator.generate(&script, &Dialect::sql_server(version)).unwrap(),
+            "ALTER INDEX [ALL] ON [dbo].[t] SET (ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = OFF, OPTIMIZE_FOR_SEQUENTIAL_KEY = ON, IGNORE_DUP_KEY = OFF, STATISTICS_NORECOMPUTE = ON, COMPRESSION_DELAY = 0, COMPRESSION_DELAY = 17 MINUTES);"
+        );
+    }
+}
+
+#[test]
+fn alter_index_set_rejects_malformed_and_preserves_boundaries() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for prefix in [
+            "ALTER INDEX ix ON dbo.t",
+            "ALTER INDEX ix ON dbo.t WITH (ALLOW_ROW_LOCKS = ON) SET (ALLOW_ROW_LOCKS = ON)",
+            "ALTER INDEX ix ON dbo.t SET ()",
+            "ALTER INDEX ix ON dbo.t SET (ALLOW_ROW_LOCKS = MAYBE)",
+            "ALTER INDEX ix ON dbo.t SET (NOT_AN_OPTION = ON)",
+            "ALTER INDEX ix ON dbo.t SET (ALLOW_ROW_LOCKS ON)",
+            "ALTER INDEX ix ON dbo.t SET (ALLOW_ROW_LOCKS = ON,)",
+            "ALTER INDEX ix ON dbo.t SET (ALLOW_ROW_LOCKS = ON,, ALLOW_PAGE_LOCKS = OFF)",
+            "ALTER INDEX ix ON dbo.t SET (COMPRESSION_DELAY = -1)",
+            "ALTER INDEX ix ON dbo.t SET (COMPRESSION_DELAY = 1.5)",
+            "ALTER INDEX ix ON dbo.t SET WITH (ALLOW_ROW_LOCKS = ON)",
+            "ALTER INDEX ix ON dbo.t SET INCLUDE (c) (ALLOW_ROW_LOCKS = ON)",
+            "ALTER INDEX ix ON dbo.t SET (ALLOW_ROW_LOCKS = ON",
+        ] {
+            let sql = format!("{prefix}; SELECT 1;\nGO\nSELECT 2;");
+            let (script, diagnostics) = parse(&sql, version).unwrap();
+            assert_eq!(diagnostics, parse(&sql, version).unwrap().1);
+            assert!(!diagnostics.is_empty(), "{sql}");
+            assert!(
+                script.batches[0]
+                    .statements
+                    .iter()
+                    .any(|s| matches!(s, Statement::Select(_))),
+                "{sql}"
+            );
+            assert!(script.batches[0].separator.is_some(), "{sql}");
+            assert!(
+                script.batches[1]
+                    .statements
+                    .iter()
+                    .any(|s| matches!(s, Statement::Select(_))),
+                "{sql}"
+            );
+        }
+        let sql =
+            "IF 1 = 1 BEGIN ALTER INDEX ix ON dbo.t SET (ALLOW_ROW_LOCKS = ON END ELSE SELECT 2;";
+        let (script, diagnostics) = parse(sql, version).unwrap();
+        assert_ne!(diagnostics, []);
+        let Statement::If(statement) = &script.batches[0].statements[0] else {
+            panic!("IF")
+        };
+        assert!(matches!(&*statement.then_branch, Statement::Block(_)));
+        assert!(matches!(
+            statement.else_branch.as_deref(),
+            Some(Statement::Select(_))
+        ));
+        let sql = "ALTER INDEX ix ON dbo.t SET (ALLOW_ROW_LOCKS = ON\nSELECT 1\nGO\nSELECT 2";
+        let (script, diagnostics) = parse(sql, version).unwrap();
+        assert_ne!(diagnostics, []);
+        assert!(script.batches[0]
+            .statements
+            .iter()
+            .any(|s| matches!(s, Statement::Select(_))));
+        assert!(script.batches[0].separator.is_some());
+        assert!(matches!(
+            script.batches[1].statements[0],
+            Statement::Select(_)
+        ));
+        let sql = "ALTER INDEX ix ON dbo.t SET (NOT_AN_OPTION = ON);";
+        let (_, diagnostics) = parse(sql, version).unwrap();
+        let start = sql.find("NOT_AN_OPTION").unwrap();
+        assert!(diagnostics
+            .iter()
+            .any(|d| d.span == Some(Span::new(start, start + "NOT_AN_OPTION".len()).unwrap())));
+    }
+}
+
+#[test]
+fn alter_index_set_generator_rejects_invalid_shapes() {
+    let (script, _) = parse(
+        "ALTER INDEX ix ON dbo.t SET (ALLOW_ROW_LOCKS = ON);",
+        SqlServerVersion::SqlServer2025,
+    )
+    .unwrap();
+    let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
+    for mutation in 0..9 {
+        let mut invalid = script.clone();
+        let Statement::Ddl(ddl) = &mut invalid.batches[0].statements[0] else {
+            panic!()
+        };
+        let DdlObject::Index(index) = &mut ddl.object else {
+            panic!()
+        };
+        match mutation {
+            0 => index.options.clear(),
+            1 => index.options[0].words[0].text = "UNKNOWN".into(),
+            2 => index.options[0].value = None,
+            3 => index.options[0].preceded_by_comma = true,
+            4 => index.table = None,
+            5 => index.operation = None,
+            6 => ddl.action = DdlAction::Create,
+            7 => index.name.text.clear(),
+            8 => index.table.as_mut().unwrap().parts.clear(),
+            _ => unreachable!(),
+        }
+        assert!(
+            HandwrittenGenerator.generate(&invalid, &dialect).is_err(),
+            "mutation {mutation}"
+        );
+    }
+}
+
+#[test]
+fn alter_index_set_visitor_and_fingerprint_preserve_options() {
+    #[derive(Default)]
+    struct Counter(usize, usize);
+    impl AstVisitor for Counter {
+        fn visit_ddl_option(&mut self, _: &tsql_model::DdlOption) {
+            self.0 += 1;
+        }
+        fn visit_expression(&mut self, _: &Expression) {
+            self.1 += 1;
+        }
+    }
+    let (script, diagnostics) = parse(
+        "ALTER INDEX ALL ON dbo.t SET (ALLOW_PAGE_LOCKS = OFF, COMPRESSION_DELAY = 5 MINUTES);",
+        SqlServerVersion::SqlServer2022,
+    )
+    .unwrap();
+    assert_eq!(diagnostics, []);
+    let mut counter = Counter::default();
+    walk_script(&mut counter, &script);
+    assert_eq!((counter.0, counter.1), (2, 2));
+    let fingerprint = format!(
+        "{:?}",
+        StatementFingerprint::from(&script.batches[0].statements[0])
+    );
+    for text in [
+        "operation: Some(Set)",
+        "ALLOW_PAGE_LOCKS",
+        "OFF",
+        "COMPRESSION_DELAY",
+        "MINUTES",
+    ] {
+        assert!(fingerprint.contains(text), "{text}: {fingerprint}");
+    }
 }
 
 #[test]
