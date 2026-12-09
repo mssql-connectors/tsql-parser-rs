@@ -69,6 +69,12 @@ diagnostics. CLR/assembly DDL and Azure/Fabric/Synapse-only extensions remain
 explicitly unsupported. Native `JSON` and `VECTOR` column types are accepted only
 in the SQL Server 2025 profile.
 
+`JSON_ARRAY` and `JSON_OBJECT` use typed constructor expressions in both
+profiles. Their optional null clauses preserve omission separately from an
+explicit clause (the SQL defaults are `ABSENT ON NULL` for arrays and
+`NULL ON NULL` for objects). `RETURNING JSON` is limited to SQL Server 2025.
+JSON aggregate and other function-internal tails remain outside this slice.
+
 Syntax outside that slice returns an explicit unsupported error or a deterministic
 recovery diagnostic; it is never represented by a fabricated `Unknown` node.
 The handwritten generator emits this same current AST slice and the facade

@@ -52,6 +52,156 @@ fn round_trip(sql: &str, version: SqlServerVersion) -> String {
 }
 
 #[test]
+fn json_constructors_are_typed_and_round_trip_in_both_profiles() {
+    use tsql_model::{JsonConstructorValues, JsonNullClause};
+
+    struct Counter(usize, usize);
+    impl AstVisitor for Counter {
+        fn visit_json_constructor(&mut self, _: &tsql_model::JsonConstructor) {
+            self.0 += 1;
+        }
+        fn visit_expression(&mut self, _: &Expression) {
+            self.1 += 1;
+        }
+    }
+
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for sql in [
+            "SELECT JSON_ARRAY()",
+            "SELECT JSON_OBJECT()",
+            "SELECT JSON_ARRAY(NULL, 1 NULL ON NULL)",
+            "SELECT JSON_ARRAY(ABSENT ON NULL)",
+            "SELECT JSON_OBJECT(@key: JSON_ARRAY(1, NULL), 'b': 2 ABSENT ON NULL)",
+            "SELECT JSON_OBJECT(NULL ON NULL)",
+            "SELECT dbo.JSON_ARRAY(1), [JSON_OBJECT](2)",
+            "SELECT JSON_ARRAY(returning), JSON_OBJECT(returning: 1), JSON_ARRAY(absent)",
+        ] {
+            round_trip(sql, version);
+        }
+        let sql = "SELECT JSON_OBJECT(/* key */ @key: JSON_ARRAY(1, NULL) ABSENT ON NULL)";
+        let (script, diagnostics) = parse(sql, version).unwrap();
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let Statement::Select(select) = &script.batches[0].statements[0] else {
+            panic!()
+        };
+        let Expression::JsonConstructor(object) = &select.items[0].expression else {
+            panic!()
+        };
+        assert_eq!(object.span, Span::new(7, sql.len()).unwrap());
+        assert_eq!(object.null_clause, Some(JsonNullClause::AbsentOnNull));
+        let JsonConstructorValues::Object(pairs) = &object.values else {
+            panic!()
+        };
+        assert_eq!(
+            pairs[0].0.span(),
+            Span::new(sql.find("@key").unwrap(), sql.find("@key").unwrap() + 4).unwrap()
+        );
+        let Expression::JsonConstructor(array) = &pairs[0].1 else {
+            panic!()
+        };
+        assert_eq!(array.null_clause, None);
+        assert!(matches!(&array.values, JsonConstructorValues::Array(values) if values.len() == 2));
+        let fingerprint = ExpressionFingerprint::from(&select.items[0].expression);
+        assert!(matches!(
+            fingerprint,
+            ExpressionFingerprint::JsonConstructor { object: true, .. }
+        ));
+        let omitted =
+            ExpressionFingerprint::from(&self::select("SELECT JSON_ARRAY(1)").items[0].expression);
+        let explicit = ExpressionFingerprint::from(
+            &self::select("SELECT JSON_ARRAY(1 ABSENT ON NULL)").items[0].expression,
+        );
+        assert_ne!(omitted, explicit);
+        let mut counter = Counter(0, 0);
+        walk_script(&mut counter, &script);
+        assert_eq!(counter.0, 2);
+        assert_eq!(counter.1, 5);
+    }
+}
+
+#[test]
+fn json_constructor_returning_version_gate_and_malformed_recovery() {
+    let sql = "SELECT JSON_ARRAY(1 RETURNING JSON)";
+    let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2022).unwrap();
+    assert!(diagnostics
+        .iter()
+        .any(|d| d.message.contains("SQL Server 2022")));
+    assert!(HandwrittenGenerator
+        .generate(
+            &script,
+            &Dialect::sql_server(SqlServerVersion::SqlServer2022)
+        )
+        .is_err());
+    let (script, diagnostics) = parse(
+        "SELECT JSON_OBJECT('a': 1 RETURNING JSON)",
+        SqlServerVersion::SqlServer2022,
+    )
+    .unwrap();
+    assert!(diagnostics
+        .iter()
+        .any(|d| d.message.contains("SQL Server 2022")));
+    assert!(HandwrittenGenerator
+        .generate(
+            &script,
+            &Dialect::sql_server(SqlServerVersion::SqlServer2022)
+        )
+        .is_err());
+    round_trip(sql, SqlServerVersion::SqlServer2025);
+    round_trip(
+        "SELECT JSON_OBJECT('a': 1 NULL ON NULL RETURNING JSON)",
+        SqlServerVersion::SqlServer2025,
+    );
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for invalid in [
+            "SELECT JSON_ARRAY(a = b)",
+            "SELECT JSON_OBJECT(a = b: 1)",
+            "SELECT JSON_OBJECT('a': a = b)",
+        ] {
+            let (script, diagnostics) = parse(invalid, version).unwrap();
+            assert!(!diagnostics.is_empty(), "{invalid}");
+            assert!(
+                HandwrittenGenerator
+                    .generate(&script, &Dialect::sql_server(version))
+                    .is_err(),
+                "{invalid}"
+            );
+        }
+        for malformed in [
+            "JSON_ARRAY(1,)",
+            "JSON_OBJECT('a':)",
+            "JSON_OBJECT('a' 1)",
+            "JSON_ARRAY(1 ABSENT ON)",
+            "JSON_ARRAY(1 NULL ON NULL ABSENT ON NULL)",
+            "JSON_ARRAY(1 RETURNING JSON NULL ON NULL)",
+            "JSON_ARRAY(1 RETURNING int)",
+            "JSON_ARRAY(1 RETURNING JSON RETURNING JSON)",
+            "JSON_ARRAY(1, NULL ON NULL)",
+            "JSON_ARRAY(DISTINCT 1)",
+            "JSON_ARRAYAGG(1 ORDER BY 1)",
+            "JSON_OBJECTAGG('a': 1)",
+            "JSON_VALUE('x', '$' RETURNING int)",
+            "JSON_QUERY('x', '$' WITH ARRAY WRAPPER)",
+            "JSON_ARRAY(1",
+        ] {
+            let sql = format!("SELECT {malformed};\nGO\nSELECT 42;");
+            let (script, diagnostics) = parse(&sql, version).unwrap();
+            assert!(!diagnostics.is_empty(), "{malformed}");
+            assert!(script.batches.iter().any(|batch| batch.statements.iter().any(|statement| matches!(statement, Statement::Select(select) if select.items.iter().any(|item| matches!(&item.expression, Expression::Literal(literal) if literal.text == "42"))))), "{malformed}: {script:?}");
+            let sql = format!("SELECT {malformed}; SELECT 42;");
+            let (script, diagnostics) = parse(&sql, version).unwrap();
+            assert!(!diagnostics.is_empty(), "{malformed}");
+            assert!(script.batches.iter().flat_map(|batch| &batch.statements).any(|statement| matches!(statement, Statement::Select(select) if select.items.iter().any(|item| matches!(&item.expression, Expression::Literal(literal) if literal.text == "42")))), "{malformed}: {script:?}");
+        }
+    }
+}
+
+#[test]
 fn expr_is_distinct_from_preserves_typed_operands_and_spans() {
     let sql =
         "SELECT 1 FROM t WHERE a /* left */ IS /* gap */ NOT /* gap */ DISTINCT /* gap */ FROM b";

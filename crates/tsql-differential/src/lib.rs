@@ -423,6 +423,14 @@ pub enum ExpressionFingerprint {
     Function {
         function: FunctionFingerprint,
     },
+    JsonConstructor {
+        values: Vec<ExpressionFingerprint>,
+        pairs: Vec<(ExpressionFingerprint, ExpressionFingerprint)>,
+        object: bool,
+        null_clause: Option<String>,
+        returning_json: bool,
+        span: SpanFingerprint,
+    },
     FullTextPredicate {
         full_text_kind: String,
         target: FullTextTargetFingerprint,
@@ -541,6 +549,29 @@ impl From<&Expression> for ExpressionFingerprint {
             Expression::Function(function) => Self::Function {
                 function: function.into(),
             },
+            Expression::JsonConstructor(constructor) => {
+                let (values, pairs, object) = match &constructor.values {
+                    tsql_model::JsonConstructorValues::Array(values) => {
+                        (values.iter().map(Self::from).collect(), Vec::new(), false)
+                    }
+                    tsql_model::JsonConstructorValues::Object(pairs) => (
+                        Vec::new(),
+                        pairs
+                            .iter()
+                            .map(|(key, value)| (Self::from(key), Self::from(value)))
+                            .collect(),
+                        true,
+                    ),
+                };
+                Self::JsonConstructor {
+                    values,
+                    pairs,
+                    object,
+                    null_clause: constructor.null_clause.map(|clause| format!("{clause:?}")),
+                    returning_json: constructor.returning_json,
+                    span: constructor.span.into(),
+                }
+            }
             Expression::FullTextPredicate(predicate) => Self::FullTextPredicate {
                 full_text_kind: format!("{:?}", predicate.kind),
                 target: (&predicate.target).into(),
