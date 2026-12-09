@@ -159,7 +159,7 @@ fn outer_and_nested_query_tails_remain_independent() {
 }
 
 #[test]
-fn malformed_count_preserves_statement_and_block_boundaries() {
+fn malformed_count_preserves_statements_and_go() {
     for version in [
         SqlServerVersion::SqlServer2022,
         SqlServerVersion::SqlServer2025,
@@ -220,7 +220,15 @@ fn malformed_count_preserves_statement_and_block_boundaries() {
             &script.batches[1].statements[0],
             Statement::Select(_)
         ));
+    }
+}
 
+#[test]
+fn malformed_count_preserves_block_boundaries() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
         for (sql, boundary) in [
             (
                 "SELECT * FROM (SELECT 1 ORDER BY 1 OFFSET +) d; SELECT 2",
@@ -253,10 +261,10 @@ fn malformed_count_preserves_statement_and_block_boundaries() {
             );
             match &script.batches[0].statements[0] {
                 Statement::Select(select) => {
-                    assert!(matches!(&select.from[0], FromSource::Derived { .. }))
+                    assert!(matches!(&select.from[0], FromSource::Derived { .. }));
                 }
                 Statement::Block(block) => {
-                    assert!(matches!(&block.statements[0], Statement::Select(_)))
+                    assert!(matches!(&block.statements[0], Statement::Select(_)));
                 }
                 Statement::If(statement) => assert!(matches!(
                     statement.else_branch.as_deref(),
