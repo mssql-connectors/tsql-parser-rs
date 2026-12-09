@@ -203,6 +203,18 @@ Syntax outside the profile still returns an explicit unsupported error;
 consumers can use `TsqlParser::with_plugins` or `with_stages` to replace the
 lexer, parser, and generator.
 
+`GO` framing is a client-utility convention, not a T-SQL statement sent to
+SQL Server; see [Microsoft's GO reference](https://learn.microsoft.com/en-us/sql/t-sql/language-elements/sql-server-utilities-statements-go?view=sql-server-ver17).
+The default parser recognizes line-leading `GO` after ASCII whitespace and
+stores, rather than executes or expands, an optional positive `u32` repeat
+count. It accepts same-line trailing comments, including nested block comments
+that close on that line. A block comment before `GO` on the same line is not
+recognized as a separator; comments between `GO` and its count and block
+comments extending past the line are rejected as invalid repeat tails. These
+are current parser profile limitations, not claims about every SQL utility.
+Identifier, literal, delimiter, and other lexical inventory gaps remain outside
+this bounded framing coverage.
+
 Verify the committed, reviewed corpus independently of parser plugins:
 
 ```bash
