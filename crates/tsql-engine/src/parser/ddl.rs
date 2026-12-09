@@ -867,19 +867,23 @@ impl ParserState<'_> {
                     ("RESUME", IndexOperation::Resume),
                     ("PAUSE", IndexOperation::Pause),
                     ("ABORT", IndexOperation::Abort),
+                    ("SET", IndexOperation::Set),
                 ]
                 .iter()
                 .find_map(|(word, operation)| self.take_word(word).map(|_| *operation));
+                if operation.is_none() {
+                    self.expected_token("ALTER INDEX operation", self.current().span);
+                }
             } else if self.take_punctuation("(").is_some() {
                 columns = self.parse_index_columns_inside()?;
                 let _ = self.expect_punctuation(")");
             }
-            if self.take_keyword("INCLUDE").is_some() {
+            if operation != Some(IndexOperation::Set) && self.take_keyword("INCLUDE").is_some() {
                 let _ = self.expect_punctuation("(");
                 include = self.parse_identifier_list()?;
                 let _ = self.expect_punctuation(")");
             }
-            if self.take_keyword("WHERE").is_some() {
+            if operation != Some(IndexOperation::Set) && self.take_keyword("WHERE").is_some() {
                 predicate = self.parse_predicate_expression()?;
             }
         } else {
@@ -891,7 +895,11 @@ impl ParserState<'_> {
                 let _ = self.expect_punctuation(")");
             }
         }
-        let options = self.parse_parenthesized_ddl_options()?;
+        let options = if operation == Some(IndexOperation::Set) {
+            self.parse_set_index_options()
+        } else {
+            self.parse_parenthesized_ddl_options()?
+        };
         Ok(IndexDefinition {
             span: Span::new(name.span.start, self.previous_span().end.max(name.span.end))
                 .expect("index tokens preserve order"),
@@ -906,6 +914,161 @@ impl ParserState<'_> {
             drop_columns,
             operation,
         })
+    }
+
+    fn parse_set_index_options(&mut self) -> Vec<DdlOption> {
+        let mut options = Vec::new();
+        if self.expect_punctuation("(").is_none() {
+            return options;
+        }
+        loop {
+            if self.at_punctuation(")") || self.index_set_boundary() {
+                self.expected_token("SET index option", self.current().span);
+                break;
+            }
+            let start = self.current().span.start;
+            let Some(name) = self.take_identifier_or_ddl_keyword() else {
+                self.expected_token("SET index option", self.current().span);
+                self.synchronize_set_index_option();
+                if self.take_punctuation(",").is_some() {
+                    continue;
+                }
+                break;
+            };
+            let is_delay = name.text.eq_ignore_ascii_case("COMPRESSION_DELAY");
+            let is_switch = [
+                "ALLOW_ROW_LOCKS",
+                "ALLOW_PAGE_LOCKS",
+                "OPTIMIZE_FOR_SEQUENTIAL_KEY",
+                "IGNORE_DUP_KEY",
+                "STATISTICS_NORECOMPUTE",
+            ]
+            .iter()
+            .any(|word| name.text.eq_ignore_ascii_case(word));
+            if !is_delay && !is_switch {
+                self.expected_token("known SET index option", name.span);
+            }
+            if self.take_operator("=").is_none() {
+                self.expected_token("`=` after SET index option", self.current().span);
+            }
+            let value = if is_delay
+                && self.current().kind == tsql_model::TokenKind::Number
+                && self
+                    .current()
+                    .text
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit())
+            {
+                let token = self.advance();
+                Some(Expression::Literal(tsql_model::Literal {
+                    kind: tsql_model::LiteralKind::Number,
+                    text: token.text,
+                    span: token.span,
+                }))
+            } else if !is_delay && (self.at_word("ON") || self.at_word("OFF")) {
+                let token = self.advance();
+                Some(Expression::Name(Name {
+                    parts: vec![Identifier {
+                        text: token.text,
+                        span: token.span,
+                    }],
+                    span: token.span,
+                }))
+            } else {
+                self.expected_token(
+                    if is_delay {
+                        "nonnegative integer delay"
+                    } else {
+                        "ON or OFF"
+                    },
+                    self.current().span,
+                );
+                None
+            };
+            let mut words = vec![name];
+            if is_delay {
+                if let Some(token) = self.take_word("MINUTES") {
+                    words.push(Identifier {
+                        text: token.text,
+                        span: token.span,
+                    });
+                }
+            }
+            options.push(DdlOption {
+                words,
+                value,
+                enabled: None,
+                preceded_by_comma: !options.is_empty(),
+                parenthesized: true,
+                nested: Vec::new(),
+                span: Span::new(start, self.previous_span().end.max(start))
+                    .expect("index option tokens preserve order"),
+            });
+            if !self.at_punctuation(",") && !self.at_punctuation(")") && !self.index_set_boundary()
+            {
+                self.expected_token("`,` or `)` after SET index option", self.current().span);
+                self.synchronize_set_index_option();
+            }
+            if self.take_punctuation(",").is_none() {
+                break;
+            }
+        }
+        let _ = self.expect_punctuation(")");
+        options
+    }
+
+    fn index_set_boundary(&self) -> bool {
+        self.is_statement_boundary_for_ddl()
+            || [
+                "END",
+                "ELSE",
+                "BEGIN",
+                "IF",
+                "WHILE",
+                "INSERT",
+                "UPDATE",
+                "DELETE",
+                "MERGE",
+                "DECLARE",
+                "SET",
+                "PRINT",
+                "RETURN",
+                "BREAK",
+                "CONTINUE",
+                "THROW",
+                "RAISERROR",
+                "COMMIT",
+                "ROLLBACK",
+                "SAVE",
+                "WAITFOR",
+                "GOTO",
+                "EXEC",
+                "EXECUTE",
+                "OPEN",
+                "CLOSE",
+                "DEALLOCATE",
+                "FETCH",
+                "USE",
+                "BULK",
+                "BACKUP",
+                "RESTORE",
+                "DBCC",
+                "KILL",
+                "CHECKPOINT",
+                "RECONFIGURE",
+                "SHUTDOWN",
+                "TRUNCATE",
+                "ENABLE",
+                "DISABLE",
+            ]
+            .iter()
+            .any(|word| self.at_keyword(word))
+    }
+
+    fn synchronize_set_index_option(&mut self) {
+        while !self.at_punctuation(",") && !self.at_punctuation(")") && !self.index_set_boundary() {
+            self.advance();
+        }
     }
 
     fn parse_index_columns(&mut self) -> Result<Vec<IndexColumn>, EngineError> {

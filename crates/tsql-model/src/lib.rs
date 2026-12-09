@@ -1066,6 +1066,7 @@ pub enum IndexOperation {
     Resume,
     Pause,
     Abort,
+    Set,
 }
 
 /// Indexed expression or column with optional sort direction.

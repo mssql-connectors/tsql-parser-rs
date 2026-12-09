@@ -357,6 +357,14 @@ fn append_specialized_token(
 
 #[allow(clippy::too_many_lines)]
 fn render_ddl(statement: &DdlStatement) -> Result<String, EngineError> {
+    if let DdlObject::Index(index) = &statement.object {
+        if (statement.action == DdlAction::Alter && index.operation.is_none())
+            || (statement.action != DdlAction::Alter
+                && index.operation == Some(tsql_model::IndexOperation::Set))
+        {
+            return Err(EngineError::Unsupported("invalid index operation"));
+        }
+    }
     let action = match statement.action {
         DdlAction::Create => "CREATE",
         DdlAction::Alter => "ALTER",
@@ -793,10 +801,83 @@ fn render_index(action: &str, index: &IndexDefinition) -> Result<String, EngineE
             tsql_model::IndexOperation::Resume => "RESUME",
             tsql_model::IndexOperation::Pause => "PAUSE",
             tsql_model::IndexOperation::Abort => "ABORT",
+            tsql_model::IndexOperation::Set => "SET",
         });
     }
-    try_render!(render_with_options(&mut output, &index.options));
+    if index.operation == Some(tsql_model::IndexOperation::Set) {
+        output.push_str(&try_render!(render_set_index_options(action, index)));
+    } else {
+        try_render!(render_with_options(&mut output, &index.options));
+    }
     Ok(output)
+}
+
+fn render_set_index_options(action: &str, index: &IndexDefinition) -> Result<String, EngineError> {
+    if action != "ALTER"
+        || index.table.is_none()
+        || index.unique
+        || index.clustered.is_some()
+        || !index.columns.is_empty()
+        || !index.include.is_empty()
+        || index.predicate.is_some()
+        || !index.drop_columns.is_empty()
+        || index.options.is_empty()
+    {
+        return Err(EngineError::Unsupported("invalid ALTER INDEX SET"));
+    }
+    let mut rendered = Vec::new();
+    for (i, option) in index.options.iter().enumerate() {
+        if option.preceded_by_comma != (i != 0)
+            || !option.parenthesized
+            || option.enabled.is_some()
+            || !option.nested.is_empty()
+            || option.words.is_empty()
+        {
+            return Err(EngineError::Unsupported("invalid SET index option"));
+        }
+        let name = &option.words[0].text;
+        let value = match option.value.as_ref() {
+            Some(tsql_model::Expression::Name(value))
+                if option.words.len() == 1
+                    && value.parts.len() == 1
+                    && (value.parts[0].text.eq_ignore_ascii_case("ON")
+                        || value.parts[0].text.eq_ignore_ascii_case("OFF"))
+                    && [
+                        "ALLOW_ROW_LOCKS",
+                        "ALLOW_PAGE_LOCKS",
+                        "OPTIMIZE_FOR_SEQUENTIAL_KEY",
+                        "IGNORE_DUP_KEY",
+                        "STATISTICS_NORECOMPUTE",
+                    ]
+                    .iter()
+                    .any(|word| name.eq_ignore_ascii_case(word)) =>
+            {
+                value.parts[0].text.to_ascii_uppercase()
+            }
+            Some(tsql_model::Expression::Literal(value))
+                if name.eq_ignore_ascii_case("COMPRESSION_DELAY")
+                    && value.kind == tsql_model::LiteralKind::Number
+                    && !value.text.is_empty()
+                    && value.text.bytes().all(|byte| byte.is_ascii_digit())
+                    && (option.words.len() == 1
+                        || (option.words.len() == 2
+                            && option.words[1].text.eq_ignore_ascii_case("MINUTES"))) =>
+            {
+                format!(
+                    "{}{}",
+                    value.text,
+                    if option.words.len() == 2 {
+                        " MINUTES"
+                    } else {
+                        ""
+                    }
+                )
+            }
+            _ => return Err(EngineError::Unsupported("invalid SET index option")),
+        };
+        rendered.push(format!("{} = {value}", name.to_ascii_uppercase()));
+    }
+    Ok(format!(" ({})", rendered.join(", ")))
 }
 
 fn render_index_column(column: &IndexColumn) -> Result<String, EngineError> {
