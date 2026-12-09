@@ -147,7 +147,44 @@ impl ParserState<'_> {
     }
 
     fn recover_conversation_timer(&mut self, start: usize) -> Statement {
-        while !self.is_conversation_timer_boundary() {
+        let mut case_depth = 0usize;
+        let mut parentheses = 0usize;
+        let mut tentative_select = None;
+        loop {
+            // CASE delimiters in unsupported operands do not close an outer IF/block.
+            if self.at_keyword("CASE") {
+                case_depth += 1;
+            } else if case_depth > 0 && self.at_keyword("END") {
+                case_depth -= 1;
+            } else if case_depth > 0 && self.at_keyword("ELSE") {
+                self.advance();
+                if self.is_conversation_timer_boundary() {
+                    self.position -= 1;
+                    break;
+                }
+                continue;
+            } else if self.is_conversation_timer_boundary() {
+                if parentheses > 0
+                    && (self.at_keyword("SELECT")
+                        || (tentative_select.is_some() && self.at_keyword("WITH")))
+                {
+                    tentative_select.get_or_insert((self.position, parentheses));
+                } else {
+                    // An unclosed parenthesis must not swallow a following SELECT.
+                    if let Some((position, _)) = tentative_select {
+                        self.position = position;
+                    }
+                    break;
+                }
+            }
+            if self.at_punctuation("(") {
+                parentheses += 1;
+            } else if self.at_punctuation(")") {
+                parentheses = parentheses.saturating_sub(1);
+                if tentative_select.is_some_and(|(_, depth)| parentheses < depth) {
+                    tentative_select = None;
+                }
+            }
             self.advance();
         }
         let span = Span::new(start, self.previous_span().end)

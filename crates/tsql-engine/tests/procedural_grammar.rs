@@ -594,6 +594,14 @@ const MALFORMED_CONVERSATION_TIMERS: &[&str] = &[
     "BEGIN CONVERSATION TIMER (@h) TIMEOUT = -1",
     "BEGIN CONVERSATION TIMER (@h) TIMEOUT = @seconds + 1",
     "BEGIN CONVERSATION TIMER (@h) TIMEOUT = ABS(1)",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = (",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = ((@seconds) +",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = CASE WHEN 1 = 1 THEN 1 ELSE 2 END",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = CASE WHEN 1 = 1 THEN CASE WHEN 2 = 2 THEN 1 ELSE 2 END ELSE 3 END",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = @s + CASE WHEN 1 = 1 THEN 1 ELSE 2 END",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = CASE WHEN 1 = 1 THEN (SELECT 1) ELSE 2 END",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = CASE WHEN 1 = 1 THEN (SELECT (SELECT 1)) ELSE 2 END",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = CASE WHEN 1 = 1 THEN (SELECT x FROM t WITH (NOLOCK)) ELSE 2 END",
 ];
 
 #[test]
@@ -771,6 +779,25 @@ fn conversation_timer_generator_rejects_invalid_ast_operands() {
 }
 
 #[test]
+fn conversation_timer_unclosed_case_preserves_following_else() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let (script, diagnostics) = parse(
+            "IF 1 = 1 BEGIN CONVERSATION TIMER (@h) TIMEOUT = CASE WHEN 1 = 1 THEN 1 ELSE SELECT 42;",
+            version,
+        );
+        assert_ne!(diagnostics, []);
+        assert!(
+            matches!(&script.batches[0].statements[0], Statement::If(branch)
+            if matches!(&*branch.then_branch, Statement::Error { .. })
+                && matches!(branch.else_branch.as_deref(), Some(Statement::Select(_))))
+        );
+    }
+}
+
+#[test]
 fn conversation_timer_begin_dispatch_regressions() {
     for version in [
         SqlServerVersion::SqlServer2022,
@@ -778,6 +805,7 @@ fn conversation_timer_begin_dispatch_regressions() {
     ] {
         let sql = "BEGIN TRAN tx; BEGIN TRANSACTION other; \
                        BEGIN SELECT 1; BEGIN CONVERSATION TIMER (@h) TIMEOUT = 1 END \
+                       BEGIN conversation: SELECT 3; END \
                        BEGIN TRY BEGIN CONVERSATION TIMER (@h) TIMEOUT = @seconds; END TRY \
                        BEGIN CATCH SELECT 2; END CATCH";
         let (script, diagnostics) = parse(sql, version);
@@ -792,6 +820,7 @@ fn conversation_timer_begin_dispatch_regressions() {
             [
                 Statement::Transaction(_),
                 Statement::Transaction(_),
+                Statement::Block(_),
                 Statement::Block(_),
                 Statement::TryCatch(_)
             ]

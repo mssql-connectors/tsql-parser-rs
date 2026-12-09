@@ -36,6 +36,8 @@ const SEEDS: &[&str] = &[
     "UPDATE dbo.t SET note = 'updated' WHERE id = 1;",
     "DELETE FROM dbo.t WHERE id NOT IN (SELECT id FROM archive.t);",
     "DECLARE @id int = 1; IF @id > 0 BEGIN PRINT 'ok'; END;",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = @seconds; SELECT 1;",
+    "IF 1 = 1 BEGIN CONVERSATION TIMER (@h) TIMEOUT = CASE WHEN 1 = 1 THEN (SELECT 1) ELSE 2 END ELSE SELECT 3;",
     "EXECUTE dbo.proc @id = 1, @result OUTPUT;",
     "CREATE TABLE dbo.t(id int NOT NULL PRIMARY KEY, payload json NULL);",
     "BULK INSERT dbo.t FROM 'input.csv' WITH (FORMAT = 'CSV', FIRSTROW = 2);",

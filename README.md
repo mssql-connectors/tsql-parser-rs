@@ -261,15 +261,27 @@ fingerprint, and exact byte spans, not a parser-generated snapshot.
 `conversation_timer_operands_spans_generation_and_traversal`,
 `conversation_timer_generator_rejects_invalid_ast_operands`,
 `conversation_timer_recovery_preserves_following_select`,
-`conversation_timer_malformed_and_unsupported_forms_recover_at_boundaries`, and
+`conversation_timer_malformed_and_unsupported_forms_recover_at_boundaries`,
+`conversation_timer_unclosed_case_preserves_following_else`, and
 `conversation_timer_begin_dispatch_regressions` cover canonical generation,
 visitor/fingerprint retention, invalid manual ASTs, missing clauses, trailing
 tokens, SELECT/GO/END/ELSE recovery, and block/transaction/TRY dispatch in both
-profiles. Run all seven with:
+profiles. Run all eight with:
 
 ```bash
 cargo test -p tsql-engine --test procedural_grammar conversation_timer
 ```
+
+Isolated Linux validation on 2026-12-09: all eight timer tests passed in both
+profiles (19 tests in the complete procedural integration file). Before the
+implementation, the acceptance and SELECT-recovery tests both failed; the CLI
+reported recovery plus `expected END` for the documented timer form. Review
+also reproduced and fixed dispatch stealing a `conversation:` label and recovery
+confusing CASE delimiters with enclosing block/branch delimiters. The recovery
+matrix includes nested CASE/subqueries with table hints, unclosed CASE before
+ELSE, and unclosed operand parentheses. The existing deterministic fuzz smoke
+also passed with valid and unsupported-CASE timer seeds: seed `322323232`,
+500 iterations, 2,023 mutations (4,096-byte input cap).
 
 These are syntax-only checks, not SQL Server execution evidence. Handle
 conversion, timeout runtime range/type interpretation, conversation existence,

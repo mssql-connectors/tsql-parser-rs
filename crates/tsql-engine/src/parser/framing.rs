@@ -96,6 +96,7 @@ impl ParserState<'_> {
             return self.parse_try_statement();
         }
         if self.at_keyword("BEGIN")
+            && !self.peek_punctuation(2, ":")
             && self.tokens.get(self.position + 1).is_some_and(|token| {
                 matches!(
                     token.kind,
