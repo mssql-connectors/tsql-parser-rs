@@ -50,11 +50,11 @@ use tsql_model::{
     PermissionStatement, PermissionTarget, PrincipalDefinition, PrintStatement, ProcedureParameter,
     ProgramDefinition, QueryOption, RaiserrorStatement, ReturnStatement, SchemaDefinition, Script,
     SelectItem, SelectStatement, SequenceDefinition, SetOperand, SetStatement, Source,
-    SpecializedStatement, SpecializedToken, Statement, SynonymDefinition, TableConstraint,
-    TableDefinition, TableElement, TableOperation, ThrowStatement, Token, TopClause,
-    TransactionStatement, TriggerDefinition, TryCatchStatement, TypeDefinition, UpdateStatement,
-    ViewDefinition, WaitForStatement, WhileStatement, WindowFrame, WindowFrameBound,
-    WindowSpecification, WithClause,
+    SpecializedCommand, SpecializedStatement, SpecializedToken, Statement, SynonymDefinition,
+    TableConstraint, TableDefinition, TableElement, TableOperation, ThrowStatement, Token,
+    TopClause, TransactionStatement, TriggerDefinition, TryCatchStatement, TypeDefinition,
+    UpdateStatement, ViewDefinition, WaitForStatement, WhileStatement, WindowFrame,
+    WindowFrameBound, WindowSpecification, WithClause,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -282,6 +282,8 @@ pub trait AstVisitor {
     fn visit_specialized_statement(&mut self, _statement: &SpecializedStatement) {}
     /// Called for a token retained in a specialized statement.
     fn visit_specialized_token(&mut self, _token: &SpecializedToken) {}
+    /// Called before traversing a typed specialized command.
+    fn visit_specialized_command(&mut self, _command: &SpecializedCommand) {}
 
     /// Called before traversing a DML target.
     fn visit_dml_target(&mut self, _target: &DmlTarget) {}
@@ -504,6 +506,13 @@ fn walk_statement(visitor: &mut dyn AstVisitor, statement: &Statement) {
         Statement::Permission(statement) => walk_permission_statement(visitor, statement),
         Statement::Specialized(statement) => {
             visitor.visit_specialized_statement(statement);
+            if let Some(command) = &statement.command {
+                visitor.visit_specialized_command(command);
+                match command {
+                    SpecializedCommand::Use { database } => visitor.visit_identifier(database),
+                    SpecializedCommand::TruncateTable { table } => walk_name(visitor, table),
+                }
+            }
             for token in &statement.tokens {
                 visitor.visit_specialized_token(token);
             }
