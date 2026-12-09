@@ -157,13 +157,14 @@ impl ParserState<'_> {
 
         let (order_by, offset_fetch, for_clause, option) = if include_query_tail {
             let mut order_by = Vec::new();
-            if self.take_keyword("ORDER").is_some() {
+            let has_order_by = self.take_keyword("ORDER").is_some();
+            if has_order_by {
                 let _ = self.expect_keyword("BY");
                 self.parse_order_by_list(&mut order_by)?;
             }
             (
                 order_by,
-                self.parse_offset_fetch()?,
+                self.parse_offset_fetch(has_order_by)?,
                 self.parse_for_clause()?,
                 if include_option {
                     self.parse_option_clause()?
@@ -694,17 +695,17 @@ impl ParserState<'_> {
         Ok(())
     }
 
-    fn parse_offset_fetch(&mut self) -> Result<Option<OffsetFetch>, EngineError> {
+    fn parse_offset_fetch(
+        &mut self,
+        has_order_by: bool,
+    ) -> Result<Option<OffsetFetch>, EngineError> {
         let Some(offset_token) = self.take_keyword("OFFSET") else {
             return Ok(None);
         };
-        let offset = self.parse_scalar_expression(0)?.unwrap_or_else(|| {
-            Expression::Literal(Literal {
-                kind: LiteralKind::Number,
-                text: "0".to_owned(),
-                span: self.current().span,
-            })
-        });
+        if !has_order_by {
+            self.expected_token("ORDER BY before OFFSET", offset_token.span);
+        }
+        let offset = self.parse_scalar_expression(0)?;
         if self.take_keyword("ROWS").is_none() {
             let _ = self.expect_keyword("ROW");
         }
@@ -734,7 +735,7 @@ impl ParserState<'_> {
         let end = self.previous_span().end;
         let first = fetch.as_ref().is_some_and(|value| value.1);
         let fetch = fetch.and_then(|value| value.0);
-        Ok(Some(OffsetFetch {
+        Ok(offset.map(|offset| OffsetFetch {
             offset,
             fetch,
             first,

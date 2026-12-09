@@ -5,6 +5,280 @@ use tsql_model::{
     Dialect, Expression, FromSource, SelectStatement, Source, SqlServerVersion, Statement,
 };
 
+#[test]
+fn offset_without_order_by_is_diagnosed() {
+    let sql = "SELECT 1 OFFSET 2 ROWS";
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let (_, diagnostics) = parse(sql, version);
+        assert_eq!(diagnostics.len(), 1, "{version:?}: {diagnostics:?}");
+        assert_eq!(diagnostics[0].code, "PARSER_EXPECTED_TOKEN");
+        assert_eq!(diagnostics[0].span, tsql_model::Span::new(9, 15));
+    }
+}
+
+#[test]
+fn missing_offset_has_no_fabricated_expression() {
+    let sql = "SELECT 1 ORDER BY 1 OFFSET ROWS";
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let (script, diagnostics) = parse(sql, version);
+        let Statement::Select(select) = &script.batches[0].statements[0] else {
+            panic!("expected SELECT");
+        };
+        assert!(select.offset_fetch.is_none(), "{:?}", select.offset_fetch);
+        assert_eq!(diagnostics.len(), 1, "{version:?}: {diagnostics:?}");
+        assert_eq!(diagnostics[0].code, "PARSER_EXPECTED_EXPRESSION");
+        assert_eq!(diagnostics[0].span, tsql_model::Span::new(27, 31));
+    }
+}
+
+#[test]
+fn query_tail_counts_preserve_ast_and_spans_in_both_profiles() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for (sql, first, rows) in [
+            (
+                "SELECT 1 ORDER BY 1 OFFSET @skip ROW FETCH FIRST (SELECT 2) ROW ONLY",
+                true,
+                false,
+            ),
+            (
+                "SELECT 1 ORDER BY 1 OFFSET @skip ROWS FETCH NEXT (SELECT 2) ROWS ONLY",
+                false,
+                true,
+            ),
+        ] {
+            let (script, diagnostics) = parse(sql, version);
+            assert_eq!(diagnostics, [], "{version:?}: {sql}");
+            let Statement::Select(select) = &script.batches[0].statements[0] else {
+                panic!("expected SELECT");
+            };
+            assert_eq!(select.order_by.len(), 1);
+            let tail = select.offset_fetch.as_ref().expect("OFFSET");
+            assert!(matches!(&tail.offset, Expression::Variable { text, .. } if text == "@skip"));
+            let offset = sql.find("@skip").unwrap();
+            assert_eq!(
+                tail.offset.span(),
+                tsql_model::Span::new(offset, offset + 5).unwrap()
+            );
+            let fetch = tail.fetch.as_ref().expect("FETCH expression");
+            assert!(matches!(fetch, Expression::Subquery { .. }));
+            let subquery = sql.find("(SELECT 2)").unwrap();
+            assert_eq!(
+                fetch.span(),
+                tsql_model::Span::new(subquery, subquery + 10).unwrap()
+            );
+            assert_eq!((tail.first, tail.fetch_rows), (first, rows));
+            assert_eq!(
+                tail.span,
+                tsql_model::Span::new(sql.find("OFFSET").unwrap(), sql.len()).unwrap()
+            );
+        }
+    }
+}
+
+#[test]
+fn query_tail_missing_and_malformed_counts_are_diagnosed() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for (sql, token, has_offset) in [
+            ("SELECT 1 ORDER BY 1 OFFSET + ROWS", "ROWS", false),
+            (
+                "SELECT 1 ORDER BY 1 OFFSET 1 ROWS FETCH NEXT ROWS ONLY",
+                "ROWS ONLY",
+                true,
+            ),
+            (
+                "SELECT 1 ORDER BY 1 OFFSET 1 ROW FETCH FIRST + ROW ONLY",
+                "ROW ONLY",
+                true,
+            ),
+            ("SELECT 1 ORDER BY 1 OFFSET 1 + ROWS", "ROWS", true),
+        ] {
+            let (script, diagnostics) = parse(sql, version);
+            let start = sql.find(token).unwrap();
+            let end = start + if token.starts_with("ROWS") { 4 } else { 3 };
+            assert_eq!(diagnostics.len(), 1, "{version:?}: {sql}: {diagnostics:?}");
+            assert_eq!(diagnostics[0].code, "PARSER_EXPECTED_EXPRESSION");
+            assert_eq!(diagnostics[0].span, tsql_model::Span::new(start, end));
+            let Statement::Select(select) = &script.batches[0].statements[0] else {
+                panic!("expected SELECT");
+            };
+            assert_eq!(select.offset_fetch.is_some(), has_offset);
+            if let Some(tail) = &select.offset_fetch {
+                assert!(tail.fetch.is_none());
+            }
+        }
+    }
+}
+
+#[test]
+fn outer_and_nested_query_tails_remain_independent() {
+    let sql = "WITH q AS (SELECT TOP (1) 1 AS x), r AS (SELECT x FROM q ORDER BY x OFFSET 0 ROWS) SELECT x FROM (SELECT x FROM r ORDER BY x OFFSET 1 ROW) d UNION ALL SELECT 2 ORDER BY x OFFSET 2 ROWS";
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let (script, diagnostics) = parse(sql, version);
+        assert_eq!(diagnostics, [], "{version:?}: {diagnostics:?}");
+        let Statement::Select(select) = &script.batches[0].statements[0] else {
+            panic!("expected SELECT");
+        };
+        assert_eq!(select.set_operands.len(), 1);
+        assert!(select.set_operands[0].query.offset_fetch.is_none());
+        let ctes = &select.with_clause.as_ref().unwrap().ctes;
+        assert!(ctes[0].query.top.is_some());
+        let cte = &ctes[1].query;
+        assert!(cte.offset_fetch.is_some());
+        let FromSource::Derived { query, .. } = &select.from[0] else {
+            panic!("expected derived query");
+        };
+        assert!(query.offset_fetch.is_some());
+        assert!(select.offset_fetch.is_some());
+        for (tail, text) in [
+            (cte.offset_fetch.as_ref().unwrap(), "OFFSET 0 ROWS"),
+            (query.offset_fetch.as_ref().unwrap(), "OFFSET 1 ROW"),
+            (select.offset_fetch.as_ref().unwrap(), "OFFSET 2 ROWS"),
+        ] {
+            let start = sql.find(text).unwrap();
+            assert_eq!(
+                tail.span,
+                tsql_model::Span::new(start, start + text.len()).unwrap()
+            );
+        }
+    }
+}
+
+#[test]
+fn malformed_count_preserves_statements_and_go() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let sql = "SELECT 1 ORDER BY 1 OFFSET\nGO\nSELECT 3";
+        let (script, diagnostics) = parse(sql, version);
+        let start = sql.find("GO").unwrap();
+        assert_eq!(
+            diagnostics
+                .iter()
+                .map(|d| (&*d.code, d.span))
+                .collect::<Vec<_>>(),
+            vec![
+                (
+                    "PARSER_EXPECTED_EXPRESSION",
+                    tsql_model::Span::new(start, start + 2)
+                ),
+                (
+                    "PARSER_EXPECTED_TOKEN",
+                    tsql_model::Span::new(start, start + 2)
+                ),
+            ]
+        );
+        assert_eq!(script.batches.len(), 2);
+        assert!(script.batches[0].separator.is_some());
+        assert!(matches!(
+            &script.batches[1].statements[0],
+            Statement::Select(_)
+        ));
+
+        let sql = "SELECT 1 ORDER BY 1 OFFSET + SELECT 2\nGO\nSELECT 3";
+        let (script, diagnostics) = parse(sql, version);
+        let start = sql.find("SELECT 2").unwrap();
+        assert_eq!(
+            diagnostics
+                .iter()
+                .map(|d| (&*d.code, d.span))
+                .collect::<Vec<_>>(),
+            vec![
+                (
+                    "PARSER_EXPECTED_EXPRESSION",
+                    tsql_model::Span::new(start, start + 6)
+                ),
+                (
+                    "PARSER_EXPECTED_TOKEN",
+                    tsql_model::Span::new(start, start + 6)
+                ),
+            ]
+        );
+        assert_eq!(script.batches.len(), 2);
+        assert_eq!(script.batches[0].statements.len(), 2);
+        assert!(matches!(
+            &script.batches[0].statements[1],
+            Statement::Select(_)
+        ));
+        assert!(script.batches[0].separator.is_some());
+        assert!(matches!(
+            &script.batches[1].statements[0],
+            Statement::Select(_)
+        ));
+    }
+}
+
+#[test]
+fn malformed_count_preserves_block_boundaries() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for (sql, boundary) in [
+            (
+                "SELECT * FROM (SELECT 1 ORDER BY 1 OFFSET +) d; SELECT 2",
+                ")",
+            ),
+            ("BEGIN SELECT 1 ORDER BY 1 OFFSET + END; SELECT 2", "END"),
+            (
+                "IF 1 = 1 SELECT 1 ORDER BY 1 OFFSET + ELSE SELECT 2",
+                "ELSE",
+            ),
+        ] {
+            let (script, diagnostics) = parse(sql, version);
+            let start = sql.find(boundary).unwrap();
+            assert_eq!(
+                diagnostics
+                    .iter()
+                    .map(|d| (&*d.code, d.span))
+                    .collect::<Vec<_>>(),
+                vec![
+                    (
+                        "PARSER_EXPECTED_EXPRESSION",
+                        tsql_model::Span::new(start, start + boundary.len())
+                    ),
+                    (
+                        "PARSER_EXPECTED_TOKEN",
+                        tsql_model::Span::new(start, start + boundary.len())
+                    ),
+                ],
+                "{sql}: {diagnostics:?}"
+            );
+            match &script.batches[0].statements[0] {
+                Statement::Select(select) => {
+                    assert!(matches!(&select.from[0], FromSource::Derived { .. }));
+                }
+                Statement::Block(block) => {
+                    assert!(matches!(&block.statements[0], Statement::Select(_)));
+                }
+                Statement::If(statement) => assert!(matches!(
+                    statement.else_branch.as_deref(),
+                    Some(Statement::Select(_))
+                )),
+                other => panic!("unexpected statement: {other:?}"),
+            }
+            if !sql.starts_with("IF") {
+                assert!(script.batches[0].statements.iter().any(|statement| matches!(statement, Statement::Select(select) if select.span.start == sql.rfind("SELECT 2").unwrap())));
+            }
+        }
+    }
+}
+
 fn parse(
     sql: &str,
     version: SqlServerVersion,
