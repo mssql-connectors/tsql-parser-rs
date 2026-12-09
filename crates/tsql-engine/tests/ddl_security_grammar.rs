@@ -170,10 +170,13 @@ fn alter_index_set_rejects_malformed_and_preserves_boundaries() {
             "ALTER INDEX ix ON dbo.t SET (ALLOW_ROW_LOCKS = ON,, ALLOW_PAGE_LOCKS = OFF)",
             "ALTER INDEX ix ON dbo.t SET (COMPRESSION_DELAY = -1)",
             "ALTER INDEX ix ON dbo.t SET (COMPRESSION_DELAY = 1.5)",
+            "ALTER INDEX ix ON dbo.t SET WITH (ALLOW_ROW_LOCKS = ON)",
+            "ALTER INDEX ix ON dbo.t SET INCLUDE (c) (ALLOW_ROW_LOCKS = ON)",
             "ALTER INDEX ix ON dbo.t SET (ALLOW_ROW_LOCKS = ON",
         ] {
             let sql = format!("{prefix}; SELECT 1;\nGO\nSELECT 2;");
             let (script, diagnostics) = parse(&sql, version).unwrap();
+            assert_eq!(diagnostics, parse(&sql, version).unwrap().1);
             assert!(!diagnostics.is_empty(), "{sql}");
             assert!(
                 script.batches[0]
@@ -203,6 +206,24 @@ fn alter_index_set_rejects_malformed_and_preserves_boundaries() {
             statement.else_branch.as_deref(),
             Some(Statement::Select(_))
         ));
+        let sql = "ALTER INDEX ix ON dbo.t SET (ALLOW_ROW_LOCKS = ON\nSELECT 1\nGO\nSELECT 2";
+        let (script, diagnostics) = parse(sql, version).unwrap();
+        assert_ne!(diagnostics, []);
+        assert!(script.batches[0]
+            .statements
+            .iter()
+            .any(|s| matches!(s, Statement::Select(_))));
+        assert!(script.batches[0].separator.is_some());
+        assert!(matches!(
+            script.batches[1].statements[0],
+            Statement::Select(_)
+        ));
+        let sql = "ALTER INDEX ix ON dbo.t SET (NOT_AN_OPTION = ON);";
+        let (_, diagnostics) = parse(sql, version).unwrap();
+        let start = sql.find("NOT_AN_OPTION").unwrap();
+        assert!(diagnostics
+            .iter()
+            .any(|d| d.span == Some(Span::new(start, start + "NOT_AN_OPTION".len()).unwrap())));
     }
 }
 
@@ -214,7 +235,7 @@ fn alter_index_set_generator_rejects_invalid_shapes() {
     )
     .unwrap();
     let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
-    for mutation in 0..7 {
+    for mutation in 0..9 {
         let mut invalid = script.clone();
         let Statement::Ddl(ddl) = &mut invalid.batches[0].statements[0] else {
             panic!()
@@ -230,12 +251,50 @@ fn alter_index_set_generator_rejects_invalid_shapes() {
             4 => index.table = None,
             5 => index.operation = None,
             6 => ddl.action = DdlAction::Create,
+            7 => index.name.text.clear(),
+            8 => index.table.as_mut().unwrap().parts.clear(),
             _ => unreachable!(),
         }
         assert!(
             HandwrittenGenerator.generate(&invalid, &dialect).is_err(),
             "mutation {mutation}"
         );
+    }
+}
+
+#[test]
+fn alter_index_set_visitor_and_fingerprint_preserve_options() {
+    #[derive(Default)]
+    struct Counter(usize, usize);
+    impl AstVisitor for Counter {
+        fn visit_ddl_option(&mut self, _: &tsql_model::DdlOption) {
+            self.0 += 1;
+        }
+        fn visit_expression(&mut self, _: &Expression) {
+            self.1 += 1;
+        }
+    }
+    let (script, diagnostics) = parse(
+        "ALTER INDEX ALL ON dbo.t SET (ALLOW_PAGE_LOCKS = OFF, COMPRESSION_DELAY = 5 MINUTES);",
+        SqlServerVersion::SqlServer2022,
+    )
+    .unwrap();
+    assert_eq!(diagnostics, []);
+    let mut counter = Counter::default();
+    walk_script(&mut counter, &script);
+    assert_eq!((counter.0, counter.1), (2, 2));
+    let fingerprint = format!(
+        "{:?}",
+        StatementFingerprint::from(&script.batches[0].statements[0])
+    );
+    for text in [
+        "operation: Some(Set)",
+        "ALLOW_PAGE_LOCKS",
+        "OFF",
+        "COMPRESSION_DELAY",
+        "MINUTES",
+    ] {
+        assert!(fingerprint.contains(text), "{text}: {fingerprint}");
     }
 }
 

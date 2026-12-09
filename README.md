@@ -36,8 +36,11 @@ parser that handles the complete query/expression slice:
 - `CREATE`/`ALTER`/`DROP` for schemas, tables, columns, constraints, indexes,
   views, synonyms, sequences, procedures, functions, triggers, and user-defined
   types; table options, inline/table constraints, identity/default/computed and
-  temporal columns, schema transfer, index/filter/include/rebuild options, and
-  query/procedural object bodies.
+  temporal columns, schema transfer, index/filter/include/rebuild options,
+  SQL Server 2022/2025 `ALTER INDEX ... SET (...)` options, and query/procedural
+  object bodies. `ALTER INDEX` requires an operation. SET accepts the five
+  documented ON/OFF options and `COMPRESSION_DELAY` with an optional `MINUTES`
+  unit; numeric bounds and schema/index-type applicability are not checked.
 - Principals and security objects (roles, application roles, users, logins,
   certificates, symmetric/asymmetric keys), role membership, and
   `GRANT`/`DENY`/`REVOKE` permissions with object classes, column permissions,

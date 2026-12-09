@@ -815,6 +815,10 @@ fn render_index(action: &str, index: &IndexDefinition) -> Result<String, EngineE
 fn render_set_index_options(action: &str, index: &IndexDefinition) -> Result<String, EngineError> {
     if action != "ALTER"
         || index.table.is_none()
+        || index.name.text.is_empty()
+        || index.table.as_ref().is_some_and(|table| {
+            table.parts.is_empty() || table.parts.iter().any(|part| part.text.is_empty())
+        })
         || index.unique
         || index.clustered.is_some()
         || !index.columns.is_empty()
