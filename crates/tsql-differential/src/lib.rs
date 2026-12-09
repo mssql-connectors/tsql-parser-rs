@@ -1136,6 +1136,10 @@ pub enum StatementFingerprint {
     Transaction {
         action: String,
         name: Option<IdentifierFingerprint>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        distributed: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mark: Option<TransactionMarkFingerprint>,
         span: SpanFingerprint,
     },
     WaitFor {
@@ -1183,6 +1187,14 @@ pub enum StatementFingerprint {
         tokens: Vec<SpecializedTokenFingerprint>,
         span: SpanFingerprint,
     },
+}
+
+/// Normalized transaction log mark.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TransactionMarkFingerprint {
+    pub description: Option<ExpressionFingerprint>,
+    pub span: SpanFingerprint,
 }
 
 /// Normalized token retained in a specialized statement.
@@ -1376,6 +1388,20 @@ impl From<&Statement> for StatementFingerprint {
             Statement::Transaction(statement) => Self::Transaction {
                 action: format!("{:?}", statement.action),
                 name: statement.name.as_ref().map(IdentifierFingerprint::from),
+                distributed: statement.distributed.then_some(true),
+                mark: statement
+                    .mark
+                    .as_ref()
+                    .map(|mark| TransactionMarkFingerprint {
+                        description: mark.description.as_ref().map(|literal| {
+                            ExpressionFingerprint::Literal {
+                                literal_kind: format!("{:?}", literal.kind),
+                                text: literal.text.clone(),
+                                span: literal.span.into(),
+                            }
+                        }),
+                        span: mark.span.into(),
+                    }),
                 span: statement.span.into(),
             },
             Statement::WaitFor(statement) => Self::WaitFor {

@@ -779,6 +779,15 @@ pub enum TransactionAction {
 pub struct TransactionStatement {
     pub action: TransactionAction,
     pub name: Option<Identifier>,
+    pub distributed: bool,
+    pub mark: Option<TransactionMark>,
+    pub span: Span,
+}
+
+/// A transaction log mark and its optional description.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TransactionMark {
+    pub description: Option<Literal>,
     pub span: Span,
 }
 

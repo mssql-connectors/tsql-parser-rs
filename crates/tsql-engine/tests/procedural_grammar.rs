@@ -192,6 +192,208 @@ fn parses_transaction_waitfor_and_cursor_lifecycle() {
 }
 
 #[test]
+fn transaction_begin_modifiers_have_independent_ast_expectations() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for (sql, distributed, name, description) in [
+            ("BEGIN TRAN", false, None, None),
+            ("BEGIN TRAN @tx", false, Some("@tx"), None),
+            ("BEGIN TRAN local", false, Some("local"), None),
+            ("BEGIN DISTRIBUTED TRAN", true, None, None),
+            (
+                "BEGIN DISTRIBUTED TRANSACTION [tx]",
+                true,
+                Some("[tx]"),
+                None,
+            ),
+            ("BEGIN DISTRIBUTED TRAN @tx", true, Some("@tx"), None),
+            ("BEGIN TRAN tx WITH MARK", false, Some("tx"), Some(None)),
+            (
+                "BEGIN TRAN tx WITH MARK 'description'",
+                false,
+                Some("tx"),
+                Some(Some("'description'")),
+            ),
+            (
+                "BEGIN TRAN @tx WITH MARK N'한글'",
+                false,
+                Some("@tx"),
+                Some(Some("N'한글'")),
+            ),
+        ] {
+            let (script, diagnostics) = parse(sql, version);
+            assert_eq!(diagnostics, [], "{sql}: {diagnostics:?}");
+            let Statement::Transaction(transaction) = &script.batches[0].statements[0] else {
+                panic!("{sql}: expected transaction");
+            };
+            assert_eq!(transaction.action, TransactionAction::Begin);
+            assert_eq!(transaction.distributed, distributed);
+            assert_eq!(
+                transaction.name.as_ref().map(|name| name.text.as_str()),
+                name
+            );
+            assert_eq!(
+                transaction.mark.as_ref().map(|mark| mark
+                    .description
+                    .as_ref()
+                    .map(|literal| literal.text.as_str())),
+                description
+            );
+            assert_eq!(
+                transaction.span,
+                tsql_model::Span::new(0, sql.len()).unwrap()
+            );
+            if let Some(mark) = &transaction.mark {
+                assert_eq!(
+                    mark.span,
+                    tsql_model::Span::new(sql.find("WITH").unwrap(), sql.len()).unwrap()
+                );
+                if let Some(literal) = &mark.description {
+                    assert_eq!(
+                        literal.span,
+                        tsql_model::Span::new(sql.find(&literal.text).unwrap(), sql.len()).unwrap()
+                    );
+                }
+            }
+            assert_round_trip(sql);
+        }
+    }
+}
+
+#[test]
+fn malformed_transaction_recovers_without_eating_next_statement_or_batch() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for prefix in [
+            "BEGIN TRAN WITH MARK",
+            "BEGIN TRAN tx WITH",
+            "BEGIN TRAN tx WITH nope",
+            "BEGIN TRAN tx WITH MARK 123",
+            "BEGIN TRAN tx WITH MARK @description",
+            "BEGIN TRAN tx WITH MARK '한글' extra",
+            "BEGIN DISTRIBUTED",
+            "BEGIN DISTRIBUTED TRAN tx WITH MARK '한글'",
+        ] {
+            for suffix in ["; SELECT 1;", "\nSELECT 1;", "\nGO\nSELECT 1;", ""] {
+                let sql = format!("{prefix}{suffix}");
+                let (script, diagnostics) = parse(&sql, version);
+                assert_eq!(diagnostics.len(), 1, "{sql}: {diagnostics:?}");
+                assert_eq!(diagnostics[0].code, "PARSER_RECOVERED_ERROR", "{sql}");
+                let span = tsql_model::Span::new(0, prefix.len()).unwrap();
+                assert_eq!(diagnostics[0].span, Some(span), "{sql}");
+                assert!(
+                    matches!(&script.batches[0].statements[0], Statement::Error { span: actual, .. } if *actual == span),
+                    "{sql}"
+                );
+                if suffix.contains("SELECT") {
+                    assert!(
+                        script
+                            .batches
+                            .iter()
+                            .flat_map(|batch| &batch.statements)
+                            .any(|statement| matches!(statement, Statement::Select(_))),
+                        "{sql}"
+                    );
+                }
+                if suffix.contains("GO") {
+                    assert_eq!(script.batches.len(), 2, "{sql}");
+                    assert!(script.batches[0].separator.is_some(), "{sql}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn transaction_without_semicolon_preserves_statement_and_go_boundaries() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for prefix in [
+            "BEGIN TRAN",
+            "BEGIN TRAN tx WITH MARK",
+            "BEGIN DISTRIBUTED TRAN",
+        ] {
+            for suffix in ["\nSELECT 1;", "\nGO\nSELECT 1;"] {
+                let sql = format!("{prefix}{suffix}");
+                let (script, diagnostics) = parse(&sql, version);
+                assert_eq!(diagnostics, [], "{sql}: {diagnostics:?}");
+                assert!(
+                    matches!(&script.batches[0].statements[0], Statement::Transaction(transaction) if transaction.span.end == prefix.len()),
+                    "{sql}"
+                );
+                assert!(
+                    script
+                        .batches
+                        .iter()
+                        .flat_map(|batch| &batch.statements)
+                        .any(|statement| matches!(statement, Statement::Select(_))),
+                    "{sql}"
+                );
+                if suffix.contains("GO") {
+                    assert!(script.batches[0].separator.is_some(), "{sql}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn transaction_marks_participate_in_visitors_and_fingerprints() {
+    #[derive(Default)]
+    struct Literals(Vec<String>);
+    impl AstVisitor for Literals {
+        fn visit_literal(&mut self, literal: &tsql_model::Literal) {
+            self.0.push(literal.text.clone());
+        }
+    }
+
+    let (marked, diagnostics) = parse(
+        "BEGIN TRAN tx WITH MARK N'한글'",
+        SqlServerVersion::SqlServer2025,
+    );
+    assert_eq!(diagnostics, []);
+    let mut visitor = Literals::default();
+    walk_script(&mut visitor, &marked);
+    assert_eq!(visitor.0, ["N'한글'"]);
+    let (plain, _) = parse("BEGIN TRAN tx", SqlServerVersion::SqlServer2025);
+    let (distributed, _) = parse("BEGIN DISTRIBUTED TRAN tx", SqlServerVersion::SqlServer2025);
+    assert_ne!(
+        without_spans(&marked.batches[0].statements[0]),
+        without_spans(&plain.batches[0].statements[0])
+    );
+    assert_ne!(
+        without_spans(&distributed.batches[0].statements[0]),
+        without_spans(&plain.batches[0].statements[0])
+    );
+}
+
+#[test]
+fn malformed_transaction_inside_block_preserves_end() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let sql = "BEGIN BEGIN TRAN tx WITH END\nSELECT 1";
+        let (script, diagnostics) = parse(sql, version);
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert_eq!(diagnostics[0].span, tsql_model::Span::new(6, 24));
+        assert!(
+            matches!(&script.batches[0].statements[0], Statement::Block(block) if matches!(block.statements[0], Statement::Error { .. }))
+        );
+        assert!(matches!(
+            &script.batches[0].statements[1],
+            Statement::Select(_)
+        ));
+    }
+}
+
+#[test]
 fn parses_stored_dynamic_and_insert_execute_forms() {
     let sql = "EXECUTE @status = dbo.proc @id = 7, @answer OUTPUT; \
                EXEC ('SELECT ' + CAST(@column AS nvarchar(128)) + ' FROM dbo.t'); \

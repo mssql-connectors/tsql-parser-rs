@@ -2,10 +2,10 @@ use tsql_api::EngineError;
 use tsql_model::{
     BlockStatement, CursorAction, CursorOption, CursorStatement, CursorType, Declaration,
     DeclareStatement, ExecuteArgument, ExecuteSource, ExecuteStatement, ExecuteTarget, Expression,
-    FetchDirection, GotoStatement, Identifier, IfStatement, LabelStatement, PrintStatement,
-    RaiserrorStatement, ReturnStatement, SetStatement, Span, Statement, ThrowStatement, TokenKind,
-    TransactionAction, TransactionStatement, TryCatchStatement, WaitForKind, WaitForStatement,
-    WhileStatement,
+    FetchDirection, GotoStatement, Identifier, IfStatement, LabelStatement, Literal, LiteralKind,
+    PrintStatement, RaiserrorStatement, ReturnStatement, SetStatement, Span, Statement,
+    ThrowStatement, TokenKind, TransactionAction, TransactionMark, TransactionStatement,
+    TryCatchStatement, WaitForKind, WaitForStatement, WhileStatement,
 };
 
 use super::ParserState;
@@ -378,6 +378,7 @@ impl ParserState<'_> {
 
     pub(super) fn parse_transaction_statement(&mut self) -> Statement {
         let start = self.current().span.start;
+        let position = self.position;
         let action = if self.take_keyword("BEGIN").is_some() {
             TransactionAction::Begin
         } else if self.take_keyword("COMMIT").is_some() {
@@ -389,9 +390,14 @@ impl ParserState<'_> {
         } else {
             unreachable!("transaction dispatch guarantees an action")
         };
-        let _ = self
+        let distributed =
+            action == TransactionAction::Begin && self.take_word("DISTRIBUTED").is_some();
+        let transaction_keyword = self
             .take_keyword("TRAN")
             .or_else(|| self.take_keyword("TRANSACTION"));
+        if distributed && transaction_keyword.is_none() {
+            return self.recover_transaction(start, position);
+        }
         if matches!(
             action,
             TransactionAction::Commit | TransactionAction::Rollback
@@ -400,22 +406,65 @@ impl ParserState<'_> {
             return Statement::Transaction(TransactionStatement {
                 action,
                 name: None,
+                distributed: false,
+                mark: None,
                 span: Span::new(start, self.previous_span().end)
                     .expect("ROLLBACK WORK tokens preserve order"),
             });
         }
-        let name = self
-            .take_variable()
-            .or_else(|| self.take_identifier_or_keyword());
+        let name = self.take_variable().or_else(|| {
+            if !self.at_statement_starter()
+                && !self.is_go_separator()
+                && !self.at_keyword("WITH")
+                && !self.at_keyword("END")
+                && !self.at_keyword("ELSE")
+            {
+                self.take_identifier_or_keyword()
+            } else {
+                None
+            }
+        });
+        let mark = if self.take_keyword("WITH").is_some() {
+            if action != TransactionAction::Begin
+                || distributed
+                || name.is_none()
+                || self.take_word("MARK").is_none()
+            {
+                return self.recover_transaction(start, position);
+            }
+            let mark_start = self.tokens[self.position - 2].span.start;
+            let description = if self.current().kind == TokenKind::StringLiteral {
+                let token = self.advance();
+                Some(Literal {
+                    kind: LiteralKind::String,
+                    text: token.text,
+                    span: token.span,
+                })
+            } else {
+                None
+            };
+            if matches!(
+                self.current().kind,
+                TokenKind::Number | TokenKind::Variable | TokenKind::Identifier
+            ) && !self.peek_punctuation(1, ":")
+            {
+                return self.recover_transaction(start, position);
+            }
+            Some(TransactionMark {
+                description,
+                span: Span::new(mark_start, self.previous_span().end)
+                    .expect("mark tokens preserve order"),
+            })
+        } else {
+            None
+        };
         Statement::Transaction(TransactionStatement {
             action,
-            span: Span::new(
-                start,
-                name.as_ref()
-                    .map_or(self.previous_span().end, |name| name.span.end),
-            )
-            .expect("transaction tokens preserve order"),
+            span: Span::new(start, self.previous_span().end)
+                .expect("transaction tokens preserve order"),
             name,
+            distributed,
+            mark,
         })
     }
 
@@ -652,7 +701,12 @@ impl ParserState<'_> {
 
     pub(super) fn starts_transaction(&self) -> bool {
         if self.at_keyword("BEGIN") {
-            return self.peek_keyword(1, "TRAN") || self.peek_keyword(1, "TRANSACTION");
+            return self.peek_keyword(1, "TRAN")
+                || self.peek_keyword(1, "TRANSACTION")
+                || self.tokens.get(self.position + 1).is_some_and(|token| {
+                    matches!(token.kind, TokenKind::Identifier | TokenKind::Keyword)
+                        && token.text.eq_ignore_ascii_case("DISTRIBUTED")
+                });
         }
         self.at_keyword("COMMIT") || self.at_keyword("ROLLBACK") || self.at_keyword("SAVE")
     }

@@ -220,58 +220,32 @@ impl ParserState<'_> {
 
     pub(super) fn synchronize_statement(&mut self) {
         let start = self.position;
+        self.synchronize_statement_from(start, false);
+    }
+
+    pub(super) fn recover_transaction(&mut self, start: usize, position: usize) -> Statement {
+        self.synchronize_statement_from(position, true);
+        let span = Span::new(start, self.previous_span().end.max(start))
+            .expect("transaction recovery preserves source order");
+        let message = "transaction syntax is malformed or unsupported";
+        self.error(RECOVERED_ERROR, message.to_owned(), span);
+        Statement::Error {
+            code: RECOVERED_ERROR.to_owned(),
+            message: message.to_owned(),
+            span,
+        }
+    }
+
+    fn synchronize_statement_from(&mut self, start: usize, in_transaction: bool) {
         while !self.at_end()
             && !self.at_punctuation(";")
             && !self.is_go_separator()
-            && !self.at_keyword("SELECT")
-            && !self.at_keyword("INSERT")
-            && !self.at_keyword("UPDATE")
-            && !self.at_keyword("DELETE")
-            && !self.at_keyword("MERGE")
-            && !self.at_keyword("DECLARE")
-            && !self.at_keyword("SET")
-            && !self.at_keyword("PRINT")
-            && !self.at_keyword("RETURN")
-            && !self.at_keyword("BEGIN")
-            && !self.at_keyword("IF")
-            && !self.at_keyword("WHILE")
-            && !self.at_keyword("BREAK")
-            && !self.at_keyword("CONTINUE")
-            && !self.at_keyword("THROW")
-            && !self.at_keyword("RAISERROR")
-            && !self.at_keyword("COMMIT")
-            && !self.at_keyword("ROLLBACK")
-            && !self.at_keyword("SAVE")
-            && !self.at_keyword("WAITFOR")
-            && !self.at_keyword("GOTO")
-            && !self.at_keyword("EXEC")
-            && !self.at_keyword("EXECUTE")
-            && !self.at_keyword("OPEN")
-            && !self.at_keyword("CLOSE")
-            && !self.at_keyword("DEALLOCATE")
-            && !self.at_keyword("FETCH")
-            && !self.at_keyword("CREATE")
-            && !self.at_keyword("ALTER")
-            && !self.at_keyword("DROP")
-            && !self.at_keyword("GRANT")
-            && !self.at_keyword("DENY")
-            && !self.at_keyword("REVOKE")
-            && !self.at_keyword("USE")
-            && !self.at_keyword("BULK")
-            && !self.at_keyword("BACKUP")
-            && !self.at_keyword("RESTORE")
-            && !self.at_keyword("DBCC")
-            && !self.at_keyword("KILL")
-            && !self.at_keyword("CHECKPOINT")
-            && !self.at_keyword("RECONFIGURE")
-            && !self.at_keyword("SHUTDOWN")
-            && !self.at_keyword("TRUNCATE")
-            && !self.at_keyword("ENABLE")
-            && !self.at_keyword("DISABLE")
+            && !(in_transaction && (self.at_keyword("END") || self.at_keyword("ELSE")))
+            && !self.at_statement_starter()
         {
             self.advance();
         }
-        if self.position == start {
+        if self.position == start && (!in_transaction || !self.at_end()) {
             self.error(
                 UNCONSUMED_INPUT,
                 format!("unconsumed input `{}`", self.current().text),
@@ -279,6 +253,58 @@ impl ParserState<'_> {
             );
             self.advance();
         }
+    }
+
+    pub(super) fn at_statement_starter(&self) -> bool {
+        [
+            "SELECT",
+            "INSERT",
+            "UPDATE",
+            "DELETE",
+            "MERGE",
+            "DECLARE",
+            "SET",
+            "PRINT",
+            "RETURN",
+            "BEGIN",
+            "IF",
+            "WHILE",
+            "BREAK",
+            "CONTINUE",
+            "THROW",
+            "RAISERROR",
+            "COMMIT",
+            "ROLLBACK",
+            "SAVE",
+            "WAITFOR",
+            "GOTO",
+            "EXEC",
+            "EXECUTE",
+            "OPEN",
+            "CLOSE",
+            "DEALLOCATE",
+            "FETCH",
+            "CREATE",
+            "ALTER",
+            "DROP",
+            "GRANT",
+            "DENY",
+            "REVOKE",
+            "USE",
+            "BULK",
+            "BACKUP",
+            "RESTORE",
+            "DBCC",
+            "KILL",
+            "CHECKPOINT",
+            "RECONFIGURE",
+            "SHUTDOWN",
+            "TRUNCATE",
+            "ENABLE",
+            "DISABLE",
+        ]
+        .iter()
+        .any(|keyword| self.at_keyword(keyword))
     }
 
     pub(super) fn parse_go_separator(&mut self) -> GoSeparator {

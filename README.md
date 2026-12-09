@@ -57,10 +57,11 @@ batches, explicit semicolon/empty boundaries, and line-leading case-insensitive
 `GO` separators. `GO` accepts an optional positive decimal repeat count; `GO` in
 comments, strings, identifiers, or non-leading line positions is ordinary input.
 Malformed supported framing produces ordered diagnostics and recoverable error
-nodes, while unsupported statement families fail explicitly. WAITFOR/RECEIVE,
-cursor `CURRENT OF` DML targets, distributed
-transaction modifiers, and transaction `WITH MARK` options remain explicit
-unsupported errors rather than fabricated AST nodes. Standalone EXEC supports
+nodes, while unsupported statement families fail explicitly. Transactions support
+`BEGIN DISTRIBUTED TRAN[SACTION]` and named `BEGIN TRAN[SACTION] ... WITH MARK`
+with an optional string description. Runtime transaction semantics are not
+validated. Other transaction modifiers, WAITFOR/RECEIVE, and cursor `CURRENT OF`
+DML targets remain outside this tranche. Standalone EXEC supports
 stored procedure names, dynamic strings/variables, optional return status,
 positional and named arguments, DEFAULT, and OUTPUT. INSERT/EXEC reuses the same
 AST and parser path. Specialized commands use typed, span-owning utility ASTs;
