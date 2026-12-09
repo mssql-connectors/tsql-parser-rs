@@ -2,15 +2,15 @@
   "manifest": {
     "schema_version": 5,
     "profile_id": "public-neutral-v1",
-    "profile_version": 7,
+    "profile_version": 8,
     "case_id": "specialized-types-2025",
     "dialect": "sqlserver-2025",
     "expected_acceptance": "accepted",
     "source_sha256": "8dbb243cd2134d53de191e86381ec780f869fdeff50e327e82542e7ede970c1f",
-    "observation_sha256": "ba031e299654c8559ed361f15dfd36913ff9c6d0d036b0b917cbaf4373839077",
+    "observation_sha256": "eee84bbc16e0c64ca12bf04dc3cdf5609c7f2ff658acc36a9acf38a5f873e0af",
     "corpus_revision": "2026.12.6",
-    "normalizer_revision": "public-neutral-normalizer-v7",
-    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "normalizer_revision": "public-neutral-normalizer-v8",
+    "generated_at_utc": "2026-12-09T00:00:00Z",
     "review": {
       "status": "approved",
       "license_review_id": "public-license-review-v1",
@@ -115,42 +115,126 @@
               "into": null,
               "from": [
                 {
-                  "kind": "function",
-                  "function": {
-                    "name": {
-                      "parts": [
-                        {
-                          "text": "OPENJSON",
-                          "span": {
-                            "start": 274,
-                            "end": 282
-                          }
-                        }
-                      ],
-                      "span": {
-                        "start": 274,
-                        "end": 282
-                      }
-                    },
-                    "arguments": [
-                      {
-                        "kind": "literal",
-                        "literal_kind": "String",
-                        "text": "'{\"id\":1,\"tags\":[\"a\",\"b\"]}'",
-                        "span": {
-                          "start": 283,
-                          "end": 310
-                        }
-                      }
-                    ],
-                    "all": false,
-                    "distinct": false,
-                    "over": null,
+                  "kind": "open_json",
+                  "name": {
+                    "text": "OPENJSON",
                     "span": {
                       "start": 274,
-                      "end": 311
+                      "end": 282
                     }
                   },
+                  "json_expression": {
+                    "kind": "literal",
+                    "literal_kind": "String",
+                    "text": "'{\"id\":1,\"tags\":[\"a\",\"b\"]}'",
+                    "span": {
+                      "start": 283,
+                      "end": 310
+                    }
+                  },
+                  "path": null,
+                  "has_with_clause": true,
+                  "columns": [
+                    {
+                      "name": {
+                        "text": "id",
+                        "span": {
+                          "start": 318,
+                          "end": 320
+                        }
+                      },
+                      "data_type": {
+                        "name": {
+                          "parts": [
+                            {
+                              "text": "int",
+                              "span": {
+                                "start": 321,
+                                "end": 324
+                              }
+                            }
+                          ],
+                          "span": {
+                            "start": 321,
+                            "end": 324
+                          }
+                        },
+                        "arguments": [],
+                        "span": {
+                          "start": 321,
+                          "end": 324
+                        }
+                      },
+                      "path": {
+                        "text": "'$.id'",
+                        "span": {
+                          "start": 325,
+                          "end": 331
+                        }
+                      },
+                      "as_json": false,
+                      "span": {
+                        "start": 318,
+                        "end": 331
+                      }
+                    },
+                    {
+                      "name": {
+                        "text": "tags",
+                        "span": {
+                          "start": 333,
+                          "end": 337
+                        }
+                      },
+                      "data_type": {
+                        "name": {
+                          "parts": [
+                            {
+                              "text": "nvarchar",
+                              "span": {
+                                "start": 338,
+                                "end": 346
+                              }
+                            }
+                          ],
+                          "span": {
+                            "start": 338,
+                            "end": 346
+                          }
+                        },
+                        "arguments": [
+                          {
+                            "kind": "name",
+                            "name": {
+                              "parts": [
+                                {
+                                  "text": "max",
+                                  "span": {
+                                    "start": 347,
+                                    "end": 350
+                                  }
+                                }
+                              ],
+                              "span": {
+                                "start": 347,
+                                "end": 350
+                              }
+                            }
+                          }
+                        ],
+                        "span": {
+                          "start": 338,
+                          "end": 351
+                        }
+                      },
+                      "path": null,
+                      "as_json": true,
+                      "span": {
+                        "start": 333,
+                        "end": 359
+                      }
+                    }
+                  ],
                   "alias": {
                     "name": {
                       "text": "j",
@@ -165,10 +249,7 @@
                       "end": 365
                     }
                   },
-                  "schema": [
-                    "ColumnDefinition { name: Identifier { text: \"id\",  }, data_type: Some(DataType { name: Name { parts: [Identifier { text: \"int\",  }],  }, arguments: [],  }), computed: None, nullability: None, identity: None, collation: None, constraints: [], options: [DdlOption { words: [Identifier { text: \"PATH\",  }], value: Some(Literal(Literal { kind: String, text: \"'$.id'\",  })), enabled: None, preceded_by_comma: false, parenthesized: false, nested: [],  }],  }",
-                    "ColumnDefinition { name: Identifier { text: \"tags\",  }, data_type: Some(DataType { name: Name { parts: [Identifier { text: \"nvarchar\",  }],  }, arguments: [Name(Name { parts: [Identifier { text: \"max\",  }],  })],  }), computed: None, nullability: None, identity: None, collation: None, constraints: [], options: [DdlOption { words: [Identifier { text: \"AS\",  }, Identifier { text: \"JSON\",  }], value: None, enabled: None, preceded_by_comma: false, parenthesized: false, nested: [],  }],  }"
-                  ],
+                  "valid": true,
                   "span": {
                     "start": 274,
                     "end": 365

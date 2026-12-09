@@ -1,9 +1,10 @@
 use tsql_api::EngineError;
 use tsql_model::{
     Alias, ApplyType, CommonTableExpression, Expression, ForClause, ForMode, FromSource,
-    Identifier, JoinCondition, JoinType, Literal, LiteralKind, Name, OffsetFetch, OrderByItem,
-    PivotOperator, QueryOption, SelectItem, SelectModifier, SelectStatement, SetOperand,
-    SetOperator, SortDirection, Span, TokenKind, TopClause, WithClause,
+    Identifier, JoinCondition, JoinType, Literal, LiteralKind, Name, OffsetFetch, OpenJsonColumn,
+    OpenJsonSource, OrderByItem, PivotOperator, QueryOption, SelectItem, SelectModifier,
+    SelectStatement, SetOperand, SetOperator, SortDirection, Span, TokenKind, TopClause,
+    WithClause,
 };
 
 use super::validation::FunctionContext;
@@ -381,7 +382,9 @@ impl ParserState<'_> {
                 parts: Vec::new(),
                 span: self.current().span,
             });
-            if self.at_punctuation("(") {
+            if self.at_punctuation("(") && is_openjson_builtin(&name) {
+                self.parse_openjson_source(&name)?
+            } else if self.at_punctuation("(") {
                 let expression = self
                     .parse_function(name, FunctionContext::Table)?
                     .expect("function token has a parsed expression");
@@ -389,10 +392,12 @@ impl ParserState<'_> {
                     unreachable!("parse_function returns a function")
                 };
                 let mut schema = Vec::new();
-                if function.name.parts.last().is_some_and(|part| {
-                    part.text.eq_ignore_ascii_case("OPENJSON")
-                        || part.text.eq_ignore_ascii_case("OPENXML")
-                }) && self.take_keyword("WITH").is_some()
+                if function
+                    .name
+                    .parts
+                    .last()
+                    .is_some_and(|part| part.text.eq_ignore_ascii_case("OPENXML"))
+                    && self.take_keyword("WITH").is_some()
                 {
                     let _ = self.expect_punctuation("(");
                     while !self.at_punctuation(")") && !self.at_end() {
@@ -447,6 +452,306 @@ impl ParserState<'_> {
         };
 
         Ok(source)
+    }
+
+    fn parse_openjson_source(&mut self, name: &Name) -> Result<FromSource, EngineError> {
+        let function_name = name.parts[0].clone();
+        let start = function_name.span.start;
+        let open = self
+            .take_punctuation("(")
+            .expect("OPENJSON source is followed by an opening parenthesis");
+        let (json_expression, path, mut valid, mut end) =
+            self.parse_openjson_arguments(open.span.end)?;
+        let (has_with_clause, columns) = self.parse_openjson_with_clause(&mut valid, &mut end)?;
+        let alias = self.optional_from_alias();
+        if let Some(alias) = &alias {
+            end = alias.span.end;
+        }
+        Ok(FromSource::OpenJson(OpenJsonSource {
+            name: function_name,
+            json_expression,
+            path,
+            has_with_clause,
+            columns,
+            alias,
+            valid,
+            span: Span::new(start, end.max(start)).expect("OPENJSON tokens preserve order"),
+        }))
+    }
+
+    fn parse_openjson_arguments(
+        &mut self,
+        mut end: usize,
+    ) -> Result<(Option<Expression>, Option<Expression>, bool, usize), EngineError> {
+        let mut valid = true;
+        let mut json_expression = None;
+        let mut path = None;
+
+        if self.at_punctuation(")")
+            || self.at_punctuation(",")
+            || self.at_end()
+            || self.is_go_separator()
+            || self.at_openjson_recovery_boundary()
+        {
+            self.expected_token("OPENJSON JSON expression", self.current().span);
+            valid = false;
+        } else {
+            let diagnostics_before = self.diagnostics.len();
+            json_expression = self.parse_scalar_expression(0)?;
+            if self.diagnostics.len() != diagnostics_before || json_expression.is_none() {
+                valid = false;
+            }
+        }
+
+        if self.take_punctuation(",").is_some() {
+            if self.at_punctuation(")")
+                || self.at_end()
+                || self.is_go_separator()
+                || self.at_openjson_recovery_boundary()
+            {
+                self.expected_token("OPENJSON path string or variable", self.current().span);
+                valid = false;
+            } else {
+                let diagnostics_before = self.diagnostics.len();
+                path = self.parse_scalar_expression(0)?;
+                if self.diagnostics.len() != diagnostics_before || path.is_none() {
+                    valid = false;
+                }
+            }
+        }
+
+        if self.at_punctuation(",") {
+            self.error(
+                super::EXPECTED_TOKEN,
+                "OPENJSON accepts at most one path argument".to_owned(),
+                self.current().span,
+            );
+            valid = false;
+            while self.take_punctuation(",").is_some() {
+                self.synchronize_openjson_item();
+            }
+        } else if !self.at_punctuation(")")
+            && !self.at_end()
+            && !self.is_go_separator()
+            && !self.at_openjson_recovery_boundary()
+        {
+            self.error(
+                super::EXPECTED_TOKEN,
+                "expected `,` or `)` after OPENJSON arguments".to_owned(),
+                self.current().span,
+            );
+            valid = false;
+            self.synchronize_openjson_item();
+            while self.take_punctuation(",").is_some() {
+                self.synchronize_openjson_item();
+            }
+        }
+        if let Some(close) = self.take_punctuation(")") {
+            end = close.span.end;
+        } else {
+            self.expected_token(")", self.current().span);
+            valid = false;
+            end = self.previous_span().end.max(end);
+        }
+
+        Ok((json_expression, path, valid, end))
+    }
+
+    fn parse_openjson_with_clause(
+        &mut self,
+        valid: &mut bool,
+        end: &mut usize,
+    ) -> Result<(bool, Vec<OpenJsonColumn>), EngineError> {
+        if self.take_keyword("WITH").is_none() {
+            return Ok((false, Vec::new()));
+        }
+        let mut columns = Vec::new();
+        if self.take_punctuation("(").is_none() {
+            self.expected_token("(", self.current().span);
+            *valid = false;
+        }
+        while !self.at_punctuation(")")
+            && !self.at_end()
+            && !self.is_go_separator()
+            && !self.at_openjson_recovery_boundary()
+        {
+            let before = self.position;
+            if let Some(column) = self.parse_openjson_column(valid)? {
+                columns.push(column);
+            } else {
+                *valid = false;
+                self.synchronize_openjson_item();
+            }
+            if self.take_punctuation(",").is_some() {
+                if self.at_punctuation(")") {
+                    self.expected_token("OPENJSON column after `,`", self.current().span);
+                    *valid = false;
+                }
+                continue;
+            }
+            if self.at_punctuation(")") || self.at_openjson_recovery_boundary() {
+                break;
+            }
+            if self.position == before {
+                self.advance();
+            } else if !self.at_end() && !self.is_go_separator() {
+                self.error(
+                    super::EXPECTED_TOKEN,
+                    "expected `,` or `)` after OPENJSON column".to_owned(),
+                    self.current().span,
+                );
+                *valid = false;
+                self.synchronize_openjson_item();
+                if self.take_punctuation(",").is_some() {
+                    continue;
+                }
+            }
+            break;
+        }
+        if let Some(close) = self.take_punctuation(")") {
+            *end = close.span.end;
+        } else {
+            self.expected_token(")", self.current().span);
+            *valid = false;
+            *end = self.previous_span().end.max(*end);
+        }
+        if columns.is_empty() {
+            self.error(
+                super::EXPECTED_TOKEN,
+                "OPENJSON WITH clause requires at least one column".to_owned(),
+                Span::empty(*end),
+            );
+            *valid = false;
+        }
+        Ok((true, columns))
+    }
+
+    fn parse_openjson_column(
+        &mut self,
+        valid: &mut bool,
+    ) -> Result<Option<OpenJsonColumn>, EngineError> {
+        let Some(name) = self.take_identifier() else {
+            if !self.at_punctuation(")") {
+                self.expected_token("OPENJSON column name", self.current().span);
+            }
+            *valid = false;
+            return Ok(None);
+        };
+        let diagnostics_before_type = self.diagnostics.len();
+        let data_type = self.parse_data_type()?;
+        if data_type.name.parts.is_empty() || self.diagnostics.len() != diagnostics_before_type {
+            *valid = false;
+            return Ok(None);
+        }
+
+        let mut end = data_type.span.end;
+        let path = if self.current().kind == TokenKind::StringLiteral {
+            let token = self.advance();
+            end = token.span.end;
+            Some(Literal {
+                kind: LiteralKind::String,
+                text: token.text,
+                span: token.span,
+            })
+        } else {
+            None
+        };
+        let as_json = self.peek_openjson_as_json();
+        if as_json {
+            let as_token = self.advance();
+            let json_token = self.advance();
+            end = json_token.span.end;
+            if !is_nvarchar_max(&data_type) && is_known_builtin_type(&data_type) {
+                self.error(
+                    super::EXPECTED_TOKEN,
+                    "OPENJSON AS JSON columns must have type nvarchar(max)".to_owned(),
+                    Span::new(as_token.span.start, json_token.span.end)
+                        .expect("AS JSON tokens preserve order"),
+                );
+                *valid = false;
+            } else if !is_nvarchar_max(&data_type) {
+                self.error(
+                    "PARSER_UNVERIFIED_OPENJSON_AS_JSON_TYPE",
+                    "cannot verify whether this alias type resolves to nvarchar(max); generation is unsupported without type metadata"
+                        .to_owned(),
+                    data_type.span,
+                );
+            }
+        } else if !self.at_punctuation(",")
+            && !self.at_punctuation(")")
+            && !self.at_openjson_recovery_boundary()
+            && !self.at_end()
+            && !self.is_go_separator()
+        {
+            self.error(
+                super::EXPECTED_TOKEN,
+                "OPENJSON column paths must be string literals".to_owned(),
+                self.current().span,
+            );
+            *valid = false;
+            return Ok(None);
+        }
+
+        Ok(Some(OpenJsonColumn {
+            span: Span::new(name.span.start, end).expect("OPENJSON column tokens preserve order"),
+            name,
+            data_type,
+            path,
+            as_json,
+        }))
+    }
+
+    fn peek_openjson_as_json(&self) -> bool {
+        self.at_keyword("AS")
+            && self.tokens.get(self.position + 1).is_some_and(|token| {
+                (token.kind == TokenKind::Keyword || token.kind == TokenKind::Identifier)
+                    && token.text.eq_ignore_ascii_case("JSON")
+            })
+    }
+
+    fn at_openjson_recovery_boundary(&self) -> bool {
+        self.at_punctuation(";")
+            || [
+                "WHERE",
+                "JOIN",
+                "INNER",
+                "LEFT",
+                "RIGHT",
+                "FULL",
+                "CROSS",
+                "OUTER",
+                "APPLY",
+                "ON",
+                "GROUP",
+                "ORDER",
+                "HAVING",
+                "OPTION",
+                "UNION",
+                "EXCEPT",
+                "INTERSECT",
+                "FOR",
+                "OFFSET",
+                "FETCH",
+                "PIVOT",
+                "UNPIVOT",
+                "SELECT",
+                "FROM",
+                "WITH",
+            ]
+            .iter()
+            .any(|keyword| self.at_keyword(keyword))
+    }
+
+    fn synchronize_openjson_item(&mut self) {
+        while !self.at_end()
+            && !self.at_punctuation(",")
+            && !self.at_punctuation(")")
+            && !self.at_punctuation(";")
+            && !self.is_go_separator()
+            && !self.at_openjson_recovery_boundary()
+        {
+            self.advance();
+        }
     }
 
     fn parse_source_joins(&mut self, mut left: FromSource) -> Result<FromSource, EngineError> {
@@ -513,6 +818,7 @@ impl ParserState<'_> {
                         break;
                     }
                 }
+
                 let _ = self.expect_punctuation(")");
                 Some(JoinCondition::Using(names))
             } else if !matches!(join_type, JoinType::Cross) {
@@ -1022,4 +1328,68 @@ fn source_start(tokens: &[tsql_model::Token], position: usize) -> usize {
     tokens
         .get(position.saturating_sub(1))
         .map_or(0, |token| token.span.start)
+}
+
+fn is_openjson_builtin(name: &Name) -> bool {
+    name.parts.len() == 1
+        && name.parts[0].text.eq_ignore_ascii_case("OPENJSON")
+        && !name.parts[0].text.starts_with(['[', '"'])
+}
+
+fn is_nvarchar_max(data_type: &tsql_model::DataType) -> bool {
+    data_type.name.parts.len() == 1
+        && data_type.name.parts[0]
+            .text
+            .eq_ignore_ascii_case("nvarchar")
+        && data_type.modifiers.is_empty()
+        && matches!(
+            data_type.arguments.as_slice(),
+            [Expression::Name(name)]
+                if name.parts.len() == 1 && name.parts[0].text.eq_ignore_ascii_case("max")
+        )
+}
+
+fn is_known_builtin_type(data_type: &tsql_model::DataType) -> bool {
+    let Some(name) = data_type.name.parts.first() else {
+        return false;
+    };
+    data_type.name.parts.len() == 1
+        && [
+            "bigint",
+            "binary",
+            "bit",
+            "char",
+            "date",
+            "datetime",
+            "datetime2",
+            "datetimeoffset",
+            "decimal",
+            "float",
+            "geography",
+            "geometry",
+            "hierarchyid",
+            "int",
+            "json",
+            "money",
+            "nchar",
+            "ntext",
+            "numeric",
+            "nvarchar",
+            "real",
+            "smalldatetime",
+            "smallint",
+            "smallmoney",
+            "sql_variant",
+            "sysname",
+            "text",
+            "time",
+            "tinyint",
+            "uniqueidentifier",
+            "varbinary",
+            "varchar",
+            "vector",
+            "xml",
+        ]
+        .iter()
+        .any(|builtin| name.text.eq_ignore_ascii_case(builtin))
 }
