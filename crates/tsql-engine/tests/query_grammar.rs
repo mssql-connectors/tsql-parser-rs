@@ -369,8 +369,9 @@ fn contains_two_hints(source: &FromSource) -> bool {
             contains_two_hints(left) || contains_two_hints(right)
         }
         FromSource::Pivot { source, .. } => contains_two_hints(source),
-        FromSource::Derived { .. } | FromSource::Function { .. } | FromSource::Values { .. } => {
-            false
-        }
+        FromSource::Derived { .. }
+        | FromSource::Function { .. }
+        | FromSource::OpenJson(_)
+        | FromSource::Values { .. } => false,
     }
 }

@@ -46,7 +46,19 @@ parser that handles the complete query/expression slice:
   `hierarchyid`, native JSON and `vector` on SQL Server 2025, plus graph node,
   edge, `$node_id`/`$edge_id`, edge constraints, and `MATCH` expressions.
 - JSON/XML rowsets (`OPENJSON`, `OPENXML`, and `OPENROWSET(BULK)`), including
-  `WITH` column schemas and path/`AS JSON` mapping.
+  typed `OPENJSON` input/path arguments, `WITH` column types and literal paths,
+  and `AS JSON` fragment columns. `OPENJSON` is parsed in both the SQL Server
+  2022 and 2025 profiles; Microsoft documents a database compatibility level
+  of at least 130 for runtime use, which is not a parser-profile gate.
+  Microsoft Learn describes the input as a Unicode character expression,
+  permits variables for the function path, shows `N'...'` column paths, and
+  requires `nvarchar(max)` for `AS JSON`. The parser preserves expressions
+  without checking runtime SQL types or compatibility settings. `AS JSON` is
+  validated for recognized built-in types; generation of alias, qualified, or
+  quoted type spellings is explicitly unsupported because this parser has no
+  type-resolution metadata. The cited documentation does not establish whether
+  bracket-quoted `[nvarchar](max)` resolves as the built-in type, so the parser
+  reports that form as unverified, not invalid.
 - `BULK INSERT`, database/log backup and restore, database/session statements,
   external data-source/file-format/table and credential objects, DBCC/system,
   and the declared trigger/maintenance utility commands.
@@ -73,6 +85,13 @@ Syntax outside that slice returns an explicit unsupported error or a determinist
 recovery diagnostic; it is never represented by a fabricated `Unknown` node.
 The handwritten generator emits this same current AST slice and the facade
 exposes parse and generation through replaceable public stages.
+
+The `OPENJSON` rowset syntax is separate from `FOR JSON` query output. The
+broader proposed `json-openjson-for` catalog entry is tracked for later
+integration in [PR #33](https://github.com/mssql-connectors/tsql-parser-rs/pull/33);
+this bounded rowset implementation does not cover that entry as a whole.
+Syntax references: [Microsoft Learn, SQL Server 2022](https://learn.microsoft.com/en-us/sql/t-sql/functions/openjson-transact-sql?view=sql-server-ver16)
+and [Microsoft Learn, SQL Server 2025](https://learn.microsoft.com/en-us/sql/t-sql/functions/openjson-transact-sql?view=sql-server-ver17).
 
 ## Layout
 

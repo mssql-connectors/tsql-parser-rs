@@ -146,10 +146,17 @@ The current parser-support profile is `parser-specialized-v1`, layered on
 | Stored programs and triggers | implemented | implemented | create/alter/drop procedures/functions/triggers, parameters/defaults, query/procedural bodies and options; CLR shapes remain explicit unsupported |
 | Cursors | implemented | implemented | variable/named declaration, local/global and common options, OPEN/FETCH/CLOSE/DEALLOCATE; CURRENT OF remains explicit unsupported |
 | Bulk/import/export/utility | implemented | implemented | `BULK INSERT`, `OPENROWSET(BULK)`, database/log backup and restore, DBCC/KILL/CHECKPOINT/RECONFIGURE/SHUTDOWN/TRUNCATE, trigger controls, external objects, database/session commands, and 10 reviewed specialized fixtures |
-| Type-version features | implemented | implemented | compound/max/precision/scale types, XML schema collections, spatial/hierarchy/geography, temporal/history, graph NODE/EDGE/CONNECTION/MATCH, JSON/XML rowsets; native JSON/vector gated to 2025 |
+| Type-version features | implemented | implemented | compound/max/precision/scale types, XML schema collections, spatial/hierarchy/geography, temporal/history, graph NODE/EDGE/CONNECTION/MATCH, typed `OPENJSON` rowsets, `OPENXML` and `OPENROWSET(BULK)`; native JSON/vector gated to 2025 |
 | Query generation/round trip | implemented | implemented | every query AST variant, precedence, semantics, idempotence and visitor equality |
 | Fuzz/performance | experimental | experimental | 500-iteration deterministic malformed-recovery smoke with a fixed five-second budget; nightly randomized fuzz and RSS accounting tracked in #11 |
 | Cross-platform release gates | implemented | implemented | Linux+Windows stable CI, strict docs/lint/tests, corpus, measured coverage, audit and contract checks |
+
+`OPENJSON` support here is the typed rowset form: JSON input and optional path
+arguments, optional `WITH` column definitions, literal column paths, `AS JSON`,
+aliases, visitors, spans, recovery, and generation for both SQL Server profiles.
+It does not cover `FOR JSON` query output or imply runtime type/compatibility
+validation. The proposed broader catalog entry `json-openjson-for` remains an
+unsupported gap for later integration; see [PR #33](https://github.com/mssql-connectors/tsql-parser-rs/pull/33).
 
 ## 4. Required implementation gates
 

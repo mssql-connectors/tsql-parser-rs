@@ -46,15 +46,15 @@ use tsql_model::{
     ExecuteStatement, Expression, FromSource, FunctionCall, GoSeparator, GotoStatement, Identifier,
     IfStatement, InValues, IndexDefinition, InsertSource, InsertStatement, InsertValueRow,
     JoinCondition, LabelStatement, Literal, MergeAction, MergeStatement, MergeWhenClause, Name,
-    OffsetFetch, OrderByItem, OutputClause, OutputTarget, PeriodDefinition, Permission,
-    PermissionStatement, PermissionTarget, PrincipalDefinition, PrintStatement, ProcedureParameter,
-    ProgramDefinition, QueryOption, RaiserrorStatement, ReturnStatement, SchemaDefinition, Script,
-    SelectItem, SelectStatement, SequenceDefinition, SetOperand, SetStatement, Source,
-    SpecializedStatement, SpecializedToken, Statement, SynonymDefinition, TableConstraint,
-    TableDefinition, TableElement, TableOperation, ThrowStatement, Token, TopClause,
-    TransactionStatement, TriggerDefinition, TryCatchStatement, TypeDefinition, UpdateStatement,
-    ViewDefinition, WaitForStatement, WhileStatement, WindowFrame, WindowFrameBound,
-    WindowSpecification, WithClause,
+    OffsetFetch, OpenJsonColumn, OpenJsonSource, OrderByItem, OutputClause, OutputTarget,
+    PeriodDefinition, Permission, PermissionStatement, PermissionTarget, PrincipalDefinition,
+    PrintStatement, ProcedureParameter, ProgramDefinition, QueryOption, RaiserrorStatement,
+    ReturnStatement, SchemaDefinition, Script, SelectItem, SelectStatement, SequenceDefinition,
+    SetOperand, SetStatement, Source, SpecializedStatement, SpecializedToken, Statement,
+    SynonymDefinition, TableConstraint, TableDefinition, TableElement, TableOperation,
+    ThrowStatement, Token, TopClause, TransactionStatement, TriggerDefinition, TryCatchStatement,
+    TypeDefinition, UpdateStatement, ViewDefinition, WaitForStatement, WhileStatement, WindowFrame,
+    WindowFrameBound, WindowSpecification, WithClause,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -324,6 +324,12 @@ pub trait AstVisitor {
 
     /// Called before traversing a FROM source.
     fn visit_from_source(&mut self, _source: &FromSource) {}
+
+    /// Called before traversing an `OPENJSON` source.
+    fn visit_open_json_source(&mut self, _source: &OpenJsonSource) {}
+
+    /// Called before traversing one typed `OPENJSON` output column.
+    fn visit_open_json_column(&mut self, _column: &OpenJsonColumn) {}
 
     /// Called before traversing a join condition.
     fn visit_join_condition(&mut self, _condition: &JoinCondition) {}
@@ -1201,6 +1207,7 @@ fn walk_from_source(visitor: &mut dyn AstVisitor, source: &FromSource) {
                 walk_alias(visitor, alias);
             }
         }
+        FromSource::OpenJson(open_json) => walk_open_json(visitor, open_json),
         FromSource::Values {
             rows,
             alias,
@@ -1260,6 +1267,28 @@ fn walk_from_source(visitor: &mut dyn AstVisitor, source: &FromSource) {
                 walk_alias(visitor, alias);
             }
         }
+    }
+}
+
+fn walk_open_json(visitor: &mut dyn AstVisitor, open_json: &OpenJsonSource) {
+    visitor.visit_open_json_source(open_json);
+    visitor.visit_identifier(&open_json.name);
+    if let Some(expression) = &open_json.json_expression {
+        walk_expression(visitor, expression);
+    }
+    if let Some(path) = &open_json.path {
+        walk_expression(visitor, path);
+    }
+    for column in &open_json.columns {
+        visitor.visit_open_json_column(column);
+        visitor.visit_identifier(&column.name);
+        walk_data_type(visitor, &column.data_type);
+        if let Some(path) = &column.path {
+            visitor.visit_literal(path);
+        }
+    }
+    if let Some(alias) = &open_json.alias {
+        walk_alias(visitor, alias);
     }
 }
 

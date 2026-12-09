@@ -247,6 +247,16 @@ pub enum FromSourceFingerprint {
         schema: Vec<String>,
         span: SpanFingerprint,
     },
+    OpenJson {
+        name: IdentifierFingerprint,
+        json_expression: Option<ExpressionFingerprint>,
+        path: Option<ExpressionFingerprint>,
+        has_with_clause: bool,
+        columns: Vec<OpenJsonColumnFingerprint>,
+        alias: Option<AliasFingerprint>,
+        valid: bool,
+        span: SpanFingerprint,
+    },
     Join {
         left: Box<Self>,
         join_type: String,
@@ -277,6 +287,53 @@ pub enum FromSourceFingerprint {
     },
 }
 
+/// Normalized typed column mapping in an `OPENJSON` source.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpenJsonColumnFingerprint {
+    /// Output column identifier.
+    pub name: IdentifierFingerprint,
+    /// SQL output type.
+    pub data_type: DataTypeFingerprint,
+    /// Exact path literal text and span.
+    pub path: Option<OpenJsonPathFingerprint>,
+    /// Whether `AS JSON` fragment mode is enabled.
+    pub as_json: bool,
+    /// Source extent of the column mapping.
+    pub span: SpanFingerprint,
+}
+
+impl From<&tsql_model::OpenJsonColumn> for OpenJsonColumnFingerprint {
+    fn from(column: &tsql_model::OpenJsonColumn) -> Self {
+        Self {
+            name: (&column.name).into(),
+            data_type: (&column.data_type).into(),
+            path: column.path.as_ref().map(OpenJsonPathFingerprint::from),
+            as_json: column.as_json,
+            span: column.span.into(),
+        }
+    }
+}
+
+/// Exact string-literal path used by an `OPENJSON` column mapping.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpenJsonPathFingerprint {
+    /// Original string token spelling, including quote escaping.
+    pub text: String,
+    /// Source span of the string token.
+    pub span: SpanFingerprint,
+}
+
+impl From<&tsql_model::Literal> for OpenJsonPathFingerprint {
+    fn from(path: &tsql_model::Literal) -> Self {
+        Self {
+            text: path.text.clone(),
+            span: path.span.into(),
+        }
+    }
+}
+
 /// Normalized join predicate.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -287,6 +344,7 @@ pub enum JoinConditionFingerprint {
 }
 
 impl From<&FromSource> for FromSourceFingerprint {
+    #[allow(clippy::too_many_lines)]
     fn from(source: &FromSource) -> Self {
         match source {
             FromSource::Named {
@@ -321,6 +379,23 @@ impl From<&FromSource> for FromSourceFingerprint {
                 alias: alias.as_ref().map(AliasFingerprint::from),
                 schema: schema.iter().map(debug_without_spans).collect(),
                 span: (*span).into(),
+            },
+            FromSource::OpenJson(open_json) => Self::OpenJson {
+                name: (&open_json.name).into(),
+                json_expression: open_json
+                    .json_expression
+                    .as_ref()
+                    .map(ExpressionFingerprint::from),
+                path: open_json.path.as_ref().map(ExpressionFingerprint::from),
+                has_with_clause: open_json.has_with_clause,
+                columns: open_json
+                    .columns
+                    .iter()
+                    .map(OpenJsonColumnFingerprint::from)
+                    .collect(),
+                alias: open_json.alias.as_ref().map(AliasFingerprint::from),
+                valid: open_json.valid,
+                span: open_json.span.into(),
             },
             FromSource::Join {
                 left,

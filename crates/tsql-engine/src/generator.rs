@@ -2094,6 +2094,7 @@ fn render_from_source(source: &FromSource) -> Result<String, EngineError> {
             }
             output
         }
+        FromSource::OpenJson(open_json) => render_openjson_source(open_json)?,
         FromSource::Values {
             rows,
             alias,
@@ -2232,6 +2233,160 @@ fn render_from_source(source: &FromSource) -> Result<String, EngineError> {
             output
         }
     })
+}
+
+fn render_openjson_source(source: &tsql_model::OpenJsonSource) -> Result<String, EngineError> {
+    if !source.valid {
+        return Err(EngineError::InvalidInput(
+            "cannot generate an invalid OPENJSON source".to_owned(),
+        ));
+    }
+    if !source.name.text.eq_ignore_ascii_case("OPENJSON")
+        || source.name.text.starts_with(['[', '"'])
+    {
+        return Err(EngineError::InvalidInput(
+            "OPENJSON source requires the unquoted OPENJSON name".to_owned(),
+        ));
+    }
+    let json_expression = source.json_expression.as_ref().ok_or_else(|| {
+        EngineError::InvalidInput("OPENJSON source requires a JSON expression".to_owned())
+    })?;
+    if source.has_with_clause == source.columns.is_empty() {
+        return Err(EngineError::InvalidInput(
+            "OPENJSON WITH clause and typed columns must be present together".to_owned(),
+        ));
+    }
+
+    let mut output = format!("OPENJSON({}", render_expression(json_expression, 0)?);
+    if let Some(path) = &source.path {
+        output.push_str(", ");
+        output.push_str(&render_expression(path, 0)?);
+    }
+    output.push(')');
+    if source.has_with_clause {
+        output.push_str(" WITH (");
+        for (index, column) in source.columns.iter().enumerate() {
+            if column.name.text.is_empty() {
+                return Err(EngineError::InvalidInput(
+                    "OPENJSON column requires a name".to_owned(),
+                ));
+            }
+            if column.as_json && !is_nvarchar_max(&column.data_type) {
+                if is_known_builtin_type(&column.data_type) {
+                    return Err(EngineError::InvalidInput(
+                        "OPENJSON AS JSON columns must have type nvarchar(max)".to_owned(),
+                    ));
+                }
+                return Err(EngineError::Unsupported(
+                    "OPENJSON AS JSON alias type cannot be verified without type metadata",
+                ));
+            }
+            if column.path.as_ref().is_some_and(|path| {
+                path.kind != tsql_model::LiteralKind::String || !is_raw_string_literal(&path.text)
+            }) {
+                return Err(EngineError::InvalidInput(
+                    "OPENJSON column path must be a string literal".to_owned(),
+                ));
+            }
+            if index != 0 {
+                output.push_str(", ");
+            }
+            output.push_str(&column.name.text);
+            output.push(' ');
+            output.push_str(&render_data_type(&column.data_type)?);
+            if let Some(path) = &column.path {
+                output.push(' ');
+                output.push_str(&path.text);
+            }
+            if column.as_json {
+                output.push_str(" AS JSON");
+            }
+        }
+        output.push(')');
+    }
+    if let Some(alias) = &source.alias {
+        output.push(' ');
+        output.push_str(&render_alias(alias)?);
+    }
+    Ok(output)
+}
+
+fn is_nvarchar_max(data_type: &tsql_model::DataType) -> bool {
+    data_type.name.parts.len() == 1
+        && data_type.name.parts[0]
+            .text
+            .eq_ignore_ascii_case("nvarchar")
+        && data_type.modifiers.is_empty()
+        && matches!(
+            data_type.arguments.as_slice(),
+            [Expression::Name(name)]
+                if name.parts.len() == 1 && name.parts[0].text.eq_ignore_ascii_case("max")
+        )
+}
+
+fn is_known_builtin_type(data_type: &tsql_model::DataType) -> bool {
+    let Some(name) = data_type.name.parts.first() else {
+        return false;
+    };
+    data_type.name.parts.len() == 1
+        && [
+            "bigint",
+            "binary",
+            "bit",
+            "char",
+            "date",
+            "datetime",
+            "datetime2",
+            "datetimeoffset",
+            "decimal",
+            "float",
+            "geography",
+            "geometry",
+            "hierarchyid",
+            "int",
+            "json",
+            "money",
+            "nchar",
+            "ntext",
+            "numeric",
+            "nvarchar",
+            "real",
+            "smalldatetime",
+            "smallint",
+            "smallmoney",
+            "sql_variant",
+            "sysname",
+            "text",
+            "time",
+            "tinyint",
+            "uniqueidentifier",
+            "varbinary",
+            "varchar",
+            "vector",
+            "xml",
+        ]
+        .iter()
+        .any(|builtin| name.text.eq_ignore_ascii_case(builtin))
+}
+
+fn is_raw_string_literal(text: &str) -> bool {
+    let literal = text
+        .strip_prefix('N')
+        .or_else(|| text.strip_prefix('n'))
+        .unwrap_or(text);
+    let Some(body) = literal
+        .strip_prefix('\'')
+        .and_then(|value| value.strip_suffix('\''))
+    else {
+        return false;
+    };
+    let mut characters = body.chars();
+    while let Some(character) = characters.next() {
+        if character == '\'' && characters.next() != Some('\'') {
+            return false;
+        }
+    }
+    true
 }
 
 fn render_alias(alias: &Alias) -> Result<String, EngineError> {

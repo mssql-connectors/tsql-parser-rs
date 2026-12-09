@@ -1573,6 +1573,27 @@ fn count_from_source_names(source: &FromSource) -> usize {
                     .map(count_expression_names)
                     .sum::<usize>()
         }
+        FromSource::OpenJson(open_json) => {
+            1 + open_json
+                .json_expression
+                .iter()
+                .chain(open_json.path.iter())
+                .map(count_expression_names)
+                .sum::<usize>()
+                + open_json
+                    .columns
+                    .iter()
+                    .map(|column| {
+                        1 + count_name(&column.data_type.name)
+                            + column
+                                .data_type
+                                .arguments
+                                .iter()
+                                .map(count_expression_names)
+                                .sum::<usize>()
+                    })
+                    .sum::<usize>()
+        }
         FromSource::Join {
             left,
             right,
@@ -2378,6 +2399,32 @@ fn invalidate_from_source_name(source: &mut FromSource, target: &mut usize) -> b
                     .arguments
                     .iter_mut()
                     .any(|argument| invalidate_expression_name(argument, target))
+        }
+        FromSource::OpenJson(open_json) => {
+            if *target == 0 {
+                open_json.name.text.clear();
+                true
+            } else {
+                *target -= 1;
+                open_json
+                    .json_expression
+                    .iter_mut()
+                    .chain(open_json.path.iter_mut())
+                    .any(|expression| invalidate_expression_name(expression, target))
+                    || open_json.columns.iter_mut().any(|column| {
+                        if *target == 0 {
+                            column.name.text.clear();
+                            return true;
+                        }
+                        *target -= 1;
+                        take(&mut column.data_type.name, target)
+                            || column
+                                .data_type
+                                .arguments
+                                .iter_mut()
+                                .any(|argument| invalidate_expression_name(argument, target))
+                    })
+            }
         }
         FromSource::Join {
             left,
