@@ -204,6 +204,142 @@ fn principal_role_and_permission_families_round_trip() {
 }
 
 #[test]
+fn permission_classes_column_scopes_and_option_combinations_are_faithful() {
+    #[derive(Default)]
+    struct PermissionVisitor {
+        target_classes: Vec<String>,
+        permissions: usize,
+    }
+
+    impl AstVisitor for PermissionVisitor {
+        fn visit_permission_target(&mut self, target: &tsql_model::PermissionTarget) {
+            if let Some(class) = &target.class {
+                self.target_classes.push(class.text.clone());
+            }
+        }
+
+        fn visit_permission(&mut self, _permission: &tsql_model::Permission) {
+            self.permissions += 1;
+        }
+    }
+
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for (sql, expected_class) in [
+            (
+                "GRANT CONTROL ON DATABASE SCOPED CREDENTIAL::credential1 TO app;",
+                "DATABASE SCOPED CREDENTIAL",
+            ),
+            (
+                "GRANT CONTROL ON FULLTEXT CATALOG::catalog1 TO app;",
+                "FULLTEXT CATALOG",
+            ),
+            ("GRANT CONTROL ON SERVER ROLE::role1 TO app;", "SERVER ROLE"),
+            (
+                "GRANT CONTROL ON XML SCHEMA COLLECTION::schema1 TO app;",
+                "XML SCHEMA COLLECTION",
+            ),
+            (
+                "GRANT CONTROL ON SYMMETRIC KEY::key1 TO app;",
+                "SYMMETRIC KEY",
+            ),
+        ] {
+            let (script, diagnostics) = parse(sql, version).expect("permission parses");
+            assert_eq!(diagnostics, [], "{sql}");
+            let Statement::Permission(statement) = &script.batches[0].statements[0] else {
+                panic!("expected permission");
+            };
+            let target = statement.target.as_ref().expect("securable target");
+            let class = target.class.as_ref().expect("explicit securable class");
+            assert_eq!(class.text, expected_class);
+            assert_eq!(
+                &sql[class.span.start..class.span.end],
+                expected_class,
+                "{sql}"
+            );
+            assert_round_trip(sql, version);
+        }
+    }
+
+    let sql = "GRANT SELECT (id, name), UPDATE (status) ON OBJECT::dbo.t TO app WITH GRANT OPTION;";
+    let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025).expect("permission");
+    assert_eq!(diagnostics, []);
+    let Statement::Permission(statement) = &script.batches[0].statements[0] else {
+        panic!("expected permission");
+    };
+    assert_eq!(statement.permissions[0].name.text, "SELECT");
+    assert_eq!(
+        statement.permissions[0]
+            .columns
+            .iter()
+            .map(|column| column.text.as_str())
+            .collect::<Vec<_>>(),
+        ["id", "name"]
+    );
+    assert_eq!(statement.permissions[1].name.text, "UPDATE");
+    assert_eq!(statement.permissions[1].columns[0].text, "status");
+    assert!(statement.grant_option);
+    let fingerprint =
+        serde_json::to_value(StatementFingerprint::from(&script.batches[0].statements[0]))
+            .expect("fingerprint");
+    assert_eq!(fingerprint["target"]["class"]["text"], "OBJECT");
+    assert_eq!(fingerprint["permissions"][0]["columns"][1]["text"], "name");
+
+    let mut visitor = PermissionVisitor::default();
+    walk_script(&mut visitor, &script);
+    assert_eq!(visitor.target_classes, ["OBJECT"]);
+    assert_eq!(visitor.permissions, 2);
+
+    for sql in [
+        "GRANT SELECT ON dbo.t TO app WITH GRANT OPTION AS dbo;",
+        "DENY SELECT ON dbo.t TO app CASCADE AS dbo;",
+        "REVOKE GRANT OPTION FOR SELECT ON dbo.t TO app CASCADE AS dbo;",
+    ] {
+        assert_round_trip(sql, SqlServerVersion::SqlServer2025);
+    }
+}
+
+#[test]
+fn invalid_permission_option_combinations_diagnose_and_recover() {
+    for (sql, invalid_option) in [
+        ("GRANT SELECT ON dbo.t TO app CASCADE;", "CASCADE"),
+        (
+            "DENY SELECT ON dbo.t TO app WITH GRANT OPTION;",
+            "WITH GRANT OPTION",
+        ),
+        (
+            "REVOKE SELECT ON dbo.t FROM app WITH GRANT OPTION;",
+            "WITH GRANT OPTION",
+        ),
+        ("REVOKE SELECT ON dbo.t FROM app CASCADE;", "CASCADE"),
+        (
+            "GRANT GRANT OPTION FOR SELECT ON dbo.t TO app;",
+            "GRANT OPTION FOR",
+        ),
+    ] {
+        let full_sql = format!("{sql} SELECT 1;");
+        let (script, diagnostics) =
+            parse(&full_sql, SqlServerVersion::SqlServer2025).expect("recoverable permission");
+        let diagnostic = diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic.message.contains(invalid_option))
+            .unwrap_or_else(|| panic!("missing diagnostic for {sql}: {diagnostics:?}"));
+        let span = diagnostic.span.expect("invalid option has a source span");
+        assert_eq!(&full_sql[span.start..span.end], invalid_option, "{sql}");
+        let Statement::Permission(permission) = &script.batches[0].statements[0] else {
+            panic!("expected permission");
+        };
+        assert!(!permission.grant_option, "{sql}");
+        assert!(script.batches[0]
+            .statements
+            .iter()
+            .any(|statement| matches!(statement, Statement::Select(_))));
+    }
+}
+
+#[test]
 fn visitor_reaches_ddl_and_permission_children_once() {
     #[derive(Default)]
     struct Counter {
