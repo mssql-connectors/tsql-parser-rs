@@ -55,6 +55,23 @@ impl ParserState<'_> {
 
     #[allow(clippy::too_many_lines)]
     pub(super) fn parse_statement(&mut self) -> Result<Statement, EngineError> {
+        let diagnostics_start = self.diagnostics.len();
+        let statement = self.parse_statement_inner()?;
+        if self.diagnostics[diagnostics_start..]
+            .iter()
+            .any(|diagnostic| diagnostic.code == super::INVALID_VECTOR_SEARCH_OPERAND)
+        {
+            return Ok(Statement::Error {
+                code: super::INVALID_VECTOR_SEARCH_OPERAND.to_owned(),
+                message: "malformed VECTOR_SEARCH table source".to_owned(),
+                span: statement.span(),
+            });
+        }
+        Ok(statement)
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn parse_statement_inner(&mut self) -> Result<Statement, EngineError> {
         if self.at_keyword("SELECT") {
             return self.parse_select().map(Statement::Select);
         }

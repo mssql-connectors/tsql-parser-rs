@@ -211,6 +211,14 @@ pub(crate) fn expression_context_error(
     validate_predicate_children(expression)
 }
 
+pub(crate) fn is_wildcard_expression(expression: &Expression) -> bool {
+    match expression {
+        Expression::Wildcard { .. } => true,
+        Expression::Parenthesized { expression, .. } => is_wildcard_expression(expression),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn reset_context_validation_visits() {
     CONTEXT_VALIDATION_VISITS.with(|visits| visits.set(0));
