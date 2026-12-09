@@ -223,6 +223,96 @@ standalone, dynamic, linked-server, parameter, return-status, INSERT/EXEC, and
 malformed EXECUTE forms. Corpus files are forced to
 LF by `.gitattributes` so byte spans and hashes are stable across checkouts.
 
+### Issue 30: bounded conversation timer evidence
+
+This tranche implements typed `BEGIN CONVERSATION TIMER (handle) TIMEOUT = timeout`
+for the existing `sqlserver-2022` and `sqlserver-2025` API profiles. The handle
+currently accepts a variable or string literal; timeout accepts a variable or
+unsigned decimal integer literal. Other scalar expressions (including casts,
+parenthesized operands, arithmetic, functions, and signed timeout literals)
+are **explicitly unsupported by this implementation**, not necessarily invalid
+T-SQL. Malformed/unsupported timer input produces diagnostics and `Statement::Error`,
+never a successful generic block or opaque broker statement.
+
+Independent references, retrieved 2026-12-09:
+
+- [Microsoft Learn timer reference](https://learn.microsoft.com/en-us/sql/t-sql/statements/begin-conversation-timer-transact-sql?view=sql-server-ver17)
+  ([official Markdown source](https://github.com/MicrosoftDocs/sql-docs/blob/live/docs/t-sql/statements/begin-conversation-timer-transact-sql.md)):
+  required parentheses and `TIMEOUT =`, optional semicolon, variable-handle/
+  integer-timeout example, `uniqueidentifier` handle requirement, seconds.
+- Official ScriptDom
+  [SQL Server 2022 grammar](https://github.com/microsoft/SqlScriptDOM/blob/main/SqlScriptDom/Parser/TSql/TSql160.g#L25660-L25675)
+  and [SQL Server 2025 grammar](https://github.com/microsoft/SqlScriptDOM/blob/main/SqlScriptDom/Parser/TSql/TSql170.g#L26368-L26383)
+  both use `expression` for **both** operands. They independently establish a
+  broader grammar than this deliberately bounded subset; the restrictions above
+  are not inferred from runtime types. No numeric range limit is imposed here.
+- The reference's
+  [applicability include](https://github.com/MicrosoftDocs/sql-docs/blob/live/docs/includes/applies-to-version/sql-asdbmi.md)
+  lists SQL Server and **Azure SQL Managed Instance**. This does not add a
+  Managed Instance API profile, imply Azure SQL Database support, or establish
+  Azure Synapse/Fabric support. Those profiles remain outside this tranche.
+
+The independent inline conformance fixture
+`conversation_timer_independent_conformance_fixture` in
+[`procedural_grammar.rs`](crates/tsql-engine/tests/procedural_grammar.rs) uses the
+documented two-minute example with hand-written expected typed operands,
+fingerprint, and exact byte spans, not a parser-generated snapshot.
+`conversation_timer_acceptance_in_both_profiles`,
+`conversation_timer_operands_spans_generation_and_traversal`,
+`conversation_timer_generator_rejects_invalid_ast_operands`,
+`conversation_timer_recovery_preserves_following_select`,
+`conversation_timer_malformed_and_unsupported_forms_recover_at_boundaries`,
+`conversation_timer_unclosed_case_preserves_following_else`, and
+`conversation_timer_begin_dispatch_regressions` cover canonical generation,
+visitor/fingerprint retention, invalid manual ASTs, missing clauses, trailing
+tokens, SELECT/GO/END/ELSE recovery, and block/transaction/TRY dispatch in both
+profiles. Run all eight with:
+
+```bash
+cargo test -p tsql-engine --test procedural_grammar conversation_timer
+```
+
+Isolated Linux validation on 2026-12-09: all eight timer tests passed in both
+profiles (19 tests in the complete procedural integration file). Before the
+implementation, the acceptance and SELECT-recovery tests both failed; the CLI
+reported recovery plus `expected END` for the documented timer form. Review
+also reproduced and fixed dispatch stealing a `conversation:` label and recovery
+confusing CASE delimiters with enclosing block/branch delimiters. The recovery
+matrix includes nested CASE/subqueries with table hints, unclosed CASE before
+ELSE, and unclosed operand parentheses. The existing deterministic fuzz smoke
+also passed with valid and unsupported-CASE timer seeds: seed `322323232`,
+500 iterations, 2,023 mutations (4,096-byte input cap).
+
+These are syntax-only checks, not SQL Server execution evidence. Handle
+conversion, timeout runtime range/type interpretation, conversation existence,
+database state, permissions, and the documented user-defined-function prohibition
+are not validated by this parser. A syntactically accepted operand does not
+promise a runnable timer.
+
+Design: a dedicated `BeginConversationTimerStatement` retains handle, timeout,
+and span. Existing transaction, WAITFOR, block, and specialized-token nodes do
+not express this statement faithfully. Existing variable/literal models are
+reused. Dispatch selects `BEGIN CONVERSATION` only after transaction and TRY
+checks; local recovery preserves following statements and enclosing delimiters
+without changing global synchronization. Generation validates operand shapes
+and spelling, rejecting manual ASTs outside the subset. The new public statement
+and fingerprint variants require exhaustive downstream matches to be updated;
+existing variants and corpus schema are unchanged. Parsing/generation/recovery
+are linear in consumed input/operand text, with constant nesting depth in this
+timer path, no new dependencies, SQL execution, or external access.
+
+Inventory compatibility: [PR #33](https://github.com/mssql-connectors/tsql-parser-rs/pull/33)
+owns the unmerged inventory schema/tooling. This evidence maps **only the timer
+subset** to its `broker-dialog` entry; that aggregate entry is **not covered**.
+After #33 merges, its inventory can link these test IDs and this addendum while
+retaining unresolved dialog/end-conversation and compound-expression gaps.
+Nothing here imports or modifies #33. [Issue #30](https://github.com/mssql-connectors/tsql-parser-rs/issues/30)
+remains open: BEGIN DIALOG/END CONVERSATION, SEND, RECEIVE/WAITFOR RECEIVE,
+GET CONVERSATION GROUP, CREATE/ALTER/DROP broker objects, message types,
+contracts/services, routes/remote bindings, and global platform-profile changes
+are deferred and unverified by this tranche. Generic recovery or existing
+token-framed syntax is not evidence that any of those entries is covered.
+
 Library consumers can implement `Subject` for normalized parser comparisons or
 `FixtureImporter` for reviewed SQL-only package producers. Both boundaries
 operate on public Rust values and files only. `RoundTripSubject` defines AST round-trip, diagnostic-equivalence, and

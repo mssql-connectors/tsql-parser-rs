@@ -263,6 +263,7 @@ pub enum Statement {
     Throw(ThrowStatement),
     Raiserror(RaiserrorStatement),
     Transaction(TransactionStatement),
+    BeginConversationTimer(BeginConversationTimerStatement),
     WaitFor(WaitForStatement),
     Goto(GotoStatement),
     Label(LabelStatement),
@@ -299,6 +300,7 @@ impl Statement {
             Self::Throw(statement) => statement.span,
             Self::Raiserror(statement) => statement.span,
             Self::Transaction(statement) => statement.span,
+            Self::BeginConversationTimer(statement) => statement.span,
             Self::WaitFor(statement) => statement.span,
             Self::Goto(statement) => statement.span,
             Self::Label(statement) => statement.span,
@@ -779,6 +781,17 @@ pub enum TransactionAction {
 pub struct TransactionStatement {
     pub action: TransactionAction,
     pub name: Option<Identifier>,
+    pub span: Span,
+}
+
+/// Service Broker timer with explicit conversation handle and timeout operands.
+///
+/// The handwritten implementation currently supports variable/string handles
+/// and variable/unsigned integer timeouts, not the full scalar-expression grammar.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BeginConversationTimerStatement {
+    pub handle: Expression,
+    pub timeout: Expression,
     pub span: Span,
 }
 
