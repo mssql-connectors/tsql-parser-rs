@@ -469,6 +469,13 @@ fn walk_statement(visitor: &mut dyn AstVisitor, statement: &Statement) {
             if let Some(name) = &statement.name {
                 visitor.visit_identifier(name);
             }
+            if let Some(description) = statement
+                .mark
+                .as_ref()
+                .and_then(|mark| mark.description.as_ref())
+            {
+                visitor.visit_literal(description);
+            }
         }
         Statement::WaitFor(statement) => {
             visitor.visit_wait_for_statement(statement);

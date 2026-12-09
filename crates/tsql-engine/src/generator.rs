@@ -285,7 +285,25 @@ fn render_statement(statement: &Statement) -> Result<String, EngineError> {
             Ok(output)
         }
         Statement::Transaction(statement) => {
+            if (statement.distributed && statement.action != TransactionAction::Begin)
+                || (statement.mark.is_some()
+                    && (statement.action != TransactionAction::Begin
+                        || statement.distributed
+                        || statement.name.is_none()))
+                || statement
+                    .mark
+                    .as_ref()
+                    .and_then(|mark| mark.description.as_ref())
+                    .is_some_and(|literal| literal.kind != tsql_model::LiteralKind::String)
+            {
+                return Err(EngineError::InvalidInput(
+                    "invalid transaction modifiers".to_owned(),
+                ));
+            }
             let mut output = match statement.action {
+                TransactionAction::Begin if statement.distributed => {
+                    "BEGIN DISTRIBUTED TRANSACTION"
+                }
                 TransactionAction::Begin => "BEGIN TRANSACTION",
                 TransactionAction::Commit => "COMMIT TRANSACTION",
                 TransactionAction::Rollback => "ROLLBACK TRANSACTION",
@@ -295,6 +313,13 @@ fn render_statement(statement: &Statement) -> Result<String, EngineError> {
             if let Some(name) = &statement.name {
                 output.push(' ');
                 output.push_str(&name.text);
+            }
+            if let Some(mark) = &statement.mark {
+                output.push_str(" WITH MARK");
+                if let Some(description) = &mark.description {
+                    output.push(' ');
+                    output.push_str(&render_literal(description));
+                }
             }
             Ok(output)
         }
