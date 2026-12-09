@@ -373,7 +373,6 @@ pub enum BinaryOperator {
     BitwiseXor,
     NotLess,
     NotGreater,
-    JsonExtract,
 }
 
 /// Explicit or implicit output alias.
@@ -421,6 +420,35 @@ pub struct DataType {
     pub name: Name,
     pub arguments: Vec<Expression>,
     pub modifiers: Box<Vec<Name>>,
+    pub span: Span,
+}
+
+/// Full-text predicate family.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FullTextPredicateKind {
+    Contains,
+    FreeText,
+}
+
+/// Full-text indexed column target selected by a full-text predicate.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum FullTextTarget {
+    Column(Name),
+    Columns(Vec<Name>),
+    Wildcard(Option<Name>),
+    Property {
+        column: Name,
+        property: Box<Expression>,
+    },
+}
+
+/// Typed `CONTAINS` or `FREETEXT` search predicate.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FullTextPredicate {
+    pub kind: FullTextPredicateKind,
+    pub target: FullTextTarget,
+    pub search: Box<Expression>,
+    pub language: Option<Box<Expression>>,
     pub span: Span,
 }
 
@@ -515,6 +543,7 @@ pub enum Expression {
         span: Span,
     },
     Function(FunctionCall),
+    FullTextPredicate(FullTextPredicate),
     Case {
         operand: Option<Box<Self>>,
         branches: Vec<CaseWhen>,
@@ -526,6 +555,12 @@ pub enum Expression {
         expression: Box<Self>,
         not: bool,
         value: Box<Self>,
+        span: Span,
+    },
+    IsDistinctFrom {
+        left: Box<Self>,
+        not: bool,
+        right: Box<Self>,
         span: Span,
     },
     In {
@@ -594,6 +629,7 @@ impl Expression {
             | Self::Parenthesized { span, .. }
             | Self::Case { span, .. }
             | Self::Is { span, .. }
+            | Self::IsDistinctFrom { span, .. }
             | Self::In { span, .. }
             | Self::Between { span, .. }
             | Self::Like { span, .. }
@@ -603,6 +639,7 @@ impl Expression {
             | Self::Subquery { span, .. }
             | Self::Match { span, .. } => *span,
             Self::Function(function) => function.span,
+            Self::FullTextPredicate(predicate) => predicate.span,
             Self::Cast(cast) => cast.span,
         }
     }

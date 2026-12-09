@@ -1,11 +1,15 @@
 use tsql_api::EngineError;
 use tsql_model::{
-    BinaryOperator, CaseWhen, CastExpression, DataType, Expression, FunctionCall, InValues,
-    Literal, LiteralKind, Name, Span, SpecializedToken, SpecializedTokenKind, Token, TokenKind,
-    UnaryOperator, WindowFrame, WindowFrameBound, WindowFrameDirection, WindowFrameUnit,
-    WindowSpecification,
+    BinaryOperator, CaseWhen, CastExpression, DataType, Expression, FullTextPredicate,
+    FullTextPredicateKind, FullTextTarget, FunctionCall, InValues, Literal, LiteralKind, Name,
+    Span, SpecializedToken, SpecializedTokenKind, Token, TokenKind, UnaryOperator, WindowFrame,
+    WindowFrameBound, WindowFrameDirection, WindowFrameUnit, WindowSpecification,
 };
 
+use super::validation::{
+    expression_context_error, function_children_context_error, function_contract_error,
+    sql_server_2025_function, ExpressionContext, FunctionContext,
+};
 use super::{ParserState, EXPECTED_EXPRESSION};
 
 impl ParserState<'_> {
@@ -24,6 +28,13 @@ impl ParserState<'_> {
                 }
                 left = self.parse_postfix(left)?;
                 continue;
+            }
+            if self.current().kind == TokenKind::Operator
+                && matches!(self.current().text.as_str(), "->" | "->>")
+            {
+                return Err(EngineError::Unsupported(
+                    "JSON extraction operators are not part of the SQL Server profile",
+                ));
             }
             let Some((operator, precedence)) = self.binary_operator() else {
                 break;
@@ -45,6 +56,31 @@ impl ParserState<'_> {
         }
 
         Ok(Some(left))
+    }
+
+    pub(super) fn parse_scalar_expression(
+        &mut self,
+        minimum_precedence: u8,
+    ) -> Result<Option<Expression>, EngineError> {
+        self.parse_expression_in_context(minimum_precedence, ExpressionContext::Scalar)
+    }
+
+    pub(super) fn parse_predicate_expression(&mut self) -> Result<Option<Expression>, EngineError> {
+        self.parse_expression_in_context(0, ExpressionContext::Predicate)
+    }
+
+    fn parse_expression_in_context(
+        &mut self,
+        minimum_precedence: u8,
+        context: ExpressionContext,
+    ) -> Result<Option<Expression>, EngineError> {
+        let expression = self.parse_expression(minimum_precedence)?;
+        if let Some(expression) = &expression {
+            if let Some(error) = expression_context_error(expression, context) {
+                self.error(error.code, error.message, expression.span());
+            }
+        }
+        Ok(expression)
     }
 
     #[allow(clippy::too_many_lines)]
@@ -162,13 +198,25 @@ impl ParserState<'_> {
                 self.expected_token("*", self.current().span);
             }
             if self.at_punctuation("(") {
-                return self.parse_function(name);
+                if name.parts.len() == 1
+                    && (name.parts[0].text.eq_ignore_ascii_case("CONTAINS")
+                        || name.parts[0].text.eq_ignore_ascii_case("FREETEXT"))
+                {
+                    return self.parse_full_text_predicate(&name);
+                }
+                return self.parse_function(name, FunctionContext::Scalar);
             }
+
             return Ok(Some(Expression::Name(name)));
         }
         if let Some(operator) = Self::unary_operator(&token) {
             self.advance();
-            let Some(operand) = self.parse_expression(60)? else {
+            let precedence = if operator == UnaryOperator::Not {
+                25
+            } else {
+                60
+            };
+            let Some(operand) = self.parse_expression(precedence)? else {
                 return Ok(None);
             };
             let end = operand.span().end;
@@ -184,6 +232,118 @@ impl ParserState<'_> {
             self.advance();
         }
         Ok(None)
+    }
+
+    fn parse_full_text_predicate(
+        &mut self,
+        name: &Name,
+    ) -> Result<Option<Expression>, EngineError> {
+        let kind = if name.parts[0].text.eq_ignore_ascii_case("CONTAINS") {
+            FullTextPredicateKind::Contains
+        } else {
+            FullTextPredicateKind::FreeText
+        };
+        let open = self.advance();
+        let target = if self.at_punctuation("(") {
+            self.advance();
+            let mut columns = Vec::new();
+            while let Some(column) = self.parse_name("full-text column") {
+                columns.push(column);
+                if self.take_punctuation(",").is_none() {
+                    break;
+                }
+            }
+            let close = self.expect_punctuation(")");
+            if columns.len() < 2 {
+                self.error(
+                    super::EXPECTED_TOKEN,
+                    "full-text column list requires at least two columns".to_owned(),
+                    close.map_or(self.current().span, |token| token.span),
+                );
+            }
+            FullTextTarget::Columns(columns)
+        } else if self.at_word("PROPERTY") && self.peek_punctuation(1, "(") {
+            if kind == FullTextPredicateKind::FreeText {
+                self.error(
+                    super::EXPECTED_TOKEN,
+                    "full-text PROPERTY target is only valid for CONTAINS".to_owned(),
+                    self.current().span,
+                );
+            }
+            self.advance();
+            self.expect_punctuation("(");
+            let column = self
+                .parse_name("full-text PROPERTY column")
+                .unwrap_or_else(|| self.missing_full_text_name());
+            self.expect_punctuation(",");
+            let Some(property) = self.parse_expression(0)? else {
+                return Ok(None);
+            };
+            self.expect_punctuation(")");
+            FullTextTarget::Property {
+                column,
+                property: Box::new(property),
+            }
+        } else if self.current().text == "*" {
+            self.advance();
+            FullTextTarget::Wildcard(None)
+        } else {
+            let column = self
+                .parse_name("full-text column")
+                .unwrap_or_else(|| self.missing_full_text_name());
+            if self.take_punctuation(".").is_some() {
+                if self.current().text == "*" {
+                    self.advance();
+                    FullTextTarget::Wildcard(Some(column))
+                } else {
+                    self.expected_token("*", self.current().span);
+                    FullTextTarget::Column(column)
+                }
+            } else {
+                FullTextTarget::Column(column)
+            }
+        };
+
+        self.expect_punctuation(",");
+        let Some(search) = self.parse_expression(0)? else {
+            return Ok(None);
+        };
+        let language = if self.take_punctuation(",").is_some() {
+            if self.take_word("LANGUAGE").is_none() {
+                self.expected_token("LANGUAGE", self.current().span);
+            }
+            self.parse_expression(0)?.map(Box::new)
+        } else {
+            None
+        };
+        let close = self.expect_punctuation(")");
+        let end = if self.take_keyword("OVER").is_some() {
+            self.error(
+                super::EXPECTED_TOKEN,
+                format!("{kind:?} does not accept an OVER clause"),
+                self.previous_span(),
+            );
+            let window = self.parse_window_specification()?;
+            window.span.end
+        } else {
+            close.map_or(open.span.end, |token| token.span.end)
+        };
+        Ok(Some(Expression::FullTextPredicate(FullTextPredicate {
+            kind,
+            target,
+            search: Box::new(search),
+            language,
+            span: Span::new(name.span.start, end)
+                .expect("full-text predicate tokens preserve order"),
+        })))
+    }
+
+    fn missing_full_text_name(&mut self) -> Name {
+        self.expected_token("full-text column name", self.current().span);
+        Name {
+            parts: Vec::new(),
+            span: self.current().span,
+        }
     }
 
     fn parse_match_expression(&mut self) -> Expression {
@@ -240,7 +400,8 @@ impl ParserState<'_> {
         };
         let mut branches = Vec::new();
         while self.take_keyword("WHEN").is_some() {
-            let Some(condition) = self.parse_expression(0)? else {
+            let condition = self.parse_expression(0)?;
+            let Some(condition) = condition else {
                 continue;
             };
             let _ = self.expect_keyword("THEN");
@@ -284,7 +445,7 @@ impl ParserState<'_> {
         let start = self.advance().span.start;
         let _ = self.expect_punctuation("(");
         let (expression, data_type, style) = if convert {
-            let data_type = self.parse_data_type()?;
+            let data_type = self.parse_data_type_child()?;
             let _ = self.expect_punctuation(",");
             let Some(expression) = self.parse_expression(0)? else {
                 return Ok(None);
@@ -300,7 +461,7 @@ impl ParserState<'_> {
                 return Ok(None);
             };
             let _ = self.expect_keyword("AS");
-            let data_type = self.parse_data_type()?;
+            let data_type = self.parse_data_type_child()?;
             (expression, data_type, None)
         };
         let end = self
@@ -318,6 +479,17 @@ impl ParserState<'_> {
 
     #[allow(clippy::too_many_lines)]
     pub(super) fn parse_data_type(&mut self) -> Result<DataType, EngineError> {
+        let data_type = self.parse_data_type_child()?;
+        for argument in &data_type.arguments {
+            if let Some(error) = expression_context_error(argument, ExpressionContext::Scalar) {
+                self.error(error.code, error.message, argument.span());
+            }
+        }
+        Ok(data_type)
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn parse_data_type_child(&mut self) -> Result<DataType, EngineError> {
         let Some(name) = self.parse_type_name() else {
             return Ok(DataType {
                 name: Name {
@@ -471,7 +643,34 @@ impl ParserState<'_> {
         })
     }
 
-    pub(super) fn parse_function(&mut self, name: Name) -> Result<Option<Expression>, EngineError> {
+    pub(super) fn parse_function(
+        &mut self,
+        name: Name,
+        context: FunctionContext,
+    ) -> Result<Option<Expression>, EngineError> {
+        if self.sql_server_version == tsql_model::SqlServerVersion::SqlServer2022 {
+            if let Some(contract) = sql_server_2025_function(&name) {
+                return Err(EngineError::Unsupported(match contract.display_name {
+                    "REGEXP_LIKE"
+                    | "REGEXP_REPLACE"
+                    | "REGEXP_SUBSTR"
+                    | "REGEXP_INSTR"
+                    | "REGEXP_COUNT"
+                    | "REGEXP_MATCHES"
+                    | "REGEXP_SPLIT_TO_TABLE" => "regular-expression function in SQL Server 2022",
+                    _ => "vector function in SQL Server 2022",
+                }));
+            }
+        }
+        if name.parts.len() == 1 && name.parts[0].text.eq_ignore_ascii_case("VECTOR_SEARCH") {
+            return Err(EngineError::Unsupported(
+                if self.sql_server_version == tsql_model::SqlServerVersion::SqlServer2022 {
+                    "vector function in SQL Server 2022"
+                } else {
+                    "VECTOR_SEARCH named-argument table-valued function"
+                },
+            ));
+        }
         let open = self.advance();
         let distinct = self.take_keyword("DISTINCT").is_some();
         let all = !distinct && self.take_keyword("ALL").is_some();
@@ -508,7 +707,11 @@ impl ParserState<'_> {
                 });
             }
         } else if !self.at_punctuation(")") {
-            while let Some(argument) = self.parse_expression(0)? {
+            loop {
+                let argument = self.parse_expression(0)?;
+                let Some(argument) = argument else {
+                    break;
+                };
                 arguments.push(argument);
                 if self.take_punctuation(",").is_none() {
                     break;
@@ -535,10 +738,22 @@ impl ParserState<'_> {
             function.over = Some(Box::new(self.parse_window_specification()?));
             function.span.end = function.over.as_ref().expect("OVER parsed").span.end;
         }
+        self.validate_function_children(&function, context);
         if function.span.start > function.name.span.start {
             function.span.start = function.name.span.start;
         }
         Ok(Some(Expression::Function(function)))
+    }
+
+    fn validate_function_children(&mut self, function: &FunctionCall, context: FunctionContext) {
+        if let Some(message) = function_contract_error(function, Some(context)) {
+            self.error(super::EXPECTED_TOKEN, message, function.span);
+        }
+        if context == FunctionContext::Table {
+            if let Some(error) = function_children_context_error(function) {
+                self.error(error.code, error.message, function.span);
+            }
+        }
     }
 
     fn parse_window_specification(&mut self) -> Result<WindowSpecification, EngineError> {
@@ -546,19 +761,22 @@ impl ParserState<'_> {
         let mut partition_by = Vec::new();
         if self.take_keyword("PARTITION").is_some() {
             let _ = self.expect_keyword("BY");
-            self.parse_expression_list(&mut partition_by)?;
+            self.parse_child_expression_list(&mut partition_by)?;
         }
         let mut order_by = Vec::new();
         if self.take_keyword("ORDER").is_some() {
             let _ = self.expect_keyword("BY");
-            self.parse_order_by_list(&mut order_by)?;
+            self.parse_child_order_by_list(&mut order_by)?;
         }
-        let rows =
-            if self.at_keyword("ROWS") || self.at_keyword("RANGE") || self.at_keyword("GROUPS") {
-                Some(self.parse_window_frame()?)
-            } else {
-                None
-            };
+        let rows = if self.at_keyword("ROWS") || self.at_keyword("RANGE") {
+            self.parse_window_frame()?
+        } else if self.take_keyword("GROUPS").is_some() {
+            return Err(EngineError::Unsupported(
+                "GROUPS window frames in SQL Server",
+            ));
+        } else {
+            None
+        };
         let close = self.expect_punctuation(")");
         let start = open.map_or(self.current().span.start, |token| token.span.start);
         let end = close
@@ -572,7 +790,7 @@ impl ParserState<'_> {
         })
     }
 
-    fn parse_window_frame(&mut self) -> Result<WindowFrame, EngineError> {
+    fn parse_window_frame(&mut self) -> Result<Option<WindowFrame>, EngineError> {
         let unit_token = self.advance();
         let unit = if Self::is_keyword(&unit_token, "ROWS") {
             WindowFrameUnit::Rows
@@ -582,66 +800,78 @@ impl ParserState<'_> {
             WindowFrameUnit::Groups
         };
         let end = if self.take_keyword("BETWEEN").is_some() {
-            let lower = self.parse_window_bound()?;
+            let Some(lower) = self.parse_window_bound()? else {
+                return Ok(None);
+            };
             let _ = self.expect_keyword("AND");
-            let upper = self.parse_window_bound()?;
+            let Some(upper) = self.parse_window_bound()? else {
+                return Ok(None);
+            };
             Some((lower, upper))
         } else {
             None
         };
-        let (start, end) = match end {
-            Some((lower, upper)) => (lower, Some(upper)),
-            None => (self.parse_window_bound()?, None),
+        let (start, end) = if let Some((lower, upper)) = end {
+            (lower, Some(upper))
+        } else {
+            let Some(bound) = self.parse_window_bound()? else {
+                return Ok(None);
+            };
+            (bound, None)
         };
         let end_span = end.as_ref().map_or(start.span(), WindowFrameBound::span);
-        Ok(WindowFrame {
+        Ok(Some(WindowFrame {
             unit,
             start,
             end,
             span: Span::new(unit_token.span.start, end_span.end)
                 .expect("window frame tokens preserve order"),
-        })
+        }))
     }
 
-    fn parse_window_bound(&mut self) -> Result<WindowFrameBound, EngineError> {
+    fn parse_window_bound(&mut self) -> Result<Option<WindowFrameBound>, EngineError> {
         if self.take_keyword("UNBOUNDED").is_some() {
             let start = self.previous_span();
             let direction = if self.take_keyword("PRECEDING").is_some() {
                 WindowFrameDirection::Preceding
+            } else if self.take_keyword("FOLLOWING").is_some() {
+                WindowFrameDirection::Following
             } else {
                 let _ = self.expect_keyword("FOLLOWING");
-                WindowFrameDirection::Following
+                return Ok(None);
             };
-            return Ok(WindowFrameBound::Unbounded {
+            return Ok(Some(WindowFrameBound::Unbounded {
                 direction,
                 span: span_between(start, self.previous_span()),
-            });
+            }));
         }
         if self.take_keyword("CURRENT").is_some() {
             let start = self.previous_span();
-            let _ = self.expect_keyword("ROW");
-            return Ok(WindowFrameBound::CurrentRow {
+            let Some(_) = self.expect_keyword("ROW") else {
+                return Ok(None);
+            };
+            return Ok(Some(WindowFrameBound::CurrentRow {
                 span: span_between(start, self.previous_span()),
-            });
+            }));
         }
         let Some(expression) = self.parse_expression(0)? else {
-            return Ok(WindowFrameBound::CurrentRow {
-                span: self.current().span,
-            });
+            return Ok(None);
         };
         let direction = if self.take_keyword("PRECEDING").is_some() {
             WindowFrameDirection::Preceding
+        } else if self.take_keyword("FOLLOWING").is_some() {
+            WindowFrameDirection::Following
         } else {
             let _ = self.expect_keyword("FOLLOWING");
-            WindowFrameDirection::Following
+            return Ok(None);
         };
         let end = self.previous_span();
         let expression_start = expression.span().start;
-        Ok(WindowFrameBound::Offset {
+        Ok(Some(WindowFrameBound::Offset {
             expression: Box::new(expression),
             direction,
             span: Span::new(expression_start, end.end).expect("bound tokens preserve order"),
-        })
+        }))
     }
 
     fn postfix_precedence(&self, _left: &Expression) -> Option<u8> {
@@ -678,13 +908,9 @@ impl ParserState<'_> {
         if self.take_keyword("AT").is_some() {
             let _ = self.expect_keyword("TIME");
             let _ = self.expect_keyword("ZONE");
-            let time_zone = self.parse_expression(80)?.unwrap_or_else(|| {
-                Expression::Literal(Literal {
-                    kind: LiteralKind::Null,
-                    text: "NULL".to_owned(),
-                    span: self.current().span,
-                })
-            });
+            let Some(time_zone) = self.parse_expression(80)? else {
+                return Ok(left);
+            };
             return Ok(Expression::AtTimeZone {
                 span: span_between(left.span(), time_zone.span()),
                 expression: Box::new(left),
@@ -695,13 +921,21 @@ impl ParserState<'_> {
         let start = left.span();
         if self.take_keyword("IS").is_some() {
             let not = self.take_keyword("NOT").is_some();
-            let value = self.parse_expression(26)?.unwrap_or_else(|| {
-                Expression::Literal(Literal {
-                    kind: LiteralKind::Null,
-                    text: "NULL".to_owned(),
-                    span: self.current().span,
-                })
-            });
+            if self.take_keyword("DISTINCT").is_some() {
+                let _ = self.expect_keyword("FROM");
+                let Some(right) = self.parse_expression(26)? else {
+                    return Ok(left);
+                };
+                return Ok(Expression::IsDistinctFrom {
+                    span: span_between(start, right.span()),
+                    left: Box::new(left),
+                    not,
+                    right: Box::new(right),
+                });
+            }
+            let Some(value) = self.parse_expression(26)? else {
+                return Ok(left);
+            };
             return Ok(Expression::Is {
                 span: span_between(start, value.span()),
                 expression: Box::new(left),
@@ -716,7 +950,7 @@ impl ParserState<'_> {
                 InValues::Subquery(Box::new(self.parse_select()?))
             } else {
                 let mut values = Vec::new();
-                self.parse_expression_list(&mut values)?;
+                self.parse_child_expression_list(&mut values)?;
                 InValues::Expressions(values)
             };
             let close = self.expect_punctuation(")");
@@ -732,21 +966,13 @@ impl ParserState<'_> {
             });
         }
         if self.take_keyword("BETWEEN").is_some() {
-            let lower = self.parse_expression(30)?.unwrap_or_else(|| {
-                Expression::Literal(Literal {
-                    kind: LiteralKind::Null,
-                    text: "NULL".to_owned(),
-                    span: self.current().span,
-                })
-            });
+            let Some(lower) = self.parse_expression(30)? else {
+                return Ok(left);
+            };
             let _ = self.expect_keyword("AND");
-            let upper = self.parse_expression(26)?.unwrap_or_else(|| {
-                Expression::Literal(Literal {
-                    kind: LiteralKind::Null,
-                    text: "NULL".to_owned(),
-                    span: self.current().span,
-                })
-            });
+            let Some(upper) = self.parse_expression(26)? else {
+                return Ok(left);
+            };
             return Ok(Expression::Between {
                 span: span_between(start, upper.span()),
                 expression: Box::new(left),
@@ -756,13 +982,9 @@ impl ParserState<'_> {
             });
         }
         if self.take_keyword("LIKE").is_some() {
-            let pattern = self.parse_expression(26)?.unwrap_or_else(|| {
-                Expression::Literal(Literal {
-                    kind: LiteralKind::Null,
-                    text: "NULL".to_owned(),
-                    span: self.current().span,
-                })
-            });
+            let Some(pattern) = self.parse_expression(26)? else {
+                return Ok(left);
+            };
             let escape = if self.take_keyword("ESCAPE").is_some() {
                 self.parse_expression(26)?
             } else {
@@ -804,7 +1026,6 @@ impl ParserState<'_> {
                 "&" => BinaryOperator::BitwiseAnd,
                 "|" => BinaryOperator::BitwiseOr,
                 "^" => BinaryOperator::BitwiseXor,
-                "->" => BinaryOperator::JsonExtract,
                 _ => return None,
             };
             let precedence = match operator {
@@ -817,9 +1038,11 @@ impl ParserState<'_> {
                 | BinaryOperator::GreaterOrEqual
                 | BinaryOperator::NotLess
                 | BinaryOperator::NotGreater => 30,
-                BinaryOperator::BitwiseAnd | BinaryOperator::JsonExtract => 35,
-                BinaryOperator::BitwiseOr | BinaryOperator::BitwiseXor => 34,
-                BinaryOperator::Add | BinaryOperator::Subtract => 40,
+                BinaryOperator::Add
+                | BinaryOperator::Subtract
+                | BinaryOperator::BitwiseAnd
+                | BinaryOperator::BitwiseOr
+                | BinaryOperator::BitwiseXor => 40,
                 BinaryOperator::Multiply | BinaryOperator::Divide | BinaryOperator::Modulo => 50,
             };
             Some((operator, precedence))
@@ -864,6 +1087,19 @@ impl ParserState<'_> {
     }
 
     pub(super) fn parse_expression_list(
+        &mut self,
+        destination: &mut Vec<Expression>,
+    ) -> Result<(), EngineError> {
+        while let Some(expression) = self.parse_scalar_expression(0)? {
+            destination.push(expression);
+            if self.take_punctuation(",").is_none() {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn parse_child_expression_list(
         &mut self,
         destination: &mut Vec<Expression>,
     ) -> Result<(), EngineError> {

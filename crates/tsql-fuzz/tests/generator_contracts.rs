@@ -7,7 +7,7 @@ use tsql_model::{
     Literal, LiteralKind, MergeAction, MergeMatchType, Name, SortDirection, Span,
     TableConstraintKind, TransactionAction, WaitForKind, WindowFrameBound, WindowFrameDirection,
 };
-use tsql_parser::{DdlObject, Script, Statement, TableElement, TsqlParser};
+use tsql_parser::{BinaryOperator, DdlObject, Script, Statement, TableElement, TsqlParser};
 
 fn assert_rejected(script: &Script, mutation: &str) {
     let parser = TsqlParser::default();
@@ -17,7 +17,6 @@ fn assert_rejected(script: &Script, mutation: &str) {
         "invalid AST mutation {mutation} was accepted"
     );
 }
-
 fn parse(sql: &str) -> Script {
     let parser = TsqlParser::default();
     let source = tsql_parser::Source::new("generator-contract", "mutation.sql", sql);
@@ -801,11 +800,19 @@ fn expression_boolean_variants_generate_all_supported_forms() {
             &(|expression: &mut Expression| {
                 let Expression::Case {
                     operand,
+                    branches,
                     else_result,
                     ..
                 } = expression
                 else {
                     panic!("expected CASE");
+                };
+                let literal = branches[0].condition.clone();
+                branches[0].condition = Expression::Binary {
+                    left: Box::new(literal.clone()),
+                    operator: BinaryOperator::Equal,
+                    right: Box::new(literal),
+                    span: branches[0].condition.span(),
                 };
                 *operand = None;
                 *else_result = None;
@@ -823,27 +830,36 @@ fn expression_boolean_variants_generate_all_supported_forms() {
             }),
         ),
         (
-            "SELECT 1 IS NOT NULL, 1 IN (1), 1 BETWEEN 0 AND 2, 1 LIKE 'x%' ESCAPE '!'",
+            "SELECT CASE WHEN 1 IS NOT NULL THEN 1 END, CASE WHEN 1 IN (1) THEN 1 END, CASE WHEN 1 BETWEEN 0 AND 2 THEN 1 END, CASE WHEN 1 LIKE 'x%' ESCAPE '!' THEN 1 END",
             &(|expression: &mut Expression| {
-                match expression {
+                let Expression::Case { branches, .. } = expression else {
+                    panic!("expected CASE");
+                };
+                let predicate = &mut branches[0].condition;
+                match predicate {
                     Expression::Is { not, .. }
                     | Expression::In { not, .. }
                     | Expression::Between { not, .. }
                     | Expression::Like { not, .. } => *not = !*not,
                     _ => panic!("expected predicate"),
                 }
-                if let Expression::Like { escape, .. } = expression {
+                if let Expression::Like { escape, .. } = predicate {
                     *escape = None;
                 }
             }),
         ),
         (
-            "SELECT NOT EXISTS (SELECT 1)",
+            "SELECT CASE WHEN NOT EXISTS (SELECT 1) THEN 1 END",
             &(|expression: &mut Expression| {
-                let expression = if let Expression::Unary { operand, .. } = expression {
+                let Expression::Case { branches, .. } = expression else {
+                    panic!("expected CASE");
+                };
+                let expression = if let Expression::Unary { operand, .. } =
+                    &mut branches[0].condition
+                {
                     operand.as_mut()
                 } else {
-                    expression
+                    &mut branches[0].condition
                 };
                 let Expression::Exists { not, .. } = expression else {
                     panic!("expected EXISTS");
@@ -1352,7 +1368,7 @@ fn count_expression_names(expression: &Expression) -> usize {
         | Expression::Match { .. } => 0,
         Expression::Unary { operand, .. } => count_expression_names(operand),
         Expression::Parenthesized { expression, .. } => count_expression_names(expression),
-        Expression::Binary { left, right, .. } => {
+        Expression::Binary { left, right, .. } | Expression::IsDistinctFrom { left, right, .. } => {
             count_expression_names(left) + count_expression_names(right)
         }
         Expression::Function(function) => {
@@ -1374,6 +1390,26 @@ fn count_expression_names(expression: &Expression) -> usize {
                     .flat_map(|window| &window.order_by)
                     .map(|item| count_expression_names(&item.expression))
                     .sum::<usize>()
+        }
+        Expression::FullTextPredicate(predicate) => {
+            let target_count = match &predicate.target {
+                tsql_parser::FullTextTarget::Column(column) => count_name(column),
+                tsql_parser::FullTextTarget::Columns(columns) => {
+                    columns.iter().map(count_name).sum()
+                }
+                tsql_parser::FullTextTarget::Wildcard(qualifier) => {
+                    qualifier.as_ref().map_or(0, count_name)
+                }
+                tsql_parser::FullTextTarget::Property { column, property } => {
+                    count_name(column) + count_expression_names(property)
+                }
+            };
+            target_count
+                + count_expression_names(&predicate.search)
+                + predicate
+                    .language
+                    .as_deref()
+                    .map_or(0, count_expression_names)
         }
         Expression::Case {
             operand,
@@ -2122,7 +2158,7 @@ fn invalidate_expression_name(expression: &mut Expression, target: &mut usize) -
             expression: operand,
             ..
         } => invalidate_expression_name(operand, target),
-        Expression::Binary { left, right, .. } => {
+        Expression::Binary { left, right, .. } | Expression::IsDistinctFrom { left, right, .. } => {
             invalidate_expression_name(left, target) || invalidate_expression_name(right, target)
         }
         Expression::Function(function) => {
@@ -2141,6 +2177,26 @@ fn invalidate_expression_name(expression: &mut Expression, target: &mut usize) -
                     .iter_mut()
                     .flat_map(|window| &mut window.order_by)
                     .any(|item| invalidate_expression_name(&mut item.expression, target))
+        }
+        Expression::FullTextPredicate(predicate) => {
+            let target_invalid = match &mut predicate.target {
+                tsql_parser::FullTextTarget::Column(column) => take(column, target),
+                tsql_parser::FullTextTarget::Columns(columns) => {
+                    columns.iter_mut().any(|column| take(column, target))
+                }
+                tsql_parser::FullTextTarget::Wildcard(qualifier) => qualifier
+                    .iter_mut()
+                    .any(|qualifier| take(qualifier, target)),
+                tsql_parser::FullTextTarget::Property { column, property } => {
+                    take(column, target) || invalidate_expression_name(property, target)
+                }
+            };
+            target_invalid
+                || invalidate_expression_name(&mut predicate.search, target)
+                || predicate
+                    .language
+                    .iter_mut()
+                    .any(|language| invalidate_expression_name(language, target))
         }
         Expression::Case {
             operand,

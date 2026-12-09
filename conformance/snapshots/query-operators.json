@@ -6,8 +6,8 @@
     "case_id": "query-operators",
     "dialect": "sqlserver-2025",
     "expected_acceptance": "accepted",
-    "source_sha256": "155e8b7b25cd30992a2bcfef825c65ee904bc3da431806bf494e16f72b4cdf86",
-    "observation_sha256": "945f351edbadb230a70f05724016a57948669bf163ec3828bd7fbe88c06606d8",
+    "source_sha256": "535d2a57051736a67a002e302b61a3fff26f27ceb502e8e493f3778468f22ddb",
+    "observation_sha256": "5e5eff8ebd8e295df513a1ae2abf9bb19447eace8672e44f4f7a03565acdb8ad",
     "corpus_revision": "2026.12.6",
     "normalizer_revision": "public-neutral-normalizer-v5",
     "generated_at_utc": "2026-12-06T00:00:00Z",
@@ -229,95 +229,150 @@
                 },
                 {
                   "expression": {
-                    "kind": "binary",
-                    "left": {
-                      "kind": "name",
-                      "name": {
-                        "parts": [
-                          {
-                            "text": "a",
-                            "span": {
-                              "start": 53,
-                              "end": 54
+                    "kind": "case",
+                    "operand": null,
+                    "branches": [
+                      {
+                        "condition": {
+                          "kind": "binary",
+                          "left": {
+                            "kind": "name",
+                            "name": {
+                              "parts": [
+                                {
+                                  "text": "a",
+                                  "span": {
+                                    "start": 70,
+                                    "end": 71
+                                  }
+                                }
+                              ],
+                              "span": {
+                                "start": 70,
+                                "end": 71
+                              }
                             }
+                          },
+                          "operator": "NotLess",
+                          "right": {
+                            "kind": "name",
+                            "name": {
+                              "parts": [
+                                {
+                                  "text": "b",
+                                  "span": {
+                                    "start": 75,
+                                    "end": 76
+                                  }
+                                }
+                              ],
+                              "span": {
+                                "start": 75,
+                                "end": 76
+                              }
+                            }
+                          },
+                          "span": {
+                            "start": 70,
+                            "end": 76
                           }
-                        ],
+                        },
+                        "result": {
+                          "kind": "literal",
+                          "literal_kind": "Number",
+                          "text": "1",
+                          "span": {
+                            "start": 82,
+                            "end": 83
+                          }
+                        },
                         "span": {
-                          "start": 53,
-                          "end": 54
+                          "start": 70,
+                          "end": 83
                         }
                       }
-                    },
-                    "operator": "NotLess",
-                    "right": {
-                      "kind": "name",
-                      "name": {
-                        "parts": [
-                          {
-                            "text": "b",
-                            "span": {
-                              "start": 58,
-                              "end": 59
-                            }
-                          }
-                        ],
-                        "span": {
-                          "start": 58,
-                          "end": 59
-                        }
+                    ],
+                    "else_result": {
+                      "kind": "literal",
+                      "literal_kind": "Number",
+                      "text": "0",
+                      "span": {
+                        "start": 89,
+                        "end": 90
                       }
                     },
                     "span": {
-                      "start": 53,
-                      "end": 59
+                      "start": 60,
+                      "end": 94
                     }
                   },
                   "alias": null,
                   "span": {
-                    "start": 53,
-                    "end": 59
+                    "start": 60,
+                    "end": 94
                   }
                 },
                 {
                   "expression": {
-                    "kind": "binary",
-                    "left": {
-                      "kind": "name",
+                    "kind": "function",
+                    "function": {
                       "name": {
                         "parts": [
                           {
-                            "text": "payload",
+                            "text": "JSON_VALUE",
                             "span": {
-                              "start": 61,
-                              "end": 68
+                              "start": 103,
+                              "end": 113
                             }
                           }
                         ],
                         "span": {
-                          "start": 61,
-                          "end": 68
+                          "start": 103,
+                          "end": 113
                         }
-                      }
-                    },
-                    "operator": "JsonExtract",
-                    "right": {
-                      "kind": "literal",
-                      "literal_kind": "String",
-                      "text": "'$.name'",
+                      },
+                      "arguments": [
+                        {
+                          "kind": "name",
+                          "name": {
+                            "parts": [
+                              {
+                                "text": "payload",
+                                "span": {
+                                  "start": 114,
+                                  "end": 121
+                                }
+                              }
+                            ],
+                            "span": {
+                              "start": 114,
+                              "end": 121
+                            }
+                          }
+                        },
+                        {
+                          "kind": "literal",
+                          "literal_kind": "String",
+                          "text": "'$.name'",
+                          "span": {
+                            "start": 123,
+                            "end": 131
+                          }
+                        }
+                      ],
+                      "all": false,
+                      "distinct": false,
+                      "over": null,
                       "span": {
-                        "start": 72,
-                        "end": 80
+                        "start": 103,
+                        "end": 132
                       }
-                    },
-                    "span": {
-                      "start": 61,
-                      "end": 80
                     }
                   },
                   "alias": null,
                   "span": {
-                    "start": 61,
-                    "end": 80
+                    "start": 103,
+                    "end": 132
                   }
                 }
               ],
@@ -330,41 +385,41 @@
                       {
                         "text": "dbo",
                         "span": {
-                          "start": 86,
-                          "end": 89
+                          "start": 138,
+                          "end": 141
                         }
                       },
                       {
                         "text": "items",
                         "span": {
-                          "start": 90,
-                          "end": 95
+                          "start": 142,
+                          "end": 147
                         }
                       }
                     ],
                     "span": {
-                      "start": 86,
-                      "end": 95
+                      "start": 138,
+                      "end": 147
                     }
                   },
                   "alias": {
                     "name": {
                       "text": "t",
                       "span": {
-                        "start": 96,
-                        "end": 97
+                        "start": 148,
+                        "end": 149
                       }
                     },
                     "explicit": false,
                     "span": {
-                      "start": 96,
-                      "end": 97
+                      "start": 148,
+                      "end": 149
                     }
                   },
                   "hints": [],
                   "span": {
-                    "start": 96,
-                    "end": 97
+                    "start": 148,
+                    "end": 149
                   }
                 }
               ],
@@ -378,27 +433,27 @@
               "option": [],
               "span": {
                 "start": 0,
-                "end": 97
+                "end": 149
               }
             },
             {
               "kind": "empty",
               "span": {
-                "start": 97,
-                "end": 98
+                "start": 149,
+                "end": 150
               }
             }
           ],
           "separator": null,
           "span": {
             "start": 0,
-            "end": 99
+            "end": 151
           }
         }
       ],
       "span": {
         "start": 0,
-        "end": 99
+        "end": 151
       }
     },
     "tokens": [
@@ -613,87 +668,58 @@
         "leading_trivia": []
       },
       {
-        "kind": "Identifier",
-        "text": "a",
-        "start": 53,
-        "end": 54,
+        "kind": "Keyword",
+        "text": "CASE",
+        "start": 60,
+        "end": 64,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 52,
+            "end": 53
+          },
+          {
+            "kind": "Whitespace",
+            "text": "       ",
+            "start": 53,
+            "end": 60
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WHEN",
+        "start": 65,
+        "end": 69,
         "leading_trivia": [
           {
             "kind": "Whitespace",
             "text": " ",
-            "start": 52,
-            "end": 53
+            "start": 64,
+            "end": 65
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "a",
+        "start": 70,
+        "end": 71,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 69,
+            "end": 70
           }
         ]
       },
       {
         "kind": "Operator",
         "text": "!<",
-        "start": 55,
-        "end": 57,
-        "leading_trivia": [
-          {
-            "kind": "Whitespace",
-            "text": " ",
-            "start": 54,
-            "end": 55
-          }
-        ]
-      },
-      {
-        "kind": "Identifier",
-        "text": "b",
-        "start": 58,
-        "end": 59,
-        "leading_trivia": [
-          {
-            "kind": "Whitespace",
-            "text": " ",
-            "start": 57,
-            "end": 58
-          }
-        ]
-      },
-      {
-        "kind": "Punctuation",
-        "text": ",",
-        "start": 59,
-        "end": 60,
-        "leading_trivia": []
-      },
-      {
-        "kind": "Identifier",
-        "text": "payload",
-        "start": 61,
-        "end": 68,
-        "leading_trivia": [
-          {
-            "kind": "Whitespace",
-            "text": " ",
-            "start": 60,
-            "end": 61
-          }
-        ]
-      },
-      {
-        "kind": "Operator",
-        "text": "->",
-        "start": 69,
-        "end": 71,
-        "leading_trivia": [
-          {
-            "kind": "Whitespace",
-            "text": " ",
-            "start": 68,
-            "end": 69
-          }
-        ]
-      },
-      {
-        "kind": "StringLiteral",
-        "text": "'$.name'",
         "start": 72,
-        "end": 80,
+        "end": 74,
         "leading_trivia": [
           {
             "kind": "Whitespace",
@@ -704,79 +730,232 @@
         ]
       },
       {
-        "kind": "Keyword",
-        "text": "FROM",
-        "start": 81,
-        "end": 85,
+        "kind": "Identifier",
+        "text": "b",
+        "start": 75,
+        "end": 76,
         "leading_trivia": [
           {
             "kind": "Whitespace",
             "text": " ",
-            "start": 80,
-            "end": 81
+            "start": 74,
+            "end": 75
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "THEN",
+        "start": 77,
+        "end": 81,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 76,
+            "end": 77
+          }
+        ]
+      },
+      {
+        "kind": "Number",
+        "text": "1",
+        "start": 82,
+        "end": 83,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 81,
+            "end": 82
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "ELSE",
+        "start": 84,
+        "end": 88,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 83,
+            "end": 84
+          }
+        ]
+      },
+      {
+        "kind": "Number",
+        "text": "0",
+        "start": 89,
+        "end": 90,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 88,
+            "end": 89
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "END",
+        "start": 91,
+        "end": 94,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 90,
+            "end": 91
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 94,
+        "end": 95,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "JSON_VALUE",
+        "start": 103,
+        "end": 113,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 95,
+            "end": 96
+          },
+          {
+            "kind": "Whitespace",
+            "text": "       ",
+            "start": 96,
+            "end": 103
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 113,
+        "end": 114,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "payload",
+        "start": 114,
+        "end": 121,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 121,
+        "end": 122,
+        "leading_trivia": []
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "'$.name'",
+        "start": 123,
+        "end": 131,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 122,
+            "end": 123
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 131,
+        "end": 132,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "FROM",
+        "start": 133,
+        "end": 137,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 132,
+            "end": 133
           }
         ]
       },
       {
         "kind": "Identifier",
         "text": "dbo",
-        "start": 86,
-        "end": 89,
+        "start": 138,
+        "end": 141,
         "leading_trivia": [
           {
             "kind": "Whitespace",
             "text": " ",
-            "start": 85,
-            "end": 86
+            "start": 137,
+            "end": 138
           }
         ]
       },
       {
         "kind": "Punctuation",
         "text": ".",
-        "start": 89,
-        "end": 90,
+        "start": 141,
+        "end": 142,
         "leading_trivia": []
       },
       {
         "kind": "Identifier",
         "text": "items",
-        "start": 90,
-        "end": 95,
+        "start": 142,
+        "end": 147,
         "leading_trivia": []
       },
       {
         "kind": "Identifier",
         "text": "t",
-        "start": 96,
-        "end": 97,
+        "start": 148,
+        "end": 149,
         "leading_trivia": [
           {
             "kind": "Whitespace",
             "text": " ",
-            "start": 95,
-            "end": 96
+            "start": 147,
+            "end": 148
           }
         ]
       },
       {
         "kind": "Punctuation",
         "text": ";",
-        "start": 97,
-        "end": 98,
+        "start": 149,
+        "end": 150,
         "leading_trivia": []
       },
       {
         "kind": "Eof",
         "text": "",
-        "start": 99,
-        "end": 99,
+        "start": 151,
+        "end": 151,
         "leading_trivia": [
           {
             "kind": "Newline",
             "text": "\n",
-            "start": 98,
-            "end": 99
+            "start": 150,
+            "end": 151
           }
         ]
       }

@@ -1,4 +1,4 @@
-use tsql_api::{EngineError, Generator};
+use tsql_api::{walk_script, AstVisitor, EngineError, Generator};
 use tsql_model::{
     Alias, Assignment, AssignmentOperator, Batch, BinaryOperator, ColumnDefinition, CursorAction,
     CursorOption, CursorStatement, CursorType, DdlAction, DdlObject, DdlOption, DdlStatement,
@@ -13,6 +13,8 @@ use tsql_model::{
     UnaryOperator, UpdateStatement, ViewDefinition, WaitForKind, WindowFrameBound,
     WindowFrameDirection, WindowFrameUnit, WindowSpecification, WithClause,
 };
+
+use crate::parser::validation::{expression_context_error, ExpressionContext, FunctionContext};
 
 macro_rules! try_render {
     ($expression:expr) => {
@@ -40,16 +42,94 @@ impl Generator for HandwrittenGenerator {
 
     fn generate(&self, script: &Script, dialect: &Dialect) -> Result<String, EngineError> {
         crate::parser::validate_dialect(dialect)?;
+        validate_expression_features(script, dialect)?;
         let mut output = String::new();
         for batch in &script.batches {
             let rendered = render_batch(batch)?;
             if !output.is_empty() && !rendered.is_empty() {
                 output.push('\n');
             }
+
             output.push_str(&rendered);
         }
         Ok(output)
     }
+}
+
+fn validate_expression_features(script: &Script, dialect: &Dialect) -> Result<(), EngineError> {
+    struct Validator {
+        version: tsql_model::SqlServerVersion,
+        error: Option<EngineError>,
+    }
+
+    impl AstVisitor for Validator {
+        fn visit_data_type(&mut self, data_type: &tsql_model::DataType) {
+            if self.version == tsql_model::SqlServerVersion::SqlServer2022
+                && data_type.name.parts.last().is_some_and(|part| {
+                    part.text.eq_ignore_ascii_case("JSON")
+                        || part.text.eq_ignore_ascii_case("VECTOR")
+                })
+            {
+                self.error = Some(EngineError::Unsupported(
+                    "native JSON or VECTOR data type in SQL Server 2022",
+                ));
+            }
+        }
+
+        fn visit_function_call(&mut self, function: &FunctionCall) {
+            if self.error.is_some() {
+                return;
+            }
+            if function.name.parts.len() == 1
+                && function.name.parts[0]
+                    .text
+                    .eq_ignore_ascii_case("VECTOR_SEARCH")
+            {
+                self.error = Some(EngineError::Unsupported(
+                    if self.version == tsql_model::SqlServerVersion::SqlServer2022 {
+                        "vector function in SQL Server 2022"
+                    } else {
+                        "VECTOR_SEARCH named-argument table-valued function"
+                    },
+                ));
+                return;
+            }
+            if self.version == tsql_model::SqlServerVersion::SqlServer2022 {
+                if let Some(contract) =
+                    crate::parser::validation::sql_server_2025_function(&function.name)
+                {
+                    self.error = Some(EngineError::Unsupported(
+                        if contract.display_name.starts_with("REGEXP_") {
+                            "regular-expression function in SQL Server 2022"
+                        } else {
+                            "vector function in SQL Server 2022"
+                        },
+                    ));
+                    return;
+                }
+            }
+            if let Some(message) =
+                crate::parser::validation::function_contract_error(function, None)
+            {
+                self.error = Some(EngineError::InvalidInput(message));
+            }
+        }
+
+        fn visit_window_frame(&mut self, frame: &tsql_model::WindowFrame) {
+            if self.error.is_none() && frame.unit == WindowFrameUnit::Groups {
+                self.error = Some(EngineError::Unsupported(
+                    "GROUPS window frames in SQL Server",
+                ));
+            }
+        }
+    }
+
+    let mut validator = Validator {
+        version: dialect.sql_server_version,
+        error: None,
+    };
+    walk_script(&mut validator, script);
+    validator.error.map_or(Ok(()), Err)
 }
 
 fn render_batch(batch: &Batch) -> Result<String, EngineError> {
@@ -157,7 +237,7 @@ fn render_statement(statement: &Statement) -> Result<String, EngineError> {
         Statement::If(statement) => {
             let mut output = format!(
                 "IF {} {}",
-                render_expression(&statement.condition, 0)?,
+                render_predicate_expression(&statement.condition)?,
                 render_statement(&statement.then_branch)?
             );
             if let Some(otherwise) = &statement.else_branch {
@@ -168,7 +248,7 @@ fn render_statement(statement: &Statement) -> Result<String, EngineError> {
         }
         Statement::While(statement) => Ok(format!(
             "WHILE {} {}",
-            render_expression(&statement.condition, 0)?,
+            render_predicate_expression(&statement.condition)?,
             render_statement(&statement.body)?
         )),
         Statement::Break { .. } => Ok("BREAK".to_owned()),
@@ -634,7 +714,7 @@ fn render_constraint(constraint: &TableConstraint) -> Result<String, EngineError
                 output.push_str(" NOT FOR REPLICATION");
             }
             output.push_str(" (");
-            output.push_str(&try_render!(render_expression(expression, 0)));
+            output.push_str(&try_render!(render_predicate_expression(expression)));
             output.push(')');
         }
         TableConstraintKind::Default { expression, column } => {
@@ -702,7 +782,7 @@ fn render_index(action: &str, index: &IndexDefinition) -> Result<String, EngineE
     }
     if let Some(predicate) = &index.predicate {
         output.push_str(" WHERE ");
-        output.push_str(&try_render!(render_expression(predicate, 0)));
+        output.push_str(&try_render!(render_predicate_expression(predicate)));
     }
     if let Some(operation) = index.operation {
         output.push(' ');
@@ -1116,6 +1196,15 @@ fn render_declare(statement: &tsql_model::DeclareStatement) -> Result<String, En
 }
 
 fn render_data_type(data_type: &tsql_model::DataType) -> Result<String, EngineError> {
+    for argument in &data_type.arguments {
+        if let Some(error) = expression_context_error(argument, ExpressionContext::Scalar) {
+            return Err(EngineError::InvalidInput(error.message));
+        }
+    }
+    render_data_type_validated(data_type)
+}
+
+fn render_data_type_validated(data_type: &tsql_model::DataType) -> Result<String, EngineError> {
     let mut output = try_render!(render_name(&data_type.name));
     let xml = data_type
         .name
@@ -1145,7 +1234,11 @@ fn render_data_type(data_type: &tsql_model::DataType) -> Result<String, EngineEr
             if index != 0 {
                 output.push_str(", ");
             }
-            output.push_str(&try_render!(render_expression(argument, 0)));
+            output.push_str(&try_render!(render_expression_validated(
+                argument,
+                0,
+                ExpressionContext::Scalar,
+            )));
         }
         output.push(')');
     }
@@ -1409,7 +1502,7 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
     }
     if let Some(predicate) = &statement.where_clause {
         output.push_str(" WHERE ");
-        output.push_str(&try_render!(render_expression(predicate, 0)));
+        output.push_str(&try_render!(render_predicate_expression(predicate)));
     }
     if !statement.group_by.is_empty() {
         output.push_str(" GROUP BY ");
@@ -1422,7 +1515,7 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
     }
     if let Some(having) = &statement.having {
         output.push_str(" HAVING ");
-        output.push_str(&try_render!(render_expression(having, 0)));
+        output.push_str(&try_render!(render_predicate_expression(having)));
     }
     for operand in &statement.set_operands {
         output.push(' ');
@@ -1636,7 +1729,7 @@ fn render_merge(statement: &MergeStatement) -> Result<String, EngineError> {
     output.push_str(" USING ");
     output.push_str(&try_render!(render_from_source(&statement.source)));
     output.push_str(" ON ");
-    output.push_str(&try_render!(render_expression(&statement.on, 0)));
+    output.push_str(&try_render!(render_predicate_expression(&statement.on)));
     for when in &statement.when_clauses {
         output.push_str(match when.match_type {
             MergeMatchType::Matched => " WHEN MATCHED",
@@ -1645,7 +1738,7 @@ fn render_merge(statement: &MergeStatement) -> Result<String, EngineError> {
         });
         if let Some(condition) = &when.condition {
             output.push_str(" AND ");
-            output.push_str(&try_render!(render_expression(condition, 0)));
+            output.push_str(&try_render!(render_predicate_expression(condition)));
         }
         output.push_str(" THEN ");
         try_render!(render_merge_action(
@@ -1805,7 +1898,7 @@ fn render_dml_tail(
     }
     if let Some(predicate) = where_clause {
         output.push_str(" WHERE ");
-        output.push_str(&render_expression(predicate, 0)?);
+        output.push_str(&render_predicate_expression(predicate)?);
     }
     if !option.is_empty() {
         output.push_str(" OPTION (");
@@ -1983,7 +2076,7 @@ fn render_from_source(source: &FromSource) -> Result<String, EngineError> {
             schema,
             ..
         } => {
-            let mut output = render_function(function)?;
+            let mut output = render_function(function, FunctionContext::Table)?;
             if !schema.is_empty() {
                 output.push_str(" WITH (");
                 output.push_str(
@@ -2068,7 +2161,7 @@ fn render_from_source(source: &FromSource) -> Result<String, EngineError> {
                 match condition {
                     JoinCondition::On(expression) => {
                         output.push_str(" ON ");
-                        output.push_str(&render_expression(expression, 0)?);
+                        output.push_str(&render_predicate_expression(expression)?);
                     }
                     JoinCondition::Using(names) => {
                         if names.is_empty() {
@@ -2186,6 +2279,25 @@ fn render_expression(
     expression: &Expression,
     parent_precedence: u8,
 ) -> Result<String, EngineError> {
+    if let Some(error) = expression_context_error(expression, ExpressionContext::Scalar) {
+        return Err(EngineError::InvalidInput(error.message));
+    }
+    render_expression_validated(expression, parent_precedence, ExpressionContext::Scalar)
+}
+
+fn render_predicate_expression(expression: &Expression) -> Result<String, EngineError> {
+    if let Some(error) = expression_context_error(expression, ExpressionContext::Predicate) {
+        return Err(EngineError::InvalidInput(error.message));
+    }
+    render_expression_validated(expression, 0, ExpressionContext::Predicate)
+}
+
+#[allow(clippy::only_used_in_recursion, clippy::too_many_lines)]
+fn render_expression_validated(
+    expression: &Expression,
+    parent_precedence: u8,
+    context: ExpressionContext,
+) -> Result<String, EngineError> {
     let (precedence, output) = match expression {
         Expression::Literal(literal) => (100, render_literal(literal)),
         Expression::Name(name) => (100, render_name(name)?),
@@ -2201,11 +2313,27 @@ fn render_expression(
         Expression::Unary {
             operator, operand, ..
         } => (
-            60,
+            if *operator == UnaryOperator::Not {
+                25
+            } else {
+                60
+            },
             format!(
                 "{} {}",
                 unary_text(*operator),
-                render_expression(operand, 60)?
+                render_expression_validated(
+                    operand,
+                    if *operator == UnaryOperator::Not {
+                        25
+                    } else {
+                        60
+                    },
+                    if *operator == UnaryOperator::Not {
+                        ExpressionContext::Predicate
+                    } else {
+                        ExpressionContext::Scalar
+                    },
+                )?
             ),
         ),
         Expression::Binary {
@@ -2219,16 +2347,101 @@ fn render_expression(
                 precedence,
                 format!(
                     "{} {} {}",
-                    render_expression(left, precedence)?,
+                    render_expression_validated(
+                        left,
+                        precedence,
+                        if matches!(operator, BinaryOperator::Or | BinaryOperator::And) {
+                            ExpressionContext::Predicate
+                        } else {
+                            ExpressionContext::Scalar
+                        },
+                    )?,
                     binary_text(*operator),
-                    render_expression(right, precedence.saturating_add(1))?
+                    render_expression_validated(
+                        right,
+                        precedence.saturating_add(1),
+                        if matches!(operator, BinaryOperator::Or | BinaryOperator::And) {
+                            ExpressionContext::Predicate
+                        } else {
+                            ExpressionContext::Scalar
+                        },
+                    )?
                 ),
             )
         }
-        Expression::Parenthesized { expression, .. } => {
-            (100, format!("({})", render_expression(expression, 0)?))
+        Expression::Parenthesized { expression, .. } => (
+            100,
+            format!("({})", render_expression_validated(expression, 0, context)?),
+        ),
+        Expression::Function(function) => (
+            100,
+            render_function_validated(function, FunctionContext::Scalar)?,
+        ),
+        Expression::FullTextPredicate(predicate) => {
+            let mut output = match predicate.kind {
+                tsql_model::FullTextPredicateKind::Contains => "CONTAINS(".to_owned(),
+                tsql_model::FullTextPredicateKind::FreeText => "FREETEXT(".to_owned(),
+            };
+            match &predicate.target {
+                tsql_model::FullTextTarget::Column(column) => {
+                    output.push_str(&render_name(column)?);
+                }
+                tsql_model::FullTextTarget::Columns(columns) => {
+                    if columns.len() < 2 {
+                        return Err(EngineError::InvalidInput(
+                            "full-text column list requires at least two columns".to_owned(),
+                        ));
+                    }
+                    output.push('(');
+                    for (index, column) in columns.iter().enumerate() {
+                        if index != 0 {
+                            output.push_str(", ");
+                        }
+                        output.push_str(&render_name(column)?);
+                    }
+                    output.push(')');
+                }
+                tsql_model::FullTextTarget::Wildcard(qualifier) => {
+                    if let Some(qualifier) = qualifier {
+                        output.push_str(&render_name(qualifier)?);
+                        output.push('.');
+                    }
+                    output.push('*');
+                }
+                tsql_model::FullTextTarget::Property { column, property } => {
+                    if predicate.kind != tsql_model::FullTextPredicateKind::Contains {
+                        return Err(EngineError::InvalidInput(
+                            "FREETEXT does not support PROPERTY targets".to_owned(),
+                        ));
+                    }
+                    output.push_str("PROPERTY(");
+                    output.push_str(&render_name(column)?);
+                    output.push_str(", ");
+                    output.push_str(&render_expression_validated(
+                        property,
+                        0,
+                        ExpressionContext::Scalar,
+                    )?);
+                    output.push(')');
+                }
+            }
+            output.push_str(", ");
+            output.push_str(&render_expression_validated(
+                &predicate.search,
+                0,
+                ExpressionContext::Scalar,
+            )?);
+            if let Some(language) = &predicate.language {
+                output.push_str(", LANGUAGE ");
+                output.push_str(&render_expression_validated(
+                    language,
+                    0,
+                    ExpressionContext::Scalar,
+                )?);
+            }
+            output.push(')');
+            (25, output)
         }
-        Expression::Function(function) => (100, render_function(function)?),
         Expression::Case {
             operand,
             branches,
@@ -2243,17 +2456,41 @@ fn render_expression(
             let mut output = String::from("CASE");
             if let Some(operand) = operand {
                 output.push(' ');
-                output.push_str(&render_expression(operand, 0)?);
+                output.push_str(&render_expression_validated(
+                    operand,
+                    0,
+                    ExpressionContext::Scalar,
+                )?);
             }
             for branch in branches {
                 output.push_str(" WHEN ");
-                output.push_str(&render_expression(&branch.condition, 0)?);
+                if operand.is_some() {
+                    output.push_str(&render_expression_validated(
+                        &branch.condition,
+                        0,
+                        ExpressionContext::Scalar,
+                    )?);
+                } else {
+                    output.push_str(&render_expression_validated(
+                        &branch.condition,
+                        0,
+                        ExpressionContext::Predicate,
+                    )?);
+                }
                 output.push_str(" THEN ");
-                output.push_str(&render_expression(&branch.result, 0)?);
+                output.push_str(&render_expression_validated(
+                    &branch.result,
+                    0,
+                    ExpressionContext::Scalar,
+                )?);
             }
             if let Some(result) = else_result {
                 output.push_str(" ELSE ");
-                output.push_str(&render_expression(result, 0)?);
+                output.push_str(&render_expression_validated(
+                    result,
+                    0,
+                    ExpressionContext::Scalar,
+                )?);
             }
             output.push_str(" END");
             (100, output)
@@ -2265,26 +2502,28 @@ fn render_expression(
                 output = output.replacen("CONVERT", "TRY_CONVERT", 1);
             }
             if !cast.convert {
-                output.push_str(&render_expression(&cast.expression, 0)?);
+                output.push_str(&render_expression_validated(
+                    &cast.expression,
+                    0,
+                    ExpressionContext::Scalar,
+                )?);
                 output.push_str(" AS ");
             }
-            output.push_str(&render_name(&cast.data_type.name)?);
-            if !cast.data_type.arguments.is_empty() {
-                output.push('(');
-                for (index, argument) in cast.data_type.arguments.iter().enumerate() {
-                    if index != 0 {
-                        output.push_str(", ");
-                    }
-                    output.push_str(&render_expression(argument, 0)?);
-                }
-                output.push(')');
-            }
+            output.push_str(&render_data_type_validated(&cast.data_type)?);
             if cast.convert {
                 output.push_str(", ");
-                output.push_str(&render_expression(&cast.expression, 0)?);
+                output.push_str(&render_expression_validated(
+                    &cast.expression,
+                    0,
+                    ExpressionContext::Scalar,
+                )?);
                 if let Some(style) = &cast.style {
                     output.push_str(", ");
-                    output.push_str(&render_expression(style, 0)?);
+                    output.push_str(&render_expression_validated(
+                        style,
+                        0,
+                        ExpressionContext::Scalar,
+                    )?);
                 }
             }
             output.push(')');
@@ -2299,9 +2538,20 @@ fn render_expression(
             25,
             format!(
                 "{} IS {}{}",
-                render_expression(expression, 25)?,
+                render_expression_validated(expression, 25, ExpressionContext::Scalar)?,
                 if *not { "NOT " } else { "" },
-                render_expression(value, 26)?
+                render_expression_validated(value, 26, ExpressionContext::Scalar)?
+            ),
+        ),
+        Expression::IsDistinctFrom {
+            left, not, right, ..
+        } => (
+            25,
+            format!(
+                "{} IS {}DISTINCT FROM {}",
+                render_expression_validated(left, 25, ExpressionContext::Scalar)?,
+                if *not { "NOT " } else { "" },
+                render_expression_validated(right, 26, ExpressionContext::Scalar)?
             ),
         ),
         Expression::In {
@@ -2312,7 +2562,7 @@ fn render_expression(
         } => {
             let mut output = format!(
                 "{} {}IN (",
-                render_expression(expression, 25)?,
+                render_expression_validated(expression, 25, ExpressionContext::Scalar)?,
                 if *not { "NOT " } else { "" }
             );
             match values {
@@ -2326,7 +2576,11 @@ fn render_expression(
                         if index != 0 {
                             output.push_str(", ");
                         }
-                        output.push_str(&render_expression(value, 0)?);
+                        output.push_str(&render_expression_validated(
+                            value,
+                            0,
+                            ExpressionContext::Scalar,
+                        )?);
                     }
                 }
                 InValues::Subquery(query) => output.push_str(&render_select(query)?),
@@ -2344,10 +2598,10 @@ fn render_expression(
             25,
             format!(
                 "{} {}BETWEEN {} AND {}",
-                render_expression(expression, 25)?,
+                render_expression_validated(expression, 25, ExpressionContext::Scalar)?,
                 if *not { "NOT " } else { "" },
-                render_expression(lower, 30)?,
-                render_expression(upper, 26)?
+                render_expression_validated(lower, 30, ExpressionContext::Scalar)?,
+                render_expression_validated(upper, 26, ExpressionContext::Scalar)?
             ),
         ),
         Expression::Like {
@@ -2359,13 +2613,17 @@ fn render_expression(
         } => {
             let mut output = format!(
                 "{} {}LIKE {}",
-                render_expression(expression, 25)?,
+                render_expression_validated(expression, 25, ExpressionContext::Scalar)?,
                 if *not { "NOT " } else { "" },
-                render_expression(pattern, 26)?
+                render_expression_validated(pattern, 26, ExpressionContext::Scalar)?
             );
             if let Some(escape) = escape {
                 output.push_str(" ESCAPE ");
-                output.push_str(&render_expression(escape, 26)?);
+                output.push_str(&render_expression_validated(
+                    escape,
+                    26,
+                    ExpressionContext::Scalar,
+                )?);
             }
             (25, output)
         }
@@ -2385,7 +2643,7 @@ fn render_expression(
             80,
             format!(
                 "{} COLLATE {}",
-                render_expression(expression, 80)?,
+                render_expression_validated(expression, 80, ExpressionContext::Scalar)?,
                 render_name(collation)?
             ),
         ),
@@ -2397,8 +2655,8 @@ fn render_expression(
             80,
             format!(
                 "{} AT TIME ZONE {}",
-                render_expression(expression, 80)?,
-                render_expression(time_zone, 80)?
+                render_expression_validated(expression, 80, ExpressionContext::Scalar)?,
+                render_expression_validated(time_zone, 80, ExpressionContext::Scalar)?
             ),
         ),
         Expression::Subquery { query, .. } => (100, format!("({})", render_select(query)?)),
@@ -2418,7 +2676,25 @@ fn render_expression(
     }
 }
 
-fn render_function(function: &FunctionCall) -> Result<String, EngineError> {
+fn render_function(
+    function: &FunctionCall,
+    context: FunctionContext,
+) -> Result<String, EngineError> {
+    if let Some(error) = crate::parser::validation::function_children_context_error(function) {
+        return Err(EngineError::InvalidInput(error.message));
+    }
+    render_function_validated(function, context)
+}
+
+fn render_function_validated(
+    function: &FunctionCall,
+    context: FunctionContext,
+) -> Result<String, EngineError> {
+    if let Some(message) =
+        crate::parser::validation::function_contract_error(function, Some(context))
+    {
+        return Err(EngineError::InvalidInput(message));
+    }
     let mut output = render_name(&function.name)?;
     output.push('(');
     if function.distinct {
@@ -2430,7 +2706,21 @@ fn render_function(function: &FunctionCall) -> Result<String, EngineError> {
         if index != 0 {
             output.push_str(", ");
         }
-        output.push_str(&render_expression(argument, 0)?);
+        if crate::parser::validation::function_argument_context(&function.name, index)
+            == ExpressionContext::Predicate
+        {
+            output.push_str(&render_expression_validated(
+                argument,
+                0,
+                ExpressionContext::Predicate,
+            )?);
+        } else {
+            output.push_str(&render_expression_validated(
+                argument,
+                0,
+                ExpressionContext::Scalar,
+            )?);
+        }
     }
     for (index, token) in function.specialized_tokens.iter().enumerate() {
         let previous = index
@@ -2441,12 +2731,12 @@ fn render_function(function: &FunctionCall) -> Result<String, EngineError> {
     output.push(')');
     if let Some(window) = &function.over {
         output.push_str(" OVER ");
-        output.push_str(&render_window(window)?);
+        output.push_str(&render_window_validated(window)?);
     }
     Ok(output)
 }
 
-fn render_window(window: &WindowSpecification) -> Result<String, EngineError> {
+fn render_window_validated(window: &WindowSpecification) -> Result<String, EngineError> {
     let mut output = String::from("(");
     if !window.partition_by.is_empty() {
         output.push_str("PARTITION BY ");
@@ -2454,7 +2744,11 @@ fn render_window(window: &WindowSpecification) -> Result<String, EngineError> {
             if index != 0 {
                 output.push_str(", ");
             }
-            output.push_str(&render_expression(expression, 0)?);
+            output.push_str(&render_expression_validated(
+                expression,
+                0,
+                ExpressionContext::Scalar,
+            )?);
         }
     }
     if !window.order_by.is_empty() {
@@ -2466,7 +2760,11 @@ fn render_window(window: &WindowSpecification) -> Result<String, EngineError> {
             if index != 0 {
                 output.push_str(", ");
             }
-            output.push_str(&render_expression(&item.expression, 0)?);
+            output.push_str(&render_expression_validated(
+                &item.expression,
+                0,
+                ExpressionContext::Scalar,
+            )?);
             if let Some(direction) = item.direction {
                 output.push_str(match direction {
                     tsql_model::SortDirection::Ascending => " ASC",
@@ -2484,18 +2782,18 @@ fn render_window(window: &WindowSpecification) -> Result<String, EngineError> {
         });
         if let Some(end) = &frame.end {
             output.push_str("BETWEEN ");
-            output.push_str(&render_window_bound(&frame.start)?);
+            output.push_str(&render_window_bound_validated(&frame.start)?);
             output.push_str(" AND ");
-            output.push_str(&render_window_bound(end)?);
+            output.push_str(&render_window_bound_validated(end)?);
         } else {
-            output.push_str(&render_window_bound(&frame.start)?);
+            output.push_str(&render_window_bound_validated(&frame.start)?);
         }
     }
     output.push(')');
     Ok(output)
 }
 
-fn render_window_bound(bound: &WindowFrameBound) -> Result<String, EngineError> {
+fn render_window_bound_validated(bound: &WindowFrameBound) -> Result<String, EngineError> {
     Ok(match bound {
         WindowFrameBound::Unbounded { direction, .. } => format!(
             "UNBOUNDED {}",
@@ -2511,7 +2809,7 @@ fn render_window_bound(bound: &WindowFrameBound) -> Result<String, EngineError> 
             ..
         } => format!(
             "{} {}",
-            render_expression(expression, 0)?,
+            render_expression_validated(expression, 0, ExpressionContext::Scalar)?,
             match direction {
                 WindowFrameDirection::Preceding => "PRECEDING",
                 WindowFrameDirection::Following => "FOLLOWING",
@@ -2559,11 +2857,11 @@ const fn binary_precedence(operator: BinaryOperator) -> u8 {
         | BinaryOperator::GreaterOrEqual
         | BinaryOperator::NotLess
         | BinaryOperator::NotGreater => 30,
-        BinaryOperator::JsonExtract
+        BinaryOperator::Add
+        | BinaryOperator::Subtract
         | BinaryOperator::BitwiseAnd
         | BinaryOperator::BitwiseOr
-        | BinaryOperator::BitwiseXor => 35,
-        BinaryOperator::Add | BinaryOperator::Subtract => 40,
+        | BinaryOperator::BitwiseXor => 40,
         BinaryOperator::Multiply | BinaryOperator::Divide | BinaryOperator::Modulo => 50,
     }
 }
@@ -2588,7 +2886,6 @@ const fn binary_text(operator: BinaryOperator) -> &'static str {
         BinaryOperator::BitwiseAnd => "&",
         BinaryOperator::BitwiseOr => "|",
         BinaryOperator::BitwiseXor => "^",
-        BinaryOperator::JsonExtract => "->",
     }
 }
 
@@ -2596,9 +2893,9 @@ const fn binary_text(operator: BinaryOperator) -> &'static str {
 mod tests {
     use tsql_api::{Generator, Lexer, Parser};
     use tsql_model::{
-        Alias, Batch, Dialect, Expression, FromSource, GoSeparator, InValues, InsertSource,
-        Literal, LiteralKind, QueryOption, Script, SelectItem, SelectStatement, Source, Span,
-        SqlServerVersion, Statement, WithClause,
+        Alias, Batch, BinaryOperator, Dialect, Expression, FromSource, GoSeparator, InValues,
+        InsertSource, Literal, LiteralKind, QueryOption, Script, SelectItem, SelectStatement,
+        Source, Span, SqlServerVersion, Statement, WithClause,
     };
 
     use crate::HandwrittenParser;
@@ -2620,6 +2917,54 @@ mod tests {
             .parse(&source, &dialect(), lexed)
             .expect("parse")
             .script
+    }
+
+    #[test]
+    fn expression_context_validation_is_linear_during_generation() {
+        for depth in [8, 32, 128] {
+            let span = Span::new(0, 1).expect("literal span");
+            let mut nested = Expression::Literal(Literal {
+                kind: LiteralKind::Number,
+                text: "1".to_owned(),
+                span,
+            });
+            for _ in 0..depth {
+                nested = Expression::Parenthesized {
+                    span,
+                    expression: Box::new(nested),
+                };
+            }
+            crate::parser::validation::reset_context_validation_visits();
+            render_expression(&nested, 0).expect("nested scalar expression generates");
+            assert_eq!(
+                crate::parser::validation::context_validation_visits(),
+                depth + 1
+            );
+
+            let mut skewed = Expression::Literal(Literal {
+                kind: LiteralKind::Number,
+                text: "1".to_owned(),
+                span,
+            });
+            for _ in 0..depth {
+                skewed = Expression::Binary {
+                    span,
+                    left: Box::new(skewed),
+                    operator: BinaryOperator::Add,
+                    right: Box::new(Expression::Literal(Literal {
+                        kind: LiteralKind::Number,
+                        text: "1".to_owned(),
+                        span,
+                    })),
+                };
+            }
+            crate::parser::validation::reset_context_validation_visits();
+            render_expression(&skewed, 0).expect("skewed scalar expression generates");
+            assert_eq!(
+                crate::parser::validation::context_validation_visits(),
+                depth * 2 + 1
+            );
+        }
     }
 
     #[test]
