@@ -228,7 +228,7 @@ impl ParserState<'_> {
         }
 
         self.expected_expression(token.span);
-        if !Self::starts_clause(&token) && token.text != "," && token.text != ";" {
+        if !Self::starts_clause(&token) && !matches!(token.text.as_str(), "," | ";" | ")") {
             self.advance();
         }
         Ok(None)
@@ -1081,6 +1081,52 @@ impl ParserState<'_> {
             "THEN",
             "ELSE",
             "END",
+            "ROW",
+            "ROWS",
+            "SELECT",
+            "INSERT",
+            "UPDATE",
+            "DELETE",
+            "MERGE",
+            "DECLARE",
+            "SET",
+            "PRINT",
+            "RETURN",
+            "BEGIN",
+            "IF",
+            "WHILE",
+            "BREAK",
+            "CONTINUE",
+            "THROW",
+            "RAISERROR",
+            "COMMIT",
+            "ROLLBACK",
+            "SAVE",
+            "WAITFOR",
+            "GOTO",
+            "EXEC",
+            "EXECUTE",
+            "OPEN",
+            "CLOSE",
+            "DEALLOCATE",
+            "CREATE",
+            "ALTER",
+            "DROP",
+            "GRANT",
+            "DENY",
+            "REVOKE",
+            "USE",
+            "BULK",
+            "BACKUP",
+            "RESTORE",
+            "DBCC",
+            "KILL",
+            "CHECKPOINT",
+            "RECONFIGURE",
+            "SHUTDOWN",
+            "TRUNCATE",
+            "ENABLE",
+            "DISABLE",
         ]
         .iter()
         .any(|keyword| Self::is_keyword(token, keyword))
