@@ -130,6 +130,10 @@ errors and explicit unsupported behavior return `EngineError`. Inspect
 half-open UTF-8 byte offsets, while lexer tokens retain exact spelling and all
 leading whitespace/comments.
 
+Expression parsing allows up to 64 recursive expression parses beyond the
+initial call. Deeper expressions return `EngineError::InvalidInput` with the
+current byte position instead of producing a partial AST.
+
 For source-preserving lexical access, call `TsqlLexer::lex`; for a custom
 pipeline, use `TsqlParser::with_plugins` or `with_stages`. The
 [runnable facade example](crates/tsql-facade/examples/public_api.rs) demonstrates

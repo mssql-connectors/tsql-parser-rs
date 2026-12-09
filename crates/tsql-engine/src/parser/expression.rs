@@ -10,10 +10,27 @@ use super::validation::{
     expression_context_error, function_children_context_error, function_contract_error,
     sql_server_2025_function, ExpressionContext, FunctionContext,
 };
-use super::{ParserState, EXPECTED_EXPRESSION};
+use super::{ParserState, EXPECTED_EXPRESSION, MAX_EXPRESSION_NESTING};
 
 impl ParserState<'_> {
     pub(super) fn parse_expression(
+        &mut self,
+        minimum_precedence: u8,
+    ) -> Result<Option<Expression>, EngineError> {
+        if self.expression_depth > MAX_EXPRESSION_NESTING {
+            return Err(EngineError::InvalidInput(format!(
+                "expression nesting limit exceeded (maximum depth {MAX_EXPRESSION_NESTING}) at byte {}",
+                self.current().span.start
+            )));
+        }
+
+        self.expression_depth += 1;
+        let result = self.parse_expression_inner(minimum_precedence);
+        self.expression_depth -= 1;
+        result
+    }
+
+    fn parse_expression_inner(
         &mut self,
         minimum_precedence: u8,
     ) -> Result<Option<Expression>, EngineError> {
