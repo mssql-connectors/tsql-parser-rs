@@ -10,8 +10,8 @@ use tsql_model::{
     SelectModifier, SelectStatement, SequenceDefinition, SetOperator, SpecializedStatement,
     SpecializedToken, Statement, TableConstraint, TableConstraintKind, TableDefinition,
     TableElement, TableOperation, TransactionAction, TriggerDefinition, TypeDefinition,
-    UnaryOperator, UpdateStatement, ViewDefinition, WaitForKind, WindowFrameBound,
-    WindowFrameDirection, WindowFrameUnit, WindowSpecification, WithClause,
+    UnaryOperator, UpdateStatement, VectorSearchMetric, ViewDefinition, WaitForKind,
+    WindowFrameBound, WindowFrameDirection, WindowFrameUnit, WindowSpecification, WithClause,
 };
 
 use crate::parser::validation::{expression_context_error, ExpressionContext, FunctionContext};
@@ -56,6 +56,7 @@ impl Generator for HandwrittenGenerator {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn validate_expression_features(script: &Script, dialect: &Dialect) -> Result<(), EngineError> {
     struct Validator {
         version: tsql_model::SqlServerVersion,
@@ -112,6 +113,60 @@ fn validate_expression_features(script: &Script, dialect: &Dialect) -> Result<()
                 crate::parser::validation::function_contract_error(function, None)
             {
                 self.error = Some(EngineError::InvalidInput(message));
+            }
+        }
+
+        fn visit_from_source(&mut self, source: &FromSource) {
+            if self.error.is_some() {
+                return;
+            }
+            match source {
+                FromSource::Error { .. } => {
+                    self.error = Some(EngineError::InvalidInput(
+                        "cannot generate a recovered FROM source".to_owned(),
+                    ));
+                }
+                FromSource::VectorSearch {
+                    table,
+                    column,
+                    similar_to,
+                    top_n,
+                    ..
+                } => {
+                    if self.version == tsql_model::SqlServerVersion::SqlServer2022 {
+                        self.error =
+                            Some(EngineError::Unsupported("VECTOR_SEARCH in SQL Server 2022"));
+                    } else if !(1..=4).contains(&table.parts.len())
+                        || table.parts.iter().any(|part| part.text.is_empty())
+                        || column.text.is_empty()
+                        || matches!(similar_to, Expression::Subquery { .. })
+                        || expression_context_error(similar_to, ExpressionContext::Scalar).is_some()
+                        || top_n.as_ref().is_some_and(|expression| {
+                            !valid_vector_search_top_n(expression)
+                                || is_negative_integer(expression)
+                        })
+                    {
+                        self.error = Some(EngineError::InvalidInput(
+                            "invalid VECTOR_SEARCH table source operands".to_owned(),
+                        ));
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        fn visit_top_clause(&mut self, top: &tsql_model::TopClause) {
+            if self.error.is_some() || !top.approximate {
+                return;
+            }
+            if self.version == tsql_model::SqlServerVersion::SqlServer2022 {
+                self.error = Some(EngineError::Unsupported(
+                    "WITH APPROXIMATE in SQL Server 2022",
+                ));
+            } else if top.with_ties {
+                self.error = Some(EngineError::InvalidInput(
+                    "TOP WITH APPROXIMATE cannot also specify WITH TIES".to_owned(),
+                ));
             }
         }
 
@@ -1471,6 +1526,9 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
         if top.with_ties {
             output.push_str(" WITH TIES");
         }
+        if top.approximate {
+            output.push_str(" WITH APPROXIMATE");
+        }
         output.push(' ');
     }
     for (index, item) in statement.items.iter().enumerate() {
@@ -1822,6 +1880,11 @@ fn render_merge_action(
 
 fn render_top(top: Option<&tsql_model::TopClause>, output: &mut String) -> Result<(), EngineError> {
     if let Some(top) = top {
+        if top.approximate {
+            return Err(EngineError::InvalidInput(
+                "WITH APPROXIMATE is only valid on SELECT TOP".to_owned(),
+            ));
+        }
         output.push_str("TOP (");
         output.push_str(&try_render!(render_expression(&top.expression, 0)));
         output.push(')');
@@ -1831,6 +1894,50 @@ fn render_top(top: Option<&tsql_model::TopClause>, output: &mut String) -> Resul
         output.push(' ');
     }
     Ok(())
+}
+
+fn valid_vector_search_top_n(expression: &Expression) -> bool {
+    match expression {
+        Expression::Literal(literal) => {
+            literal.kind == tsql_model::LiteralKind::Number && is_integer_literal(&literal.text)
+        }
+        Expression::Name(name) => {
+            (1..=4).contains(&name.parts.len())
+                && name.parts.iter().all(|part| !part.text.is_empty())
+        }
+        Expression::Variable { .. } => true,
+        Expression::Unary {
+            operator: UnaryOperator::Plus | UnaryOperator::Minus,
+            operand,
+            ..
+        } => matches!(
+            operand.as_ref(),
+            Expression::Literal(literal)
+                if literal.kind == tsql_model::LiteralKind::Number
+                    && is_integer_literal(&literal.text)
+        ),
+        _ => false,
+    }
+}
+
+fn is_negative_integer(expression: &Expression) -> bool {
+    matches!(
+        expression,
+        Expression::Unary {
+            operator: UnaryOperator::Minus,
+            operand,
+            ..
+        } if matches!(
+            operand.as_ref(),
+            Expression::Literal(literal)
+                if literal.kind == tsql_model::LiteralKind::Number
+                    && is_integer_literal(&literal.text)
+        )
+    )
+}
+
+fn is_integer_literal(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 fn render_dml_target(target: &DmlTarget) -> Result<String, EngineError> {
@@ -2088,6 +2195,48 @@ fn render_from_source(source: &FromSource) -> Result<String, EngineError> {
                 );
                 output.push(')');
             }
+            if let Some(alias) = alias {
+                output.push(' ');
+                output.push_str(&render_alias(alias)?);
+            }
+            output
+        }
+        FromSource::Error { .. } => {
+            return Err(EngineError::InvalidInput(
+                "cannot generate a recovered FROM source".to_owned(),
+            ));
+        }
+        FromSource::VectorSearch {
+            table,
+            source_alias,
+            column,
+            similar_to,
+            metric,
+            top_n,
+            alias,
+            ..
+        } => {
+            let mut output = format!("VECTOR_SEARCH(TABLE = {}", render_name(table)?);
+            if let Some(source_alias) = source_alias {
+                output.push(' ');
+                output.push_str(&render_alias(source_alias)?);
+            }
+            output.push_str(", COLUMN = ");
+            output.push_str(&column.text);
+            output.push_str(", SIMILAR_TO = ");
+            output.push_str(&render_expression(similar_to, 0)?);
+            output.push_str(", METRIC = '");
+            output.push_str(match metric {
+                VectorSearchMetric::Cosine => "cosine",
+                VectorSearchMetric::Dot => "dot",
+                VectorSearchMetric::Euclidean => "euclidean",
+            });
+            output.push('\'');
+            if let Some(top_n) = top_n {
+                output.push_str(", TOP_N = ");
+                output.push_str(&render_expression(top_n, 0)?);
+            }
+            output.push(')');
             if let Some(alias) = alias {
                 output.push(' ');
                 output.push_str(&render_alias(alias)?);

@@ -1187,20 +1187,9 @@ fn walk_from_source(visitor: &mut dyn AstVisitor, source: &FromSource) {
                 visitor.visit_identifier(column);
             }
         }
-        FromSource::Function {
-            function,
-            alias,
-            schema,
-            ..
-        } => {
-            walk_function(visitor, function);
-            for column in schema {
-                walk_table_element(visitor, &TableElement::Column(column.clone()));
-            }
-            if let Some(alias) = alias {
-                walk_alias(visitor, alias);
-            }
-        }
+        FromSource::Function { .. } => walk_function_source(visitor, source),
+        FromSource::Error { .. } => {}
+        FromSource::VectorSearch { .. } => walk_vector_search_source(visitor, source),
         FromSource::Values {
             rows,
             alias,
@@ -1260,6 +1249,52 @@ fn walk_from_source(visitor: &mut dyn AstVisitor, source: &FromSource) {
                 walk_alias(visitor, alias);
             }
         }
+    }
+}
+
+fn walk_vector_search_source(visitor: &mut dyn AstVisitor, source: &FromSource) {
+    let FromSource::VectorSearch {
+        table,
+        source_alias,
+        column,
+        similar_to,
+        top_n,
+        alias,
+        ..
+    } = source
+    else {
+        unreachable!("only vector-search sources use this traversal helper");
+    };
+    walk_name(visitor, table);
+    if let Some(source_alias) = source_alias {
+        walk_alias(visitor, source_alias);
+    }
+    visitor.visit_identifier(column);
+    walk_expression(visitor, similar_to);
+    if let Some(top_n) = top_n {
+        walk_expression(visitor, top_n);
+    }
+    if let Some(alias) = alias {
+        walk_alias(visitor, alias);
+    }
+}
+
+fn walk_function_source(visitor: &mut dyn AstVisitor, source: &FromSource) {
+    let FromSource::Function {
+        function,
+        alias,
+        schema,
+        ..
+    } = source
+    else {
+        unreachable!("only function sources use this traversal helper");
+    };
+    walk_function(visitor, function);
+    for column in schema {
+        walk_table_element(visitor, &TableElement::Column(column.clone()));
+    }
+    if let Some(alias) = alias {
+        walk_alias(visitor, alias);
     }
 }
 
@@ -1934,6 +1969,7 @@ mod tests {
                 expression: literal(),
                 percent: false,
                 with_ties: false,
+                approximate: false,
                 span,
             }),
             into: Some(name()),

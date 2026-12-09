@@ -1207,6 +1207,7 @@ fn generator_collection_error_and_terminator_branches_are_explicit() {
         }),
         percent: true,
         with_ties: true,
+        approximate: false,
         span,
     });
     assert_rejected(&merge_ties, "MERGE TOP WITH TIES");
@@ -1572,6 +1573,17 @@ fn count_from_source_names(source: &FromSource) -> usize {
                     .iter()
                     .map(count_expression_names)
                     .sum::<usize>()
+        }
+        FromSource::Error { .. } => 0,
+        FromSource::VectorSearch {
+            table,
+            similar_to,
+            top_n,
+            ..
+        } => {
+            count_name(table)
+                + count_expression_names(similar_to)
+                + top_n.as_ref().map_or(0, count_expression_names)
         }
         FromSource::Join {
             left,
@@ -2378,6 +2390,19 @@ fn invalidate_from_source_name(source: &mut FromSource, target: &mut usize) -> b
                     .arguments
                     .iter_mut()
                     .any(|argument| invalidate_expression_name(argument, target))
+        }
+        FromSource::Error { .. } => false,
+        FromSource::VectorSearch {
+            table,
+            similar_to,
+            top_n,
+            ..
+        } => {
+            take(table, target)
+                || invalidate_expression_name(similar_to, target)
+                || top_n
+                    .as_mut()
+                    .is_some_and(|expression| invalidate_expression_name(expression, target))
         }
         FromSource::Join {
             left,

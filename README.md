@@ -16,8 +16,11 @@ parser that handles the complete query/expression slice:
   enables version-gated regular-expression and vector scalar functions;
 - window functions with partitioning, ordering, and frame clauses; and
 - CTEs, `SELECT` modifiers and aliases, `INTO`, named/derived/function sources,
-  joins, `APPLY`, `PIVOT`/`UNPIVOT`, grouping, set operators, ordering,
-  `OFFSET`/`FETCH`, `FOR`, and `OPTION`.
+  SQL Server 2025 `VECTOR_SEARCH` sources with named operands and legacy
+  `TOP_N`, joins, `APPLY`, `PIVOT`/`UNPIVOT`, grouping, set operators, ordering,
+  `OFFSET`/`FETCH`, `FOR`, and `OPTION`. `SELECT TOP ... WITH APPROXIMATE`
+  is version-gated syntax; index availability and runtime type/index constraints
+  are not parser validations.
 - `INSERT` targets and optional column lists, `TOP`, CTEs, single/multi-row
   `VALUES`, `DEFAULT VALUES`, SELECT and EXEC sources, `OUTPUT`/`OUTPUT INTO`,
   and statement-level `OPTION`.

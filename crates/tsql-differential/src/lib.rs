@@ -44,7 +44,8 @@ pub use corpus::{
 };
 
 /// Current serialized normalized-snapshot schema.
-pub const SNAPSHOT_SCHEMA_VERSION: u32 = 5;
+pub const SNAPSHOT_SCHEMA_VERSION: u32 = 6;
+const PREVIOUS_SNAPSHOT_SCHEMA_VERSION: u32 = 5;
 /// Current SQL-only fixture import schema.
 pub const IMPORT_SCHEMA_VERSION: u32 = 1;
 
@@ -247,6 +248,19 @@ pub enum FromSourceFingerprint {
         schema: Vec<String>,
         span: SpanFingerprint,
     },
+    Error {
+        span: SpanFingerprint,
+    },
+    VectorSearch {
+        table: NameFingerprint,
+        source_alias: Option<AliasFingerprint>,
+        column: IdentifierFingerprint,
+        similar_to: ExpressionFingerprint,
+        metric: String,
+        top_n: Option<ExpressionFingerprint>,
+        alias: Option<AliasFingerprint>,
+        span: SpanFingerprint,
+    },
     Join {
         left: Box<Self>,
         join_type: String,
@@ -287,6 +301,7 @@ pub enum JoinConditionFingerprint {
 }
 
 impl From<&FromSource> for FromSourceFingerprint {
+    #[allow(clippy::too_many_lines)]
     fn from(source: &FromSource) -> Self {
         match source {
             FromSource::Named {
@@ -320,6 +335,28 @@ impl From<&FromSource> for FromSourceFingerprint {
                 function: function.into(),
                 alias: alias.as_ref().map(AliasFingerprint::from),
                 schema: schema.iter().map(debug_without_spans).collect(),
+                span: (*span).into(),
+            },
+            FromSource::Error { span } => Self::Error {
+                span: (*span).into(),
+            },
+            FromSource::VectorSearch {
+                table,
+                source_alias,
+                column,
+                similar_to,
+                metric,
+                top_n,
+                alias,
+                span,
+            } => Self::VectorSearch {
+                table: table.into(),
+                source_alias: source_alias.as_ref().map(AliasFingerprint::from),
+                column: column.into(),
+                similar_to: similar_to.into(),
+                metric: format!("{metric:?}"),
+                top_n: top_n.as_ref().map(ExpressionFingerprint::from),
+                alias: alias.as_ref().map(AliasFingerprint::from),
                 span: (*span).into(),
             },
             FromSource::Join {
@@ -2091,7 +2128,14 @@ pub struct TopFingerprint {
     pub expression: ExpressionFingerprint,
     pub percent: bool,
     pub with_ties: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub approximate: bool,
     pub span: SpanFingerprint,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 impl From<&tsql_model::TopClause> for TopFingerprint {
@@ -2100,6 +2144,7 @@ impl From<&tsql_model::TopClause> for TopFingerprint {
             expression: (&top.expression).into(),
             percent: top.percent,
             with_ties: top.with_ties,
+            approximate: top.approximate,
             span: top.span.into(),
         }
     }
@@ -2320,7 +2365,10 @@ impl FrozenSnapshot {
     ///
     /// Returns an error for drift or an unsupported/unapproved snapshot.
     pub fn validate(&self, case: &ComparisonCase) -> Result<(), EngineError> {
-        if self.manifest.schema_version != SNAPSHOT_SCHEMA_VERSION {
+        if !matches!(
+            self.manifest.schema_version,
+            PREVIOUS_SNAPSHOT_SCHEMA_VERSION | SNAPSHOT_SCHEMA_VERSION
+        ) {
             return Err(snapshot_error(format!(
                 "unsupported schema version {}",
                 self.manifest.schema_version

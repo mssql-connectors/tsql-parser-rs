@@ -3,7 +3,7 @@ use tsql_model::{
     Alias, ApplyType, CommonTableExpression, Expression, ForClause, ForMode, FromSource,
     Identifier, JoinCondition, JoinType, Literal, LiteralKind, Name, OffsetFetch, OrderByItem,
     PivotOperator, QueryOption, SelectItem, SelectModifier, SelectStatement, SetOperand,
-    SetOperator, SortDirection, Span, TokenKind, TopClause, WithClause,
+    SetOperator, SortDirection, Span, TokenKind, TopClause, VectorSearchMetric, WithClause,
 };
 
 use super::validation::FunctionContext;
@@ -49,7 +49,7 @@ impl ParserState<'_> {
         } else {
             None
         };
-        let top = self.parse_top_clause()?;
+        let top = self.parse_select_top_clause()?;
         let mut items = Vec::new();
         loop {
             let assignment =
@@ -268,6 +268,17 @@ impl ParserState<'_> {
     }
 
     pub(super) fn parse_top_clause(&mut self) -> Result<Option<TopClause>, EngineError> {
+        self.parse_top_clause_with_approximation(false)
+    }
+
+    fn parse_select_top_clause(&mut self) -> Result<Option<TopClause>, EngineError> {
+        self.parse_top_clause_with_approximation(true)
+    }
+
+    fn parse_top_clause_with_approximation(
+        &mut self,
+        allow_approximate: bool,
+    ) -> Result<Option<TopClause>, EngineError> {
         let Some(top) = self.take_keyword("TOP") else {
             return Ok(None);
         };
@@ -283,17 +294,39 @@ impl ParserState<'_> {
             let _ = self.expect_punctuation(")");
         }
         let percent = self.take_keyword("PERCENT").is_some();
-        let with_ties = if self.take_keyword("WITH").is_some() {
-            let _ = self.expect_keyword("TIES");
-            true
+        let with_modifier = self.at_keyword("WITH")
+            && (self.peek_word_any(1, "TIES")
+                || self.peek_word_any(1, "APPROXIMATE")
+                || self.peek_word_any(1, "APPROX"));
+        let (with_ties, approximate) = if with_modifier {
+            self.advance();
+            if self.take_word("TIES").is_some() {
+                (true, false)
+            } else if self.take_word("APPROXIMATE").is_some() || self.take_word("APPROX").is_some()
+            {
+                if !allow_approximate {
+                    return Err(EngineError::Unsupported(
+                        "WITH APPROXIMATE is only valid on SELECT TOP",
+                    ));
+                }
+                if self.sql_server_version == tsql_model::SqlServerVersion::SqlServer2022 {
+                    return Err(EngineError::Unsupported(
+                        "WITH APPROXIMATE in SQL Server 2022",
+                    ));
+                }
+                (false, true)
+            } else {
+                unreachable!("lookahead confirmed a TOP modifier")
+            }
         } else {
-            false
+            (false, false)
         };
         Ok(Some(TopClause {
             expression,
             percent,
             with_ties,
-            span: Span::new(top.span.start, self.previous_span().end)
+            approximate,
+            span: Span::new(top.span.start, self.previous_span().end.max(top.span.end))
                 .expect("TOP tokens preserve order"),
         }))
     }
@@ -339,7 +372,9 @@ impl ParserState<'_> {
 
     #[allow(clippy::too_many_lines)]
     fn parse_from_factor(&mut self) -> Result<FromSource, EngineError> {
-        let source = if self.take_punctuation("(").is_some() {
+        let source = if self.at_word("VECTOR_SEARCH") && self.peek_punctuation(1, "(") {
+            self.parse_vector_search_source()?
+        } else if self.take_punctuation("(").is_some() {
             if self.at_keyword("SELECT") || self.at_keyword("WITH") {
                 let open = self.previous_span();
                 let query = self.parse_select()?;
@@ -447,6 +482,228 @@ impl ParserState<'_> {
         };
 
         Ok(source)
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn parse_vector_search_source(&mut self) -> Result<FromSource, EngineError> {
+        if self.sql_server_version == tsql_model::SqlServerVersion::SqlServer2022 {
+            return Err(EngineError::Unsupported("VECTOR_SEARCH in SQL Server 2022"));
+        }
+
+        let diagnostics_start = self.diagnostics.len();
+        let start = self.advance().span.start;
+        let _ = self.expect_punctuation("(");
+        self.expect_vector_search_parameter("TABLE");
+        let table = self
+            .parse_name("VECTOR_SEARCH TABLE object")
+            .unwrap_or_else(|| Name {
+                parts: Vec::new(),
+                span: self.current().span,
+            });
+        if !valid_multipart_name(&table) {
+            self.error(
+                super::INVALID_VECTOR_SEARCH_OPERAND,
+                "TABLE must be a one-to-four-part object name".to_owned(),
+                table.span,
+            );
+        }
+        let source_alias = self.parse_vector_search_alias();
+        let _ = self.expect_punctuation(",");
+
+        self.expect_vector_search_parameter("COLUMN");
+        let column = self.take_identifier().unwrap_or_else(|| {
+            self.expected_token("VECTOR_SEARCH column identifier", self.current().span);
+            Identifier {
+                text: String::new(),
+                span: self.current().span,
+            }
+        });
+        let _ = self.expect_punctuation(",");
+
+        self.expect_vector_search_parameter("SIMILAR_TO");
+        let similar_to = self
+            .parse_scalar_expression(0)?
+            .unwrap_or_else(|| self.missing_vector_search_expression());
+        if let Some(error) = super::validation::expression_context_error(
+            &similar_to,
+            super::validation::ExpressionContext::Scalar,
+        ) {
+            self.error(
+                super::INVALID_VECTOR_SEARCH_OPERAND,
+                format!("SIMILAR_TO {}", error.message),
+                similar_to.span(),
+            );
+        }
+        if matches!(similar_to, Expression::Subquery { .. }) {
+            self.error(
+                super::INVALID_VECTOR_SEARCH_OPERAND,
+                "SIMILAR_TO cannot be a scalar subquery".to_owned(),
+                similar_to.span(),
+            );
+        }
+        let _ = self.expect_punctuation(",");
+
+        self.expect_vector_search_parameter("METRIC");
+        let metric_token = if self.current().kind == TokenKind::StringLiteral {
+            Some(self.advance())
+        } else {
+            self.expected_token("VECTOR_SEARCH string metric", self.current().span);
+            None
+        };
+        let (metric, metric_span) =
+            metric_token.map_or((VectorSearchMetric::Cosine, self.current().span), |token| {
+                let mut raw = token.text.as_str();
+                if raw.len() >= 2
+                    && raw.as_bytes()[0].eq_ignore_ascii_case(&b'n')
+                    && raw.as_bytes()[1] == b'\''
+                {
+                    raw = &raw[1..];
+                }
+                let raw = raw
+                    .strip_prefix('\'')
+                    .and_then(|value| value.strip_suffix('\''))
+                    .unwrap_or(raw)
+                    .replace("''", "'");
+                let metric = if raw.eq_ignore_ascii_case("cosine") {
+                    VectorSearchMetric::Cosine
+                } else if raw.eq_ignore_ascii_case("dot") {
+                    VectorSearchMetric::Dot
+                } else if raw.eq_ignore_ascii_case("euclidean") {
+                    VectorSearchMetric::Euclidean
+                } else {
+                    self.error(
+                        super::INVALID_VECTOR_SEARCH_OPERAND,
+                        "METRIC must be 'cosine', 'dot', or 'euclidean'".to_owned(),
+                        token.span,
+                    );
+                    VectorSearchMetric::Cosine
+                };
+                (metric, token.span)
+            });
+
+        let top_n = if self.take_punctuation(",").is_some() {
+            self.expect_vector_search_parameter("TOP_N");
+            let expression = self
+                .parse_expression(0)?
+                .unwrap_or_else(|| self.missing_vector_search_expression());
+            if !valid_vector_search_top_n(&expression) {
+                self.error(
+                    super::INVALID_VECTOR_SEARCH_OPERAND,
+                    "TOP_N must be an integer literal, variable, or column reference".to_owned(),
+                    expression.span(),
+                );
+            } else if is_negative_integer(&expression) {
+                self.error(
+                    super::INVALID_VECTOR_SEARCH_OPERAND,
+                    "TOP_N cannot be negative".to_owned(),
+                    expression.span(),
+                );
+            }
+            Some(expression)
+        } else {
+            None
+        };
+        let close = self.expect_punctuation(")");
+        if self.starts_force_ann_only_option() {
+            return Err(EngineError::Unsupported(
+                "VECTOR_SEARCH FORCE_ANN_ONLY option",
+            ));
+        }
+        let alias = self.parse_vector_search_alias();
+        if self.starts_force_ann_only_option() {
+            return Err(EngineError::Unsupported(
+                "VECTOR_SEARCH FORCE_ANN_ONLY option",
+            ));
+        }
+        let end = alias.as_ref().map_or_else(
+            || close.map_or(metric_span.end, |token| token.span.end),
+            |value| value.span.end,
+        );
+
+        let span = Span::new(start, end).expect("VECTOR_SEARCH tokens preserve order");
+        let invalid = self.diagnostics[diagnostics_start..]
+            .iter()
+            .any(|diagnostic| {
+                diagnostic.code == super::INVALID_VECTOR_SEARCH_OPERAND
+                    || diagnostic.code == super::EXPECTED_TOKEN
+                    || diagnostic.code == super::EXPECTED_EXPRESSION
+            });
+        if invalid {
+            if !self.diagnostics[diagnostics_start..]
+                .iter()
+                .any(|diagnostic| diagnostic.code == super::INVALID_VECTOR_SEARCH_OPERAND)
+            {
+                self.error(
+                    super::INVALID_VECTOR_SEARCH_OPERAND,
+                    "malformed VECTOR_SEARCH arguments".to_owned(),
+                    span,
+                );
+            }
+            return Ok(FromSource::Error { span });
+        }
+
+        Ok(FromSource::VectorSearch {
+            table,
+            source_alias,
+            column,
+            similar_to,
+            metric,
+            top_n,
+            alias,
+            span,
+        })
+    }
+
+    fn expect_vector_search_parameter(&mut self, parameter: &str) {
+        if self.take_word(parameter).is_none() {
+            self.error(
+                super::INVALID_VECTOR_SEARCH_OPERAND,
+                format!("expected VECTOR_SEARCH {parameter} parameter"),
+                self.current().span,
+            );
+        }
+        if self.take_operator("=").is_none() {
+            self.error(
+                super::INVALID_VECTOR_SEARCH_OPERAND,
+                "expected `=` in VECTOR_SEARCH argument".to_owned(),
+                self.current().span,
+            );
+        }
+    }
+
+    fn parse_vector_search_alias(&mut self) -> Option<Alias> {
+        let as_token = self.take_keyword("AS");
+        let Some(name) = self.take_identifier() else {
+            if let Some(token) = as_token {
+                self.error(
+                    super::INVALID_VECTOR_SEARCH_OPERAND,
+                    "expected alias after AS".to_owned(),
+                    token.span,
+                );
+            }
+            return None;
+        };
+        let explicit = as_token.is_some();
+        let start = as_token.map_or(name.span.start, |token| token.span.start);
+        Some(Alias {
+            span: Span::new(start, name.span.end).expect("alias tokens preserve order"),
+            name,
+            explicit,
+        })
+    }
+
+    fn starts_force_ann_only_option(&self) -> bool {
+        self.at_keyword("WITH")
+            && self.peek_punctuation(1, "(")
+            && self.peek_word_any(2, "FORCE_ANN_ONLY")
+    }
+
+    fn missing_vector_search_expression(&self) -> Expression {
+        Expression::Literal(Literal {
+            kind: LiteralKind::Number,
+            text: "0".to_owned(),
+            span: self.current().span,
+        })
     }
 
     fn parse_source_joins(&mut self, mut left: FromSource) -> Result<FromSource, EngineError> {
@@ -1016,6 +1273,49 @@ impl ParserState<'_> {
             .filter(|token| token.kind != TokenKind::Eof)
             .map_or(fallback, |token| token.span.end)
     }
+}
+
+fn valid_vector_search_top_n(expression: &Expression) -> bool {
+    match expression {
+        Expression::Literal(literal) => {
+            literal.kind == LiteralKind::Number && is_integer_literal(&literal.text)
+        }
+        Expression::Name(name) => valid_multipart_name(name),
+        Expression::Variable { .. } => true,
+        Expression::Unary {
+            operator: tsql_model::UnaryOperator::Plus | tsql_model::UnaryOperator::Minus,
+            operand,
+            ..
+        } => matches!(
+            operand.as_ref(),
+            Expression::Literal(literal)
+                if literal.kind == LiteralKind::Number && is_integer_literal(&literal.text)
+        ),
+        _ => false,
+    }
+}
+
+fn valid_multipart_name(name: &Name) -> bool {
+    (1..=4).contains(&name.parts.len()) && name.parts.iter().all(|part| !part.text.is_empty())
+}
+
+fn is_negative_integer(expression: &Expression) -> bool {
+    matches!(
+        expression,
+        Expression::Unary {
+            operator: tsql_model::UnaryOperator::Minus,
+            operand,
+            ..
+        } if matches!(
+            operand.as_ref(),
+            Expression::Literal(literal)
+                if literal.kind == LiteralKind::Number && is_integer_literal(&literal.text)
+        )
+    )
+}
+
+fn is_integer_literal(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 fn source_start(tokens: &[tsql_model::Token], position: usize) -> usize {

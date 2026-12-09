@@ -1326,12 +1326,14 @@ pub enum SelectModifier {
     Distinct,
 }
 
-/// `TOP` expression and row-selection modifiers.
+/// `TOP` expression and row-selection modifiers, including approximate search.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TopClause {
     pub expression: Expression,
     pub percent: bool,
     pub with_ties: bool,
+    /// Marks SQL Server 2025 approximate-nearest-neighbor `TOP` syntax.
+    pub approximate: bool,
     pub span: Span,
 }
 
@@ -1622,7 +1624,8 @@ impl CursorStatement {
     }
 }
 
-/// Named, derived, function, join, APPLY, PIVOT, or VALUES query source.
+/// Named, derived, function, vector-search, join, APPLY, PIVOT, or VALUES
+/// query source, with an explicit recovery marker for malformed sources.
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum FromSource {
@@ -1642,6 +1645,19 @@ pub enum FromSource {
         function: FunctionCall,
         alias: Option<Alias>,
         schema: Vec<ColumnDefinition>,
+        span: Span,
+    },
+    Error {
+        span: Span,
+    },
+    VectorSearch {
+        table: Name,
+        source_alias: Option<Alias>,
+        column: Identifier,
+        similar_to: Expression,
+        metric: VectorSearchMetric,
+        top_n: Option<Expression>,
+        alias: Option<Alias>,
         span: Span,
     },
     Join {
@@ -1682,12 +1698,22 @@ impl FromSource {
             Self::Named { span, .. }
             | Self::Derived { span, .. }
             | Self::Function { span, .. }
+            | Self::Error { span }
+            | Self::VectorSearch { span, .. }
             | Self::Join { span, .. }
             | Self::Apply { span, .. }
             | Self::Pivot { span, .. }
             | Self::Values { span, .. } => *span,
         }
     }
+}
+
+/// Distance metric selected by a `VECTOR_SEARCH` table source.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum VectorSearchMetric {
+    Cosine,
+    Dot,
+    Euclidean,
 }
 
 /// Supported relational join kind.
