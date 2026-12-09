@@ -1713,6 +1713,15 @@ fn render_merge(statement: &MergeStatement) -> Result<String, EngineError> {
             "MERGE requires at least one WHEN clause".to_owned(),
         ));
     }
+    let mut invalid_combination = None;
+    crate::merge_validation::validate_merge_whens(&statement.when_clauses, |_, message, _| {
+        if invalid_combination.is_none() {
+            invalid_combination = Some(message);
+        }
+    });
+    if let Some(message) = invalid_combination {
+        return Err(EngineError::InvalidInput(message.to_owned()));
+    }
     if statement.top.as_ref().is_some_and(|top| top.with_ties) {
         return Err(EngineError::InvalidInput(
             "MERGE TOP does not support WITH TIES".to_owned(),

@@ -50,6 +50,9 @@ impl ParserState<'_> {
             self.expected_token("WHEN clause", self.current().span);
             return Ok(self.recover_statement(start));
         }
+        crate::merge_validation::validate_merge_whens(&when_clauses, |code, message, span| {
+            self.error(code, message.to_owned(), span);
+        });
 
         let output = self.parse_output_clause()?;
         let option = self.parse_option_clause()?;
