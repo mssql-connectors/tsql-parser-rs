@@ -231,6 +231,39 @@ was corrected and the boundary test executed, not counted as passing while hidde
 Local transcript references: `/tmp/issue32-baseline.log`,
 `/tmp/issue32-focused.log`, `/tmp/issue32-query.log` (ephemeral).
 
+Execution ledger, 2026-12-09, isolated Linux hosted worker, working directory
+`/home/runner/work/tsql-parser-rs/tsql-parser-rs`. Validated code head:
+`2451ab21da212a2f0786c3e395290899eb240fa3`; subsequent ledger edits are docs-only.
+Full validation transcript: `/tmp/issue32-validation.log` (ephemeral);
+commands and durable result summaries:
+
+| Executed command | Result |
+| --- | --- |
+| `cargo test -p tsql-engine --test platform_exclusions -- --nocapture` | Final 5 tests pass; both profiles exercised |
+| `cargo test -p tsql-engine --test query_grammar` | 8 existing tests pass |
+| `cargo check --workspace --all-targets --all-features` | Pass |
+| `cargo fmt --all -- --check` | Pass after applying `cargo fmt --all` |
+| `cargo clippy --workspace --all-targets --all-features -- -D warnings` | Pass |
+| `cargo test --workspace --all-targets --all-features` | 225 passed, zero failed/ignored |
+| `cargo test --workspace --doc --all-features` | 5 passed, zero failed/ignored |
+| `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps` | Pass |
+| `cargo run --quiet -p tsql-parser-cli -- verify conformance/manifest.json` | 71 original reviewed fixtures verified, no snapshots changed |
+| `python scripts/fuzz.py --seed 322323232 --iterations 500 --max-runtime-ms 5000 --timeout-seconds 90 --reproduction-dir target/fuzz-smoke` | Pass: 500 iterations, 2023 mutations, max input 4096 bytes, elapsed 118 ms (not a benchmark) |
+| `cargo run --quiet -p tsql-parser-cli -- parse 'WITH outer_cte AS (WITH inner_cte AS (SELECT 1 AS id) SELECT id FROM inner_cte) SELECT id FROM outer_cte;'` | Manual after-fix check: exit 1, expected nested-CTE diagnostic; before fix exit 0 |
+| `cargo run --quiet -p tsql-parser-cli -- generate 'WITH first_cte AS (SELECT 1 AS id), second_cte AS (SELECT id FROM first_cte) SELECT id FROM second_cte;'` | Exit 0, generated same sequential CTE SQL |
+| Secret scan of all three changed files; CodeQL Rust analysis | No secrets; zero alerts |
+| Read-only automated diff review | No significant findings; not human approval |
+
+Exact code-head
+[PR CI run](https://github.com/mssql-connectors/tsql-parser-rs/actions/runs/48325255300)
+and [push run](https://github.com/mssql-connectors/tsql-parser-rs/actions/runs/48325243927):
+`action_required`, zero check runs/jobs; log API reports no failed jobs because
+none ran. **Not passing CI.** No bypass, retry or workflow dispatch performed.
+Not run: Windows execution, coverage measurement, long release/nightly fuzz,
+performance benchmarks, live SQL Server/Azure/Synapse/Fabric service execution.
+These results establish local parser behavior, not service conformance or a
+complete platform support claim. A maintainer must enable relevant exact-head CI.
+
 No dependencies, I/O, credentials, dispatch, workflows, public types or policy
 files change. The added branch is constant-time per CTE definition; one existing
 diagnostic allocation per directly nested WITH, linear in encountered nesting.
