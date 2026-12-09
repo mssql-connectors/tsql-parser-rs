@@ -306,6 +306,24 @@ fn render_statement(statement: &Statement) -> Result<String, EngineError> {
             },
             render_expression(&statement.value, 0)?
         )),
+        Statement::BeginConversationTimer(statement) => {
+            if !crate::parser::validation::conversation_timer_operand_supported(
+                &statement.handle,
+                true,
+            ) || !crate::parser::validation::conversation_timer_operand_supported(
+                &statement.timeout,
+                false,
+            ) {
+                return Err(EngineError::InvalidInput(
+                    "conversation timer requires a variable/string handle and variable/unsigned integer timeout".to_owned(),
+                ));
+            }
+            Ok(format!(
+                "BEGIN CONVERSATION TIMER ({}) TIMEOUT = {}",
+                render_expression(&statement.handle, 0)?,
+                render_expression(&statement.timeout, 0)?
+            ))
+        }
         Statement::Goto(statement) => Ok(format!("GOTO {}", statement.label.text)),
         Statement::Label(statement) => Ok(format!("{}:", statement.label.text)),
         Statement::Execute(statement) => {

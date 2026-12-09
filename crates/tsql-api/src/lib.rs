@@ -224,6 +224,13 @@ pub trait AstVisitor {
     fn visit_raiserror_statement(&mut self, _statement: &RaiserrorStatement) {}
     /// Called before traversing a transaction statement.
     fn visit_transaction_statement(&mut self, _statement: &TransactionStatement) {}
+    /// Called before traversing a conversation timer's handle and timeout.
+    fn visit_begin_conversation_timer_statement(
+        &mut self,
+        _statement: &tsql_model::BeginConversationTimerStatement,
+    ) {
+    }
+
     /// Called before traversing a WAITFOR statement.
     fn visit_wait_for_statement(&mut self, _statement: &WaitForStatement) {}
     /// Called before traversing a GOTO statement.
@@ -473,6 +480,11 @@ fn walk_statement(visitor: &mut dyn AstVisitor, statement: &Statement) {
         Statement::WaitFor(statement) => {
             visitor.visit_wait_for_statement(statement);
             walk_expression(visitor, &statement.value);
+        }
+        Statement::BeginConversationTimer(statement) => {
+            visitor.visit_begin_conversation_timer_statement(statement);
+            walk_expression(visitor, &statement.handle);
+            walk_expression(visitor, &statement.timeout);
         }
         Statement::Goto(statement) => {
             visitor.visit_goto_statement(statement);

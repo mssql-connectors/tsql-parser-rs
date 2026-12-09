@@ -95,6 +95,16 @@ impl ParserState<'_> {
         if self.at_keyword("BEGIN") && self.peek_keyword(1, "TRY") {
             return self.parse_try_statement();
         }
+        if self.at_keyword("BEGIN")
+            && self.tokens.get(self.position + 1).is_some_and(|token| {
+                matches!(
+                    token.kind,
+                    tsql_model::TokenKind::Identifier | tsql_model::TokenKind::Keyword
+                ) && token.text.eq_ignore_ascii_case("CONVERSATION")
+            })
+        {
+            return Ok(self.parse_begin_conversation_timer_statement());
+        }
         if self.at_keyword("BEGIN") {
             return self.parse_block_statement();
         }

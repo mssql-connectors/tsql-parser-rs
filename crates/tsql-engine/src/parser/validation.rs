@@ -4,6 +4,49 @@ use tsql_model::{
     UnaryOperator,
 };
 
+pub(crate) fn conversation_timer_operand_supported(expression: &Expression, handle: bool) -> bool {
+    match expression {
+        Expression::Variable { text, .. } => {
+            let Some(name) = text.strip_prefix("@@").or_else(|| text.strip_prefix('@')) else {
+                return false;
+            };
+            let mut chars = name.chars();
+            chars
+                .next()
+                .is_some_and(|ch| ch.is_alphabetic() || ch == '_')
+                && chars.all(|ch| {
+                    ch.is_alphabetic()
+                        || ch.is_ascii_digit()
+                        || matches!(ch, '_' | '#' | '@' | '$')
+                        || (!ch.is_ascii() && !ch.is_whitespace())
+                })
+        }
+        Expression::Literal(literal) if handle && literal.kind == LiteralKind::String => {
+            let text = literal
+                .text
+                .strip_prefix(['N', 'n'])
+                .unwrap_or(&literal.text);
+            let Some(body) = text
+                .strip_prefix('\'')
+                .and_then(|text| text.strip_suffix('\''))
+            else {
+                return false;
+            };
+            let mut chars = body.chars();
+            while let Some(ch) = chars.next() {
+                if ch == '\'' && chars.next() != Some('\'') {
+                    return false;
+                }
+            }
+            true
+        }
+        Expression::Literal(literal) if !handle && literal.kind == LiteralKind::Number => {
+            !literal.text.is_empty() && literal.text.bytes().all(|byte| byte.is_ascii_digit())
+        }
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 use std::cell::Cell;
 
