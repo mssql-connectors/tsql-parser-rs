@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "inventory_revision": "2026.12.7",
+  "generated_at_utc": "2026-12-07T15:31:36Z",
+  "source_scope": "Microsoft Learn T-SQL language reference inventory for SQL Server 2022/2025 plus separately classified Azure SQL, Azure Synapse, and Microsoft Fabric syntax. The catalog is a reviewed statement/production audit, not a formal or complete grammar.",
+  "entries_file": "entries.json",
+  "baseline": {
+    "entry_count": 84,
+    "entries_sha256": "ac03d892e24c3f61c93d31a177eae2198effe8c2ea1c03d2483412effcde47de"
+  },
+  "review": {
+    "status": "approved",
+    "license_review_id": "microsoft-learn-public-reference-v1",
+    "privacy_review_id": "inventory-no-private-data-v1",
+    "ip_review_id": "inventory-original-sql-only-v1",
+    "reviewers": [
+      "repository-review"
+    ]
+  }
+}
