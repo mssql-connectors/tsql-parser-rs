@@ -14,7 +14,9 @@ use tsql_model::{
     WindowFrameBound, WindowFrameDirection, WindowFrameUnit, WindowSpecification, WithClause,
 };
 
-use crate::parser::validation::{expression_context_error, ExpressionContext, FunctionContext};
+use crate::parser::validation::{
+    expression_context_error, is_wildcard_expression, ExpressionContext, FunctionContext,
+};
 
 macro_rules! try_render {
     ($expression:expr) => {
@@ -140,6 +142,7 @@ fn validate_expression_features(script: &Script, dialect: &Dialect) -> Result<()
                         || table.parts.iter().any(|part| part.text.is_empty())
                         || column.text.is_empty()
                         || matches!(similar_to, Expression::Subquery { .. })
+                        || is_wildcard_expression(similar_to)
                         || expression_context_error(similar_to, ExpressionContext::Scalar).is_some()
                         || top_n.as_ref().is_some_and(|expression| {
                             !valid_vector_search_top_n(expression)

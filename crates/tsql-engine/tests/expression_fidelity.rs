@@ -1161,6 +1161,12 @@ fn vector_search_operand_validation_and_table_name_disambiguation() {
         "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
          SIMILAR_TO = @a IS NULL, METRIC = 'cosine')",
         "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = *, METRIC = 'cosine')",
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = dbo.t.*, METRIC = 'cosine')",
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = (dbo.t.*), METRIC = 'cosine')",
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
          SIMILAR_TO = @q, METRIC = 'cosine', TOP_N = -1)",
         "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
          SIMILAR_TO = @q, METRIC = 'cosine', TOP_N = 1 + 2)",
@@ -1216,6 +1222,24 @@ fn vector_search_invalid_similar_to_recovers_through_go() {
         script.batches[1].statements[0],
         Statement::Select(_)
     ));
+}
+
+#[test]
+fn vector_search_nested_wildcard_function_argument_remains_valid() {
+    let (script, diagnostics) = parse(
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = COUNT(*), METRIC = 'cosine')",
+        SqlServerVersion::SqlServer2025,
+    )
+    .expect("COUNT(*) remains a scalar function expression");
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let generated = HandwrittenGenerator
+        .generate(
+            &script,
+            &Dialect::sql_server(SqlServerVersion::SqlServer2025),
+        )
+        .expect("nested wildcard in scalar function is valid");
+    assert!(generated.contains("SIMILAR_TO = COUNT(*)"));
 }
 
 #[test]
@@ -1302,6 +1326,25 @@ fn vector_search_manual_ast_rejects_predicate_similar_to() {
         )
         .expect_err("predicate SIMILAR_TO must be rejected");
     assert!(matches!(error, EngineError::InvalidInput(_)), "{error:?}");
+
+    for sql in ["SELECT *", "SELECT dbo.t.*", "SELECT (dbo.t.*)"] {
+        let wildcard = select(sql).items[0].expression.clone();
+        let mut malformed = script.clone();
+        let Statement::Select(select) = &mut malformed.batches[0].statements[0] else {
+            panic!("expected SELECT");
+        };
+        let FromSource::VectorSearch { similar_to, .. } = &mut select.from[0] else {
+            panic!("expected VECTOR_SEARCH");
+        };
+        *similar_to = wildcard;
+        assert!(matches!(
+            HandwrittenGenerator.generate(
+                &malformed,
+                &Dialect::sql_server(SqlServerVersion::SqlServer2025)
+            ),
+            Err(EngineError::InvalidInput(_))
+        ));
+    }
 }
 
 #[test]

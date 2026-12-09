@@ -524,7 +524,13 @@ impl ParserState<'_> {
         let similar_to = self
             .parse_scalar_expression(0)?
             .unwrap_or_else(|| self.missing_vector_search_expression());
-        if let Some(error) = super::validation::expression_context_error(
+        if super::validation::is_wildcard_expression(&similar_to) {
+            self.error(
+                super::INVALID_VECTOR_SEARCH_OPERAND,
+                "SIMILAR_TO cannot be a wildcard".to_owned(),
+                similar_to.span(),
+            );
+        } else if let Some(error) = super::validation::expression_context_error(
             &similar_to,
             super::validation::ExpressionContext::Scalar,
         ) {
