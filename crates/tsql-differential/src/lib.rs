@@ -34,7 +34,7 @@ use tsql_api::{EngineError, LexOutput, ParseOutput};
 use tsql_model::{
     Assignment, Batch, DeleteStatement, Dialect, DmlTarget, ExecuteSource, Expression, FromSource,
     GoSeparator, Identifier, InValues, InsertSource, InsertStatement, Name, OrderByItem,
-    SelectItem, SelectStatement, Source, Span, Statement, UpdateStatement,
+    SelectItem, SelectStatement, Source, Span, SpecializedCommand, Statement, UpdateStatement,
 };
 
 pub use corpus::{
@@ -1180,9 +1180,22 @@ pub enum StatementFingerprint {
     },
     Specialized {
         specialized_kind: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         tokens: Vec<SpecializedTokenFingerprint>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        command: Option<SpecializedCommandFingerprint>,
         span: SpanFingerprint,
     },
+}
+
+/// Normalized typed representation of a grammar-aware specialized command.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SpecializedCommandFingerprint {
+    /// Database selected by a `USE` statement.
+    Use { database: IdentifierFingerprint },
+    /// Qualified table targeted by `TRUNCATE TABLE`.
+    TruncateTable { table: NameFingerprint },
 }
 
 /// Normalized token retained in a specialized statement.
@@ -1459,6 +1472,16 @@ impl From<&Statement> for StatementFingerprint {
                         span: token.span.into(),
                     })
                     .collect(),
+                command: statement.command.as_ref().map(|command| match command {
+                    SpecializedCommand::Use { database } => SpecializedCommandFingerprint::Use {
+                        database: database.into(),
+                    },
+                    SpecializedCommand::TruncateTable { table } => {
+                        SpecializedCommandFingerprint::TruncateTable {
+                            table: table.into(),
+                        }
+                    }
+                }),
                 span: statement.span.into(),
             },
         }

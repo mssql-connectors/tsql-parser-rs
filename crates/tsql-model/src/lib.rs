@@ -1266,8 +1266,21 @@ pub enum SpecializedKind {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SpecializedStatement {
     pub kind: SpecializedKind,
+    /// Opaque tokens for statement families without a dedicated grammar.
     pub tokens: Vec<SpecializedToken>,
+    /// Typed command for grammar-aware specialized forms; when present,
+    /// `tokens` is empty so the two representations cannot drift apart.
+    pub command: Option<SpecializedCommand>,
     pub span: Span,
+}
+
+/// Typed command for specialized utility statements with a grammar-aware AST.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum SpecializedCommand {
+    /// Switches the current database context.
+    Use { database: Identifier },
+    /// Truncates a table.
+    TruncateTable { table: Name },
 }
 
 /// Lexical category within a specialized utility statement.
