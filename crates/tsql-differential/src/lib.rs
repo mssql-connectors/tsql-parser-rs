@@ -27,6 +27,7 @@
 //! ```
 
 mod corpus;
+mod inventory;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -41,6 +42,11 @@ pub use corpus::{
     ApprovedFixtureImporter, Corpus, CorpusIndex, FixtureImportManifest, FixtureImporter,
     FixtureManifest, ImportPackage, LoadedFixture, ProvenanceClassification, ReviewedSqlFixture,
     VerificationReport,
+};
+pub use inventory::{
+    Applicability, FamilyCount, Inventory, InventoryEntry, InventoryEvidence, InventoryProfile,
+    InventoryReference, InventoryReport, InventoryReview, InventoryStatus, InventoryTestStatus,
+    ObservedResult, ProfileAssessment, INVENTORY_SCHEMA_VERSION,
 };
 
 /// Current serialized normalized-snapshot schema.
