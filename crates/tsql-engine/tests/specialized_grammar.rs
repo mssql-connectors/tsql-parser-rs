@@ -76,6 +76,85 @@ fn assert_round_trip(sql: &str, version: SqlServerVersion) {
 }
 
 #[test]
+fn typed_commands_preserve_enclosing_end_and_else() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for (command, malformed) in [
+            ("TRUNCATE TABLE dbo.t", false),
+            ("USE db", false),
+            ("TRUNCATE TABLE", true),
+            ("TRUNCATE TABLE dbo.t rubbish", true),
+            ("USE", true),
+            ("USE 123", true),
+        ] {
+            for (prefix, suffix) in [("BEGIN ", " END"), ("IF 1 = 1 ", " ELSE SELECT 2")] {
+                let enclosing = format!("{prefix}{command}{suffix}");
+                let sql = format!("{enclosing}; SELECT 3;");
+                let (script, diagnostics) = parse(&sql, version).expect("command parses");
+                let statements: Vec<_> = script.batches[0]
+                    .statements
+                    .iter()
+                    .filter(|statement| !matches!(statement, Statement::Empty { .. }))
+                    .collect();
+                assert_eq!(statements.len(), 2, "{sql}: {statements:?}");
+                assert_eq!(
+                    statements[0].span(),
+                    tsql_model::Span::new(0, enclosing.len()).unwrap()
+                );
+                let nested = match statements[0] {
+                    Statement::Block(block) => {
+                        assert_eq!(block.statements.len(), 1);
+                        &block.statements[0]
+                    }
+                    Statement::If(branch) => {
+                        let otherwise = branch.else_branch.as_ref().expect("ELSE retained");
+                        assert!(matches!(otherwise.as_ref(), Statement::Select(_)));
+                        let span = otherwise.span();
+                        assert_eq!(&sql[span.start..span.end], "SELECT 2");
+                        branch.then_branch.as_ref()
+                    }
+                    other => panic!("expected enclosing statement, got {other:?}"),
+                };
+                let command_span =
+                    tsql_model::Span::new(prefix.len(), prefix.len() + command.len()).unwrap();
+                assert_eq!(nested.span(), command_span, "{sql}");
+                if malformed {
+                    assert!(matches!(nested, Statement::Error { .. }));
+                    assert_eq!(diagnostics.len(), 1, "{sql}: {diagnostics:?}");
+                    assert_eq!(diagnostics[0].code, "PARSER_RECOVERED_ERROR");
+                    assert_eq!(diagnostics[0].span, Some(command_span));
+                } else {
+                    assert_eq!(diagnostics, [], "{sql}");
+                    let Statement::Specialized(statement) = nested else {
+                        panic!("expected typed command");
+                    };
+                    match statement.command.as_ref().expect("typed payload") {
+                        SpecializedCommand::Use { database } => assert_eq!(database.text, "db"),
+                        SpecializedCommand::TruncateTable { table } => {
+                            assert_eq!(
+                                table
+                                    .parts
+                                    .iter()
+                                    .map(|part| part.text.as_str())
+                                    .collect::<Vec<_>>(),
+                                ["dbo", "t"]
+                            );
+                        }
+                    }
+                    assert_round_trip(&sql, version);
+                }
+                let Statement::Select(select) = statements[1] else {
+                    panic!("expected following SELECT");
+                };
+                assert_eq!(&sql[select.span.start..select.span.end], "SELECT 3");
+            }
+        }
+    }
+}
+
+#[test]
 fn bulk_import_and_backup_restore_round_trip() {
     for sql in [
         "BULK INSERT dbo.t FROM 'data.csv' WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ',');",
