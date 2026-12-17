@@ -1,9 +1,9 @@
 use tsql_api::{walk_script, AstVisitor, EngineError, Generator, Lexer, Parser};
-use tsql_differential::ExpressionFingerprint;
+use tsql_differential::{ExpressionFingerprint, FromSourceFingerprint, TopFingerprint};
 use tsql_engine::{HandwrittenGenerator, HandwrittenParser};
 use tsql_lexer::TsqlLexer;
 use tsql_model::{
-    BinaryOperator, Dialect, Expression, LiteralKind, SelectStatement, Source, Span,
+    BinaryOperator, Dialect, Expression, FromSource, LiteralKind, SelectStatement, Source, Span,
     SqlServerVersion, Statement, WindowFrameUnit,
 };
 
@@ -1035,14 +1035,705 @@ fn window_groups_and_vector_search_are_explicit_unsupported_forms() {
     ));
 
     let vector_search = parse(
-        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, SIMILAR_TO = @q, METRIC = 'cosine')",
+        "SELECT VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, SIMILAR_TO = @q, METRIC = 'cosine')",
         SqlServerVersion::SqlServer2025,
     )
-    .expect_err("named VECTOR_SEARCH remains explicit until its table grammar is implemented");
+    .expect_err("VECTOR_SEARCH remains a table-valued source, not a scalar function");
     assert!(matches!(
         vector_search,
         EngineError::Unsupported("VECTOR_SEARCH named-argument table-valued function")
     ));
+}
+
+#[test]
+fn vector_search_supports_legacy_and_approximate_select_syntax() {
+    let approximate_sql = "SELECT TOP (10) WITH APPROXIMATE t.id, r.distance \
+        FROM VECTOR_SEARCH(TABLE = dbo.sessions AS t, COLUMN = embedding, \
+        SIMILAR_TO = @qv, METRIC = 'cosine') AS r ORDER BY r.distance";
+    let statement = select(approximate_sql);
+    assert!(statement.top.as_ref().is_some_and(|top| top.approximate));
+    let FromSource::VectorSearch {
+        table,
+        source_alias,
+        column,
+        similar_to,
+        metric,
+        top_n,
+        alias,
+        span,
+    } = &statement.from[0]
+    else {
+        panic!("expected typed VECTOR_SEARCH source");
+    };
+    assert_eq!(table.parts.last().unwrap().text, "sessions");
+    assert_eq!(
+        source_alias.as_ref().map(|alias| alias.name.text.as_str()),
+        Some("t")
+    );
+    assert_eq!(column.text, "embedding");
+    assert!(matches!(similar_to, Expression::Variable { text, .. } if text == "@qv"));
+    assert_eq!(*metric, tsql_model::VectorSearchMetric::Cosine);
+    assert!(top_n.is_none());
+    assert_eq!(alias.as_ref().unwrap().name.text, "r");
+    assert_eq!(
+        &approximate_sql[span.start..span.end],
+        "VECTOR_SEARCH(TABLE = dbo.sessions AS t, COLUMN = embedding, \
+         SIMILAR_TO = @qv, METRIC = 'cosine') AS r"
+    );
+    let generated = round_trip(approximate_sql, SqlServerVersion::SqlServer2025);
+    assert_eq!(
+        generated,
+        "SELECT TOP (10) WITH APPROXIMATE t.id, r.distance FROM \
+         VECTOR_SEARCH(TABLE = dbo.sessions AS t, COLUMN = embedding, \
+         SIMILAR_TO = @qv, METRIC = 'cosine') AS r ORDER BY r.distance"
+    );
+
+    let legacy_sql = "SELECT TOP 10 t.id, r.distance FROM \
+        VECTOR_SEARCH(TABLE = dbo.sessions t, COLUMN = embedding, \
+        SIMILAR_TO = @qv, METRIC = 'dot', TOP_N = @k) r ORDER BY r.distance";
+    let legacy = select(legacy_sql);
+    assert!(!legacy.top.as_ref().unwrap().approximate);
+    assert!(matches!(
+        &legacy.from[0],
+        FromSource::VectorSearch {
+            metric: tsql_model::VectorSearchMetric::Dot,
+            top_n: Some(Expression::Variable { text, .. }),
+            ..
+        } if text == "@k"
+    ));
+    assert_eq!(
+        round_trip(legacy_sql, SqlServerVersion::SqlServer2025),
+        "SELECT TOP (10) t.id, r.distance FROM VECTOR_SEARCH(TABLE = dbo.sessions t, \
+         COLUMN = embedding, SIMILAR_TO = @qv, METRIC = 'dot', TOP_N = @k) r \
+         ORDER BY r.distance"
+    );
+    let approximate_with_legacy_parameter = select(
+        "SELECT TOP (3) WITH APPROXIMATE r.distance FROM VECTOR_SEARCH(\
+         TABLE = dbo.sessions, COLUMN = embedding, SIMILAR_TO = @qv, \
+         METRIC = 'cosine', TOP_N = 3) AS r",
+    );
+    assert!(
+        approximate_with_legacy_parameter
+            .top
+            .as_ref()
+            .unwrap()
+            .approximate
+    );
+    assert!(matches!(
+        approximate_with_legacy_parameter.from[0],
+        FromSource::VectorSearch {
+            top_n: Some(Expression::Literal(_)),
+            ..
+        }
+    ));
+
+    let unicode_metric = select(
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.sessions, COLUMN = embedding, \
+         SIMILAR_TO = @qv, METRIC = N'CoSiNe') AS r",
+    );
+    assert!(matches!(
+        unicode_metric.from[0],
+        FromSource::VectorSearch {
+            metric: tsql_model::VectorSearchMetric::Cosine,
+            ..
+        }
+    ));
+    assert_eq!(
+        round_trip(
+            "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.sessions, COLUMN = embedding, \
+             SIMILAR_TO = @qv, METRIC = N'CoSiNe') AS r",
+            SqlServerVersion::SqlServer2025
+        ),
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.sessions, COLUMN = embedding, \
+         SIMILAR_TO = @qv, METRIC = 'cosine') AS r"
+    );
+}
+
+#[test]
+fn vector_search_fields_are_reached_by_the_public_visitor() {
+    #[derive(Default)]
+    struct Audit {
+        sources: usize,
+        aliases: Vec<String>,
+        variables: Vec<String>,
+    }
+
+    impl AstVisitor for Audit {
+        fn visit_from_source(&mut self, source: &FromSource) {
+            if matches!(source, FromSource::VectorSearch { .. }) {
+                self.sources += 1;
+            }
+        }
+
+        fn visit_alias(&mut self, alias: &tsql_model::Alias) {
+            self.aliases.push(alias.name.text.clone());
+        }
+
+        fn visit_expression(&mut self, expression: &Expression) {
+            if let Expression::Variable { text, .. } = expression {
+                self.variables.push(text.clone());
+            }
+        }
+    }
+
+    let (script, diagnostics) = parse(
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t AS source, COLUMN = v, \
+         SIMILAR_TO = @query, METRIC = 'cosine', TOP_N = @limit) AS result",
+        SqlServerVersion::SqlServer2025,
+    )
+    .expect("visitor input parses");
+    assert_eq!(diagnostics, []);
+    let mut audit = Audit::default();
+    walk_script(&mut audit, &script);
+    assert_eq!(audit.sources, 1);
+    assert_eq!(audit.aliases, ["source", "result"]);
+    assert_eq!(audit.variables, ["@query", "@limit"]);
+}
+
+#[test]
+fn vector_search_force_ann_option_is_explicitly_unsupported_before_or_after_alias() {
+    for sql in [
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = @q, METRIC = 'cosine') WITH (FORCE_ANN_ONLY)",
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = @q, METRIC = 'cosine') AS r WITH (FORCE_ANN_ONLY)",
+    ] {
+        assert!(matches!(
+            parse(sql, SqlServerVersion::SqlServer2025),
+            Err(EngineError::Unsupported(
+                "VECTOR_SEARCH FORCE_ANN_ONLY option"
+            ))
+        ));
+    }
+}
+
+#[test]
+fn vector_search_profiles_recovery_aliases_and_fingerprints_are_preserved() {
+    let sql = "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.items AS i, COLUMN = v, \
+        SIMILAR_TO = @q, METRIC = 'euclidean', TOP_N = 1) AS result";
+    let statement = select(sql);
+    let FromSource::VectorSearch { span, .. } = &statement.from[0] else {
+        panic!("expected vector source");
+    };
+    assert_eq!(
+        &sql[span.start..span.end],
+        "VECTOR_SEARCH(TABLE = dbo.items AS i, COLUMN = v, \
+        SIMILAR_TO = @q, METRIC = 'euclidean', TOP_N = 1) AS result"
+    );
+    assert!(matches!(
+        FromSourceFingerprint::from(&statement.from[0]),
+        FromSourceFingerprint::VectorSearch {
+            metric,
+            source_alias: Some(_),
+            top_n: Some(_),
+            alias: Some(_),
+            ..
+        } if metric == "Euclidean"
+    ));
+    let top = select("SELECT TOP 2 WITH APPROX t.id FROM t").top.unwrap();
+    assert!(top.approximate);
+    assert!(TopFingerprint::from(&top).approximate);
+
+    assert!(matches!(
+        parse(
+            "SELECT TOP (1) WITH APPROXIMATE * FROM VECTOR_SEARCH(\
+             TABLE = dbo.t, COLUMN = v, SIMILAR_TO = @q, METRIC = 'cosine')",
+            SqlServerVersion::SqlServer2022
+        ),
+        Err(EngineError::Unsupported(
+            "WITH APPROXIMATE in SQL Server 2022"
+        ))
+    ));
+    assert!(matches!(
+        parse(
+            "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+             SIMILAR_TO = @q, METRIC = 'cosine')",
+            SqlServerVersion::SqlServer2022
+        ),
+        Err(EngineError::Unsupported("VECTOR_SEARCH in SQL Server 2022"))
+    ));
+    let (script, diagnostics) = parse(
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, SIMILAR_TO = @q, \
+         METRIC = 'bad');\nGO\nSELECT 2",
+        SqlServerVersion::SqlServer2025,
+    )
+    .expect("malformed VECTOR_SEARCH recovers");
+    assert!(diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == "PARSER_INVALID_VECTOR_SEARCH_OPERAND"));
+    assert!(matches!(
+        script.batches[0].statements[0],
+        Statement::Error { .. }
+    ));
+    assert!(script.batches[0].separator.is_some());
+    assert!(matches!(
+        script.batches[1].statements[0],
+        Statement::Select(_)
+    ));
+    assert!(HandwrittenGenerator
+        .generate(
+            &script,
+            &Dialect::sql_server(SqlServerVersion::SqlServer2025)
+        )
+        .is_err());
+
+    let (incomplete, incomplete_diagnostics) = parse(
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, SIMILAR_TO = @q, \
+         METRIC = );\nGO\nSELECT 3",
+        SqlServerVersion::SqlServer2025,
+    )
+    .expect("incomplete VECTOR_SEARCH recovers through the next batch");
+    assert!(incomplete_diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == "PARSER_INVALID_VECTOR_SEARCH_OPERAND"));
+    assert!(matches!(
+        incomplete.batches[0].statements[0],
+        Statement::Error { .. }
+    ));
+    assert!(incomplete.batches[0].separator.is_some());
+    assert!(matches!(
+        incomplete.batches[1].statements[0],
+        Statement::Select(_)
+    ));
+}
+
+#[test]
+fn vector_search_operand_validation_and_table_name_disambiguation() {
+    for sql in [
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = (SELECT v FROM q), METRIC = 'cosine')",
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = @a = @b, METRIC = 'cosine')",
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = EXISTS (SELECT 1), METRIC = 'cosine')",
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = @a IN (1, 2), METRIC = 'cosine')",
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = @a IS NULL, METRIC = 'cosine')",
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = *, METRIC = 'cosine')",
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = dbo.t.*, METRIC = 'cosine')",
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = (dbo.t.*), METRIC = 'cosine')",
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = @q, METRIC = 'cosine', TOP_N = -1)",
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = @q, METRIC = 'cosine', TOP_N = 1 + 2)",
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = @q, METRIC = 'cosine', TOP_N = 1.5)",
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = @q, METRIC = 'cosine', TOP_N = a.b.c.d.e)",
+        "SELECT * FROM VECTOR_SEARCH(TABLE = a.b.c.d.e, COLUMN = v, \
+         SIMILAR_TO = @q, METRIC = 'cosine')",
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = @q, METRIC = 'cosine', TOP_N = )",
+    ] {
+        let (script, diagnostics) =
+            parse(sql, SqlServerVersion::SqlServer2025).expect("syntax recovery is returned");
+        assert!(diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "PARSER_INVALID_VECTOR_SEARCH_OPERAND"));
+        assert!(matches!(
+            script.batches[0].statements[0],
+            Statement::Error { .. }
+        ));
+    }
+
+    for sql in [
+        "SELECT * FROM VECTOR_SEARCH",
+        "SELECT * FROM dbo.VECTOR_SEARCH",
+    ] {
+        let parsed = select(sql);
+        assert!(matches!(parsed.from[0], FromSource::Named { .. }));
+    }
+}
+
+#[test]
+fn vector_search_invalid_similar_to_recovers_through_go() {
+    let (script, diagnostics) = parse(
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = @a = @b, METRIC = 'cosine');\nGO\nSELECT 3",
+        SqlServerVersion::SqlServer2025,
+    )
+    .expect("invalid scalar context is diagnosed and recovered");
+    assert!(diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == "PARSER_INVALID_EXPRESSION_CONTEXT"));
+    assert!(diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == "PARSER_INVALID_VECTOR_SEARCH_OPERAND"));
+    assert!(matches!(
+        script.batches[0].statements[0],
+        Statement::Error { .. }
+    ));
+    assert!(script.batches[0].separator.is_some());
+    assert!(matches!(
+        script.batches[1].statements[0],
+        Statement::Select(_)
+    ));
+}
+
+fn assert_invalid_vector_search_operand(parameter: &str, operand: &str) {
+    let valid_sql = "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = @q, METRIC = 'cosine', TOP_N = 1)";
+    let (mut manual, diagnostics) =
+        parse(valid_sql, SqlServerVersion::SqlServer2025).expect("valid source parses");
+    assert_eq!(diagnostics, []);
+    let original = if parameter == "SIMILAR_TO" {
+        "SIMILAR_TO = @q"
+    } else {
+        "TOP_N = 1"
+    };
+    let sql = format!(
+        "{};\nGO\nSELECT 3",
+        valid_sql.replace(original, &format!("{parameter} = {operand}"))
+    );
+    let (recovered, diagnostics) = parse(&sql, SqlServerVersion::SqlServer2025)
+        .expect("invalid vector operand recovers through GO");
+    assert!(
+        diagnostics.iter().any(|diagnostic| diagnostic.code
+            == "PARSER_INVALID_VECTOR_SEARCH_OPERAND"
+            && diagnostic
+                .span
+                .is_some_and(|span| &sql[span.start..span.end] == operand)),
+        "{sql}: {diagnostics:?}"
+    );
+    assert!(matches!(
+        recovered.batches[0].statements[0],
+        Statement::Error { .. }
+    ));
+    assert!(recovered.batches[0].separator.is_some());
+    assert_eq!(recovered.batches.len(), 2);
+    assert!(matches!(
+        recovered.batches[1].statements[0],
+        Statement::Select(_)
+    ));
+    let expression = select(&format!("SELECT {operand}")).items[0]
+        .expression
+        .clone();
+    let Statement::Select(statement) = &mut manual.batches[0].statements[0] else {
+        panic!("expected SELECT");
+    };
+    let FromSource::VectorSearch {
+        similar_to, top_n, ..
+    } = &mut statement.from[0]
+    else {
+        panic!("expected VECTOR_SEARCH");
+    };
+    if parameter == "SIMILAR_TO" {
+        *similar_to = expression;
+    } else {
+        *top_n = Some(expression);
+    }
+    assert!(matches!(
+        HandwrittenGenerator.generate(
+            &manual,
+            &Dialect::sql_server(SqlServerVersion::SqlServer2025)
+        ),
+        Err(EngineError::InvalidInput(_))
+    ));
+}
+
+#[test]
+fn vector_search_rejects_non_reference_similar_to() {
+    for operand in [
+        "COUNT(*)",
+        "dbo.make_vector(@q)",
+        "CAST(@q AS VECTOR(3))",
+        "@q + @q",
+        "1",
+        "N'[1,2,3]'",
+        "NULL",
+        "(COUNT(*))",
+        "(SELECT @q)",
+    ] {
+        assert_invalid_vector_search_operand("SIMILAR_TO", operand);
+    }
+}
+
+#[test]
+fn vector_search_rejects_nonpositive_top_n_literals() {
+    for operand in ["0", "00", "000000", "+0", "+000", "-0", "-000", "-1"] {
+        assert_invalid_vector_search_operand("TOP_N", operand);
+    }
+}
+
+#[test]
+fn vector_search_reference_and_positive_top_n_operands_round_trip() {
+    for (similar_to, top_n) in [
+        ("@q", "1"),
+        ("query_vector", "0001"),
+        ("q.embedding", "+1"),
+        ("dbo.queries.embedding", "+0001"),
+        ("db.dbo.queries.embedding", "@k"),
+        ("(@q)", "q.k"),
+        ("(q.embedding)", "db.dbo.queries.k"),
+    ] {
+        let sql = format!(
+            "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+             SIMILAR_TO = {similar_to}, METRIC = 'cosine', TOP_N = {top_n})"
+        );
+        round_trip(&sql, SqlServerVersion::SqlServer2025);
+    }
+    round_trip(
+        "SELECT TOP (1) WITH APPROXIMATE * FROM VECTOR_SEARCH(TABLE = dbo.t, \
+         COLUMN = v, SIMILAR_TO = q.embedding, METRIC = 'cosine')",
+        SqlServerVersion::SqlServer2025,
+    );
+}
+
+#[test]
+fn vector_search_invalid_nested_statement_preserves_containers_and_siblings() {
+    #[derive(Default)]
+    struct Audit {
+        errors: usize,
+        values: Vec<String>,
+    }
+    impl AstVisitor for Audit {
+        fn visit_statement(&mut self, statement: &Statement) {
+            if matches!(statement, Statement::Error { .. }) {
+                self.errors += 1;
+            }
+        }
+        fn visit_expression(&mut self, expression: &Expression) {
+            if let Expression::Literal(literal) = expression {
+                self.values.push(literal.text.clone());
+            }
+        }
+    }
+    for prefix in ["", "IF 1 = 1 ", "WHILE 1 = 1 ", "CREATE PROCEDURE p AS "] {
+        let sql = format!(
+            "{prefix}BEGIN SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+             SIMILAR_TO = @q, METRIC = 'bad', TOP_N = 1); SELECT 901; END;\nGO\nSELECT 902"
+        );
+        let (script, diagnostics) =
+            parse(&sql, SqlServerVersion::SqlServer2025).expect("nested recovery succeeds");
+        assert!(diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "PARSER_INVALID_VECTOR_SEARCH_OPERAND"));
+        assert!(!matches!(
+            script.batches[0].statements[0],
+            Statement::Error { .. }
+        ));
+        let mut audit = Audit::default();
+        walk_script(&mut audit, &script);
+        assert_eq!(audit.errors, 1, "{sql}");
+        assert!(audit.values.iter().any(|value| value == "901"), "{sql}");
+        assert!(audit.values.iter().any(|value| value == "902"), "{sql}");
+        assert!(HandwrittenGenerator
+            .generate(
+                &script,
+                &Dialect::sql_server(SqlServerVersion::SqlServer2025)
+            )
+            .is_err());
+    }
+    let (script, diagnostics) = parse(
+        "IF EXISTS (SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = @q, METRIC = 'bad', TOP_N = 1)) BEGIN SELECT 901; END; SELECT 902",
+        SqlServerVersion::SqlServer2025,
+    )
+    .expect("invalid enclosing predicate recovers");
+    assert!(diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == "PARSER_INVALID_VECTOR_SEARCH_OPERAND"));
+    assert!(matches!(
+        script.batches[0].statements[0],
+        Statement::Error { .. }
+    ));
+    assert!(script.batches[0]
+        .statements
+        .iter()
+        .any(|statement| matches!(statement, Statement::Select(_))));
+}
+
+#[test]
+fn vector_search_nested_queries_round_trip() {
+    let inner = "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+        SIMILAR_TO = @q, METRIC = 'cosine') AS v";
+    let nested = format!(
+        "{}{}{}",
+        "SELECT * FROM (".repeat(32),
+        inner,
+        ") AS q".repeat(32)
+    );
+    let generated = round_trip(&nested, SqlServerVersion::SqlServer2025);
+    assert_eq!(generated.matches("VECTOR_SEARCH(").count(), 1);
+}
+
+#[test]
+fn vector_search_manual_profile_and_table_name_validation() {
+    let inner = "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+        SIMILAR_TO = @q, METRIC = 'cosine') AS v";
+    let (typed_script, diagnostics) =
+        parse(inner, SqlServerVersion::SqlServer2025).expect("typed source parses");
+    assert_eq!(diagnostics, []);
+    assert!(matches!(
+        HandwrittenGenerator.generate(
+            &typed_script,
+            &Dialect::sql_server(SqlServerVersion::SqlServer2022)
+        ),
+        Err(EngineError::Unsupported("VECTOR_SEARCH in SQL Server 2022"))
+    ));
+    for parts in [
+        Vec::new(),
+        (0..5)
+            .map(|index| tsql_model::Identifier {
+                text: format!("part{index}"),
+                span: Span::empty(0),
+            })
+            .collect(),
+    ] {
+        let mut malformed = typed_script.clone();
+        let Statement::Select(select) = &mut malformed.batches[0].statements[0] else {
+            panic!("expected SELECT");
+        };
+        let FromSource::VectorSearch { table, .. } = &mut select.from[0] else {
+            panic!("expected VECTOR_SEARCH");
+        };
+        table.parts = parts;
+        assert!(matches!(
+            HandwrittenGenerator.generate(
+                &malformed,
+                &Dialect::sql_server(SqlServerVersion::SqlServer2025)
+            ),
+            Err(EngineError::InvalidInput(_))
+        ));
+    }
+}
+
+#[test]
+fn vector_search_manual_ast_rejects_predicate_similar_to() {
+    let mut statement = select(
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = @q, METRIC = 'cosine')",
+    );
+    let predicate_statement = select("SELECT 1 WHERE @a = @b");
+    let predicate = predicate_statement
+        .where_clause
+        .expect("comparison predicate exists");
+    let FromSource::VectorSearch { similar_to, .. } = &mut statement.from[0] else {
+        panic!("expected VECTOR_SEARCH");
+    };
+    *similar_to = predicate;
+    let script = tsql_model::Script {
+        batches: vec![tsql_model::Batch {
+            statements: vec![Statement::Select(statement)],
+            separator: None,
+            span: Span::empty(0),
+        }],
+        span: Span::empty(0),
+    };
+    let error = HandwrittenGenerator
+        .generate(
+            &script,
+            &Dialect::sql_server(SqlServerVersion::SqlServer2025),
+        )
+        .expect_err("predicate SIMILAR_TO must be rejected");
+    assert!(matches!(error, EngineError::InvalidInput(_)), "{error:?}");
+
+    for sql in ["SELECT *", "SELECT dbo.t.*", "SELECT (dbo.t.*)"] {
+        let wildcard = select(sql).items[0].expression.clone();
+        let mut malformed = script.clone();
+        let Statement::Select(select) = &mut malformed.batches[0].statements[0] else {
+            panic!("expected SELECT");
+        };
+        let FromSource::VectorSearch { similar_to, .. } = &mut select.from[0] else {
+            panic!("expected VECTOR_SEARCH");
+        };
+        *similar_to = wildcard;
+        assert!(matches!(
+            HandwrittenGenerator.generate(
+                &malformed,
+                &Dialect::sql_server(SqlServerVersion::SqlServer2025)
+            ),
+            Err(EngineError::InvalidInput(_))
+        ));
+    }
+}
+
+#[test]
+fn vector_search_manual_top_n_validation_is_bounded() {
+    let inner = "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+        SIMILAR_TO = @q, METRIC = 'cosine') AS v";
+    let mut statement = select(inner);
+    let FromSource::VectorSearch {
+        table,
+        source_alias,
+        column,
+        similar_to,
+        metric,
+        alias,
+        span,
+        ..
+    } = statement.from[0].clone()
+    else {
+        panic!("expected vector source");
+    };
+    statement.from[0] = FromSource::VectorSearch {
+        table,
+        source_alias,
+        column,
+        similar_to,
+        metric,
+        top_n: Some(Expression::Binary {
+            left: Box::new(Expression::Literal(tsql_model::Literal {
+                kind: LiteralKind::Number,
+                text: "1".to_owned(),
+                span,
+            })),
+            operator: BinaryOperator::Add,
+            right: Box::new(Expression::Literal(tsql_model::Literal {
+                kind: LiteralKind::Number,
+                text: "2".to_owned(),
+                span,
+            })),
+            span,
+        }),
+        alias,
+        span,
+    };
+    let script = tsql_model::Script {
+        batches: vec![tsql_model::Batch {
+            statements: vec![Statement::Select(statement)],
+            separator: None,
+            span,
+        }],
+        span,
+    };
+    assert!(matches!(
+        HandwrittenGenerator.generate(
+            &script,
+            &Dialect::sql_server(SqlServerVersion::SqlServer2025)
+        ),
+        Err(EngineError::InvalidInput(_))
+    ));
+
+    for parts in [
+        Vec::new(),
+        (0..5)
+            .map(|index| tsql_model::Identifier {
+                text: format!("part{index}"),
+                span,
+            })
+            .collect(),
+    ] {
+        let mut malformed = script.clone();
+        let Statement::Select(select) = &mut malformed.batches[0].statements[0] else {
+            panic!("expected SELECT");
+        };
+        let FromSource::VectorSearch { top_n, .. } = &mut select.from[0] else {
+            panic!("expected VECTOR_SEARCH");
+        };
+        *top_n = Some(Expression::Name(tsql_model::Name { parts, span }));
+        assert!(matches!(
+            HandwrittenGenerator.generate(
+                &malformed,
+                &Dialect::sql_server(SqlServerVersion::SqlServer2025)
+            ),
+            Err(EngineError::InvalidInput(_))
+        ));
+    }
 }
 
 #[test]

@@ -4,6 +4,45 @@ use tsql_model::{
     UnaryOperator,
 };
 
+pub(crate) fn valid_vector_search_similar_to(mut expression: &Expression) -> bool {
+    while let Expression::Parenthesized {
+        expression: inner, ..
+    } = expression
+    {
+        expression = inner;
+    }
+    match expression {
+        Expression::Variable { .. } => true,
+        Expression::Name(name) => {
+            (1..=4).contains(&name.parts.len())
+                && name.parts.iter().all(|part| !part.text.is_empty())
+        }
+        _ => false,
+    }
+}
+
+pub(crate) fn valid_vector_search_top_n(expression: &Expression) -> bool {
+    let expression = match expression {
+        Expression::Unary {
+            operator: UnaryOperator::Plus,
+            operand,
+            ..
+        } if matches!(operand.as_ref(), Expression::Literal(_)) => operand.as_ref(),
+        _ => expression,
+    };
+    match expression {
+        Expression::Literal(literal) => {
+            literal.kind == LiteralKind::Number
+                && literal.text.bytes().all(|byte| byte.is_ascii_digit())
+                && literal.text.bytes().any(|byte| byte != b'0')
+        }
+        Expression::Name(_) | Expression::Variable { .. } => {
+            valid_vector_search_similar_to(expression)
+        }
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 use std::cell::Cell;
 

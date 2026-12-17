@@ -17,8 +17,15 @@ with a Pratt parser for the following reviewed, bounded profile:
   enables version-gated regular-expression and vector scalar functions;
 - window functions with partitioning, ordering, and frame clauses; and
 - CTEs, `SELECT` modifiers and aliases, `INTO`, named/derived/function sources,
-  joins, `APPLY`, `PIVOT`/`UNPIVOT`, grouping, set operators, ordering,
-  `OFFSET`/`FETCH`, `FOR`, and `OPTION`.
+  SQL Server 2025 `VECTOR_SEARCH` sources with named operands and legacy
+  `TOP_N`, joins, `APPLY`, `PIVOT`/`UNPIVOT`, grouping, set operators, ordering,
+  `OFFSET`/`FETCH`, `FOR`, and `OPTION`. `SELECT TOP ... WITH APPROXIMATE`
+  is version-gated syntax; index availability and runtime type/index constraints
+  are not parser validations. `SIMILAR_TO` accepts only variable/column
+  references, not scalar functions or literals; legacy `TOP_N` rejects
+  nonpositive integer literals (including zero-padded and unary-plus zero).
+  Variable/column values and vector types still require runtime validation,
+  as described in the [VECTOR_SEARCH argument contract](https://learn.microsoft.com/en-us/sql/t-sql/functions/vector-search-transact-sql?view=sql-server-ver17#arguments).
 - `INSERT` targets and optional column lists, `TOP`, CTEs, single/multi-row
   `VALUES`, `DEFAULT VALUES`, SELECT and EXEC sources, `OUTPUT`/`OUTPUT INTO`,
   and statement-level `OPTION`.
