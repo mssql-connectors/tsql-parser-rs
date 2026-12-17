@@ -81,6 +81,7 @@ pub(super) struct ParserState<'a> {
     pub(super) tokens: Vec<Token>,
     pub(super) position: usize,
     pub(super) diagnostics: Vec<Diagnostic>,
+    pub(super) invalid_vector_search: bool,
 }
 
 impl<'a> ParserState<'a> {
@@ -106,6 +107,7 @@ impl<'a> ParserState<'a> {
             tokens,
             position: 0,
             diagnostics,
+            invalid_vector_search: false,
         }
     }
 

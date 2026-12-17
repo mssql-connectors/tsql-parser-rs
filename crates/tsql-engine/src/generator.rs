@@ -15,7 +15,8 @@ use tsql_model::{
 };
 
 use crate::parser::validation::{
-    expression_context_error, is_wildcard_expression, ExpressionContext, FunctionContext,
+    expression_context_error, valid_vector_search_similar_to, valid_vector_search_top_n,
+    ExpressionContext, FunctionContext,
 };
 
 macro_rules! try_render {
@@ -141,13 +142,10 @@ fn validate_expression_features(script: &Script, dialect: &Dialect) -> Result<()
                     } else if !(1..=4).contains(&table.parts.len())
                         || table.parts.iter().any(|part| part.text.is_empty())
                         || column.text.is_empty()
-                        || matches!(similar_to, Expression::Subquery { .. })
-                        || is_wildcard_expression(similar_to)
-                        || expression_context_error(similar_to, ExpressionContext::Scalar).is_some()
-                        || top_n.as_ref().is_some_and(|expression| {
-                            !valid_vector_search_top_n(expression)
-                                || is_negative_integer(expression)
-                        })
+                        || !valid_vector_search_similar_to(similar_to)
+                        || top_n
+                            .as_ref()
+                            .is_some_and(|expression| !valid_vector_search_top_n(expression))
                     {
                         self.error = Some(EngineError::InvalidInput(
                             "invalid VECTOR_SEARCH table source operands".to_owned(),
@@ -1897,50 +1895,6 @@ fn render_top(top: Option<&tsql_model::TopClause>, output: &mut String) -> Resul
         output.push(' ');
     }
     Ok(())
-}
-
-fn valid_vector_search_top_n(expression: &Expression) -> bool {
-    match expression {
-        Expression::Literal(literal) => {
-            literal.kind == tsql_model::LiteralKind::Number && is_integer_literal(&literal.text)
-        }
-        Expression::Name(name) => {
-            (1..=4).contains(&name.parts.len())
-                && name.parts.iter().all(|part| !part.text.is_empty())
-        }
-        Expression::Variable { .. } => true,
-        Expression::Unary {
-            operator: UnaryOperator::Plus | UnaryOperator::Minus,
-            operand,
-            ..
-        } => matches!(
-            operand.as_ref(),
-            Expression::Literal(literal)
-                if literal.kind == tsql_model::LiteralKind::Number
-                    && is_integer_literal(&literal.text)
-        ),
-        _ => false,
-    }
-}
-
-fn is_negative_integer(expression: &Expression) -> bool {
-    matches!(
-        expression,
-        Expression::Unary {
-            operator: UnaryOperator::Minus,
-            operand,
-            ..
-        } if matches!(
-            operand.as_ref(),
-            Expression::Literal(literal)
-                if literal.kind == tsql_model::LiteralKind::Number
-                    && is_integer_literal(&literal.text)
-        )
-    )
-}
-
-fn is_integer_literal(text: &str) -> bool {
-    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 fn render_dml_target(target: &DmlTarget) -> Result<String, EngineError> {

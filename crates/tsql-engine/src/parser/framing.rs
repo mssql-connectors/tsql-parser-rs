@@ -55,12 +55,14 @@ impl ParserState<'_> {
 
     #[allow(clippy::too_many_lines)]
     pub(super) fn parse_statement(&mut self) -> Result<Statement, EngineError> {
-        let diagnostics_start = self.diagnostics.len();
+        // Nested statements recover independently without discarding their containers.
+        let parent_invalid_vector_search = std::mem::take(&mut self.invalid_vector_search);
         let statement = self.parse_statement_inner()?;
-        if self.diagnostics[diagnostics_start..]
-            .iter()
-            .any(|diagnostic| diagnostic.code == super::INVALID_VECTOR_SEARCH_OPERAND)
-        {
+        let invalid_vector_search = std::mem::replace(
+            &mut self.invalid_vector_search,
+            parent_invalid_vector_search,
+        );
+        if invalid_vector_search {
             return Ok(Statement::Error {
                 code: super::INVALID_VECTOR_SEARCH_OPERAND.to_owned(),
                 message: "malformed VECTOR_SEARCH table source".to_owned(),

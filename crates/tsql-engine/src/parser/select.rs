@@ -524,26 +524,10 @@ impl ParserState<'_> {
         let similar_to = self
             .parse_scalar_expression(0)?
             .unwrap_or_else(|| self.missing_vector_search_expression());
-        if super::validation::is_wildcard_expression(&similar_to) {
+        if !super::validation::valid_vector_search_similar_to(&similar_to) {
             self.error(
                 super::INVALID_VECTOR_SEARCH_OPERAND,
-                "SIMILAR_TO cannot be a wildcard".to_owned(),
-                similar_to.span(),
-            );
-        } else if let Some(error) = super::validation::expression_context_error(
-            &similar_to,
-            super::validation::ExpressionContext::Scalar,
-        ) {
-            self.error(
-                super::INVALID_VECTOR_SEARCH_OPERAND,
-                format!("SIMILAR_TO {}", error.message),
-                similar_to.span(),
-            );
-        }
-        if matches!(similar_to, Expression::Subquery { .. }) {
-            self.error(
-                super::INVALID_VECTOR_SEARCH_OPERAND,
-                "SIMILAR_TO cannot be a scalar subquery".to_owned(),
+                "SIMILAR_TO must be a variable or column reference".to_owned(),
                 similar_to.span(),
             );
         }
@@ -592,16 +576,11 @@ impl ParserState<'_> {
             let expression = self
                 .parse_expression(0)?
                 .unwrap_or_else(|| self.missing_vector_search_expression());
-            if !valid_vector_search_top_n(&expression) {
+            if !super::validation::valid_vector_search_top_n(&expression) {
                 self.error(
                     super::INVALID_VECTOR_SEARCH_OPERAND,
-                    "TOP_N must be an integer literal, variable, or column reference".to_owned(),
-                    expression.span(),
-                );
-            } else if is_negative_integer(&expression) {
-                self.error(
-                    super::INVALID_VECTOR_SEARCH_OPERAND,
-                    "TOP_N cannot be negative".to_owned(),
+                    "TOP_N must be a positive integer literal, variable, or column reference"
+                        .to_owned(),
                     expression.span(),
                 );
             }
@@ -645,6 +624,7 @@ impl ParserState<'_> {
                     span,
                 );
             }
+            self.invalid_vector_search = true;
             return Ok(FromSource::Error { span });
         }
 
@@ -1281,47 +1261,8 @@ impl ParserState<'_> {
     }
 }
 
-fn valid_vector_search_top_n(expression: &Expression) -> bool {
-    match expression {
-        Expression::Literal(literal) => {
-            literal.kind == LiteralKind::Number && is_integer_literal(&literal.text)
-        }
-        Expression::Name(name) => valid_multipart_name(name),
-        Expression::Variable { .. } => true,
-        Expression::Unary {
-            operator: tsql_model::UnaryOperator::Plus | tsql_model::UnaryOperator::Minus,
-            operand,
-            ..
-        } => matches!(
-            operand.as_ref(),
-            Expression::Literal(literal)
-                if literal.kind == LiteralKind::Number && is_integer_literal(&literal.text)
-        ),
-        _ => false,
-    }
-}
-
 fn valid_multipart_name(name: &Name) -> bool {
     (1..=4).contains(&name.parts.len()) && name.parts.iter().all(|part| !part.text.is_empty())
-}
-
-fn is_negative_integer(expression: &Expression) -> bool {
-    matches!(
-        expression,
-        Expression::Unary {
-            operator: tsql_model::UnaryOperator::Minus,
-            operand,
-            ..
-        } if matches!(
-            operand.as_ref(),
-            Expression::Literal(literal)
-                if literal.kind == LiteralKind::Number && is_integer_literal(&literal.text)
-        )
-    )
-}
-
-fn is_integer_literal(text: &str) -> bool {
-    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 fn source_start(tokens: &[tsql_model::Token], position: usize) -> usize {
