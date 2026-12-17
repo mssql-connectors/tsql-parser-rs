@@ -130,9 +130,13 @@ errors and explicit unsupported behavior return `EngineError`. Inspect
 half-open UTF-8 byte offsets, while lexer tokens retain exact spelling and all
 leading whitespace/comments.
 
-Expression parsing allows up to 64 recursive expression parses beyond the
+Expression parsing allows up to 16 recursive expression parses beyond the
 initial call. Deeper expressions return `EngineError::InvalidInput` with the
-current byte position instead of producing a partial AST.
+current byte position instead of producing a partial AST. This shared budget
+includes expressions inside scalar subqueries, whose SELECT parser frames use
+more stack than parentheses or function calls. The former limit of 64 was unsafe
+on ordinary Rust test threads in debug builds. Child-process regression tests
+exercise the limit without increasing the test-thread stack size.
 
 For source-preserving lexical access, call `TsqlLexer::lex`; for a custom
 pipeline, use `TsqlParser::with_plugins` or `with_stages`. The
