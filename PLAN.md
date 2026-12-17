@@ -3,10 +3,11 @@
 ## 1. Target and permanent constraints
 
 Deliver an original Rust 2021 T-SQL lexer, parser, AST, visitor, generator, CLI,
-and conformance harness with an explicit support declaration for SQL Server 2022
-and 2025. This is a complete-language program, not an indefinite audit: every
-work package below has an owner, dependencies, files, corpus minimum, and exit
-test.
+and conformance harness with an explicit, evidence-bounded support declaration
+for SQL Server 2022 and 2025. Comprehensive language fidelity is a program
+goal, not the current state: the independent inventory is the denominator, and
+round trips/source coverage alone cannot establish completeness. Every work
+package below has an owner, dependencies, files, corpus minimum, and exit test.
 
 Permanent constraints:
 
@@ -71,7 +72,23 @@ and two fixture baselines for throughput and peak RSS have been observed per
 platform. Performance thresholds remain report-only until two stable CI
 baselines have been reviewed.
 
-## 3. Measured support matrix
+## 3. Measured implementation profile and independent inventory
+
+The canonical fidelity denominator is the [syntax inventory](inventory/README.md):
+[entries](inventory/entries.json), [schema](inventory/schema.json), and
+[per-family/profile report](inventory/report.md). Its 84 reviewed statement and
+production units come from official Microsoft Learn references, not the
+current AST. Every unit is `covered`, `unsupported-gap`, or `out-of-scope`.
+The SQL Server 2022 inventory currently has 40 covered, 31 unsupported gaps,
+13 out-of-scope entries, and 26 applicable untested gaps; SQL Server 2025 has
+40 covered, 34 unsupported, 10 out-of-scope, and 29 untested. Azure SQL,
+Synapse, and Fabric are separately listed and not supported profiles.
+
+The table below is a legacy implementation-register view. `implemented` means
+parser code exists in that bounded slice; it does **not** mean a complete
+grammar claim. No row can move to `supported` until all linked inventory units
+meet independent positive/negative/boundary, AST/diagnostic, recovery,
+generator/visitor, provenance, and denominator gates.
 
 Status terms:
 
@@ -131,8 +148,8 @@ The current parser-support profile is `parser-specialized-v1`, layered on
 | SELECT: modifiers/aliases/wildcards | implemented | implemented | `ALL`, `DISTINCT`, `TOP`, aliases, wildcard qualification, `INTO`, `OPTION` |
 | SELECT: grouping/query combination | implemented | implemented | `GROUP BY`, `HAVING`, `UNION`, `INTERSECT`, `EXCEPT`, nested/subqueries, set semantics |
 | SELECT: joins and table sources | implemented | implemented | all join forms, derived/function sources, `APPLY`, `PIVOT`/`UNPIVOT`; syntax-level table hints |
-| Expressions: complete operators | implemented | implemented | unary/bitwise/arithmetic/comparison/logical, predicates, `IN`/`BETWEEN`/`LIKE`/`EXISTS`/`CASE` |
-| Expressions: calls/types/collections | implemented | implemented | multipart calls, `CAST`/`CONVERT`, subqueries, `COLLATE`, `AT TIME ZONE`, JSON extraction operator |
+| Expressions: complete operators | implemented | implemented | unary/bitwise/arithmetic/comparison/logical, `IS [NOT] DISTINCT FROM`, predicates, `IN`/`BETWEEN`/`LIKE`/`EXISTS`/`CASE`; audited precedence and associativity |
+| Expressions: calls/types/collections | implemented | implemented | multipart calls, `CAST`/`CONVERT`, subqueries, `COLLATE`, `AT TIME ZONE`, strict rejection of unsupported JSON arrow operators, version-gated 2025 regexp/vector scalar functions |
 | CTE/window/analytic query forms | implemented | implemented | nonrecursive CTEs, window clauses, analytic calls, ordering frames |
 | Variables/assignments | implemented | implemented | local variables, `DECLARE`, variable/compound `SET`, and `SELECT` assignment; SET-option configuration remains explicit unsupported |
 | DML: INSERT/VALUES/OUTPUT | implemented | implemented | targets/column lists, `TOP`, CTEs, single/multi-row/default values, SELECT and comma-delimited EXEC sources, OUTPUT/OUTPUT INTO, query options, spans/recovery/generation/round trip |
@@ -223,6 +240,17 @@ P2/P3/P4/P5/P9 ---------------------> P10 full fidelity/support declaration
 | P9A | Generator: query/expression | P2C | complete: all query AST serializes with structural round trip and idempotence |
 | P9B | Generator: DML/procedural | P3/P4 | all DML/procedural AST serializes without omissions |
 | P9C | Generator: DDL/security/utility | P5 | all remaining supported AST serializes without omissions |
+
+Issue #27 expression inventory mapping:
+
+- `expr-is-distinct-from`: typed predicate AST, visitor, fingerprint,
+  precedence, generator, recovery, and round-trip evidence.
+- `expr-json-text-extraction`: no SQL Server syntax basis was substantiated, so
+  both `->` and `->>` remain explicit strict-profile rejections rather than
+  self-validating AST operators; `JSON_VALUE`/`JSON_QUERY` remain the grounded
+  expression surface.
+- `expr-regexp-vector-2025`: version-gated scalar/vector calls with built-in
+  argument contracts and table-valued regular-expression source coverage.
 | P10 | Support declaration and end-to-end release | P2-P9 | every intended T-SQL family is implemented, explicitly out-of-scope, or version-gated; all matrix thresholds pass twice |
 
 ## 6. Parallel session decomposition
@@ -327,7 +355,10 @@ python3 scripts/coverage.py
 and Markdown per-crate line/region/branch counts. Inline test code remains in
 its measured source file; only explicit integration-test trees and
 `*_tests.rs`/`parser_tests.rs` are classified as test-only. No production
-directory is broadly excluded.
+directory is broadly excluded. `tsql-fuzz` remains measured and reported as the
+experimental release fuzz/metrics driver, but the 95% target applies to the
+seven maintained parser/API/engine/differential/model/CLI surfaces listed in
+the coverage report.
 
 The 95% threshold remains report-only until every maintained crate is at or
 above target for two validated revisions; then CI uses
@@ -338,24 +369,23 @@ reassessment date, and report visibility.
 
 ### Current specialized profile baseline
 
-The nightly LLVM measurement for `parser-specialized-v1` has 166 passing tests.
-It is reported without exclusions. Coverage remains report-only; the 95%
-enforcement revision is not claimed:
+The nightly LLVM measurement for `parser-specialized-v1` is reported without
+exclusions. The maintained surfaces meet 95% on all reported dimensions, and
+coverage remains intentionally report-only:
 
 | Crate | Lines | Regions | Branches | Immediate gap |
 | --- | ---: | ---: | ---: | --- |
-| `tsql-api` | 70.61% (716/1014) | 66.69% (879/1318) | 51.88% (83/160) | specialized visitor and historical public-node branch cases |
-| `tsql-differential` | 96.35% (1874/1945) | 95.59% (1453/1520) | 93.40% (99/106) | final two branch combinations |
-| `tsql-engine` | 88.55% (6643/7502) | 84.23% (6620/7859) | 76.50% (1937/2532) | specialized malformed, option, and recovery combinations |
+| `tsql-api` | 98.29% (1319/1342) | 97.75% (1479/1513) | 95.00% (152/160) | no target gap |
+| `tsql-differential` | 97.11% (1914/1971) | 96.41% (1505/1561) | 96.15% (100/104) | no target gap |
+| `tsql-engine` | 97.96% (7475/7631) | 95.10% (7601/7993) | 95.46% (2482/2600) | no target gap |
 | `tsql-facade` | 100.00% (179/179) | 100.00% (173/173) | N/A | no target gap |
-| `tsql-lexer` | 99.48% (573/576) | 99.35% (608/612) | 95.24% (120/126) | scanner boundary branches |
-| `tsql-model` | 89.06% (236/265) | 88.55% (232/262) | 100.00% (2/2) | specialized span-owner and enum cases |
-| `tsql-parser-cli` | 97.26% (142/146) | 95.56% (172/180) | 100.00% (14/14) | no target gap |
+| `tsql-lexer` | 99.48% (573/576) | 99.35% (608/612) | 97.62% (123/126) | no target gap |
+| `tsql-model` | 98.64% (291/295) | 98.60% (281/285) | 100.00% (2/2) | no target gap |
+| `tsql-parser-cli` | 98.10% (206/210) | 96.68% (233/241) | 100.00% (16/16) | no target gap |
 
-The differential/CLI hardening path remains closed without exclusions. The
-remaining 95% line/region/branch work is release engineering rather than a
-parser-family blocker; nightly randomized fuzz and RSS accounting are tracked
-in #11, separately from the `parser-specialized-v1` profile.
+The differential/CLI and query grammar hardening paths are complete without
+exclusions. Nightly randomized fuzz and RSS accounting remain separately
+tracked in #11.
 
 Required full validation:
 

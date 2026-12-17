@@ -10,15 +10,28 @@ mod merge;
 mod procedural;
 mod select;
 mod specialized;
-mod validation;
+pub(crate) mod validation;
 
 pub(super) const EXPECTED_EXPRESSION: &str = "PARSER_EXPECTED_EXPRESSION";
 pub(super) const EXPECTED_TOKEN: &str = "PARSER_EXPECTED_TOKEN";
 pub(super) const RECOVERED_ERROR: &str = "PARSER_RECOVERED_ERROR";
 pub(super) const INVALID_GO_REPEAT: &str = "PARSER_INVALID_GO_REPEAT";
 pub(super) const UNCONSUMED_INPUT: &str = "PARSER_UNCONSUMED_INPUT";
+pub(super) const INVALID_EXPRESSION_CONTEXT: &str = "PARSER_INVALID_EXPRESSION_CONTEXT";
+pub(super) const INVALID_FULL_TEXT_OPERAND: &str = "PARSER_INVALID_FULL_TEXT_OPERAND";
 
 #[derive(Clone, Copy, Debug, Default)]
+/// Handwritten Pratt-style parser for the workspace's declared T-SQL profile.
+///
+/// The parser validates that token spans cover the source exactly, applies the
+/// supplied dialect/profile, and produces recovery nodes with ordered
+/// diagnostics for malformed recognized framing. Unsupported statement
+/// families and incompatible dialect names return [`EngineError`] rather than
+/// an `Unknown` syntax tree.
+///
+/// [`ParseOutput::diagnostics`](tsql_api::ParseOutput::diagnostics) is the
+/// authority on recovered syntax. A returned script alone is not proof that
+/// the input was valid.
 pub struct HandwrittenParser;
 
 impl Parser for HandwrittenParser {

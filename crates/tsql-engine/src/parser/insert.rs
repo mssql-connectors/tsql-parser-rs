@@ -119,7 +119,7 @@ impl ParserState<'_> {
             } else {
                 None
             };
-            let Some(expression) = self.parse_expression(0)? else {
+            let Some(expression) = self.parse_scalar_expression(0)? else {
                 break;
             };
             let alias = leading_alias.or_else(|| self.parse_output_alias());

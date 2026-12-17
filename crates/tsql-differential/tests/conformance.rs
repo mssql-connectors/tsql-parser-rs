@@ -173,6 +173,15 @@ fn committed_corpus_loads_in_case_order() {
 }
 
 #[test]
+fn fixture_review_rejects_whitespace_only_reviewer() {
+    let corpus = TempCorpus::copy_committed();
+    update_json(&corpus.fixture("select-literal"), |value| {
+        value["review"]["reviewers"][0] = "\t ".into();
+    });
+    expect_error_contains(Corpus::load(corpus.manifest()), "review");
+}
+
+#[test]
 fn malformed_corpus_manifest_is_reported() {
     let corpus = TempCorpus::copy_committed();
     fs::write(corpus.manifest(), r#"{"schema_version":"#).expect("write malformed manifest");

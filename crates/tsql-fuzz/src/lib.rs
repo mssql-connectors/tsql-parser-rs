@@ -1,3 +1,20 @@
+//! Bounded deterministic mutation and throughput support for the public T-SQL
+//! pipeline.
+//!
+//! `tsql-fuzz` is intended for maintained release validation, not as a general
+//! arbitrary-input fuzzing framework. [`run_fuzz`] starts from built-in T-SQL
+//! seeds, applies a seeded local PRNG, enforces iteration/input/runtime bounds,
+//! and checks token reconstruction, normalization, parser recovery, semantic
+//! generation/reparse, and generator idempotence through public interfaces.
+//! A captured panic or invariant failure is persisted to the requested
+//! reproduction directory before an error is returned.
+//!
+//! The executable wraps this library with CLI arguments documented by
+//! `tsql-fuzz --help`; release drivers should prefer the bounded smoke command
+//! in the workspace README.
+
+#![warn(missing_docs)]
+
 use std::fs;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
@@ -52,19 +69,29 @@ const INSERTIONS: &[&str] = &[
     "\u{0000}",
 ];
 
+/// Deterministic resource bounds and random seed for one fuzz run.
 #[derive(Clone, Copy, Debug)]
 pub struct FuzzConfig {
+    /// Seed controlling every input mutation in this run.
     pub seed: u64,
+    /// Maximum number of completed cases, unless runtime expires first.
     pub iterations: usize,
+    /// Maximum byte length after each mutation.
     pub max_input_bytes: usize,
+    /// Soft in-process wall-clock limit checked before each case.
     pub max_runtime: Duration,
 }
 
+/// Completed work and elapsed time for a successful bounded fuzz run.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FuzzSummary {
+    /// Seed supplied in the configuration.
     pub seed: u64,
+    /// Number of cases completed before success or the runtime bound.
     pub iterations: usize,
+    /// Number of individual mutations applied across completed cases.
     pub mutations: usize,
+    /// Total elapsed wall-clock milliseconds.
     pub elapsed_ms: u128,
 }
 
@@ -95,6 +122,10 @@ struct CaseFailure {
 }
 
 /// Runs deterministic bounded mutation fuzzing and persists minimized failures.
+///
+/// The run ends after the configured iteration count or runtime bound. A hard
+/// external timeout should wrap release jobs as a second safety layer because
+/// `max_runtime` is checked between cases.
 ///
 /// # Errors
 ///
@@ -148,13 +179,21 @@ pub fn run_fuzz(config: FuzzConfig, reproduction_dir: &Path) -> Result<FuzzSumma
     })
 }
 
-/// Runs the full supported pipeline for one benchmark fixture.
+/// Runs the SQL Server 2025 parser repeatedly for one UTF-8 benchmark fixture.
+///
+/// Parsing continues until both the requested iteration count and minimum
+/// runtime have been reached. The returned JSON reports requested/completed
+/// iterations, statement count, elapsed seconds, and statements per second.
 ///
 /// # Errors
 ///
 /// Returns an error when the fixture is not valid T-SQL UTF-8 or violates a
 /// parser round-trip invariant.
-pub fn benchmark(input: &[u8], iterations: usize) -> Result<String, String> {
+pub fn benchmark(
+    input: &[u8],
+    iterations: usize,
+    minimum_runtime: Duration,
+) -> Result<String, String> {
     let sql = str::from_utf8(input).map_err(|error| format!("invalid UTF-8 fixture: {error}"))?;
     let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
     let parser = TsqlParser::default();
@@ -162,7 +201,8 @@ pub fn benchmark(input: &[u8], iterations: usize) -> Result<String, String> {
     let started = Instant::now();
     let mut statements = 0;
 
-    for _ in 0..iterations {
+    let mut completed = 0;
+    while completed < iterations || started.elapsed() < minimum_runtime {
         let output = parser
             .parse(&source, &dialect)
             .map_err(|error| format!("benchmark parse: {error}"))?;
@@ -174,6 +214,7 @@ pub fn benchmark(input: &[u8], iterations: usize) -> Result<String, String> {
             .filter(|statement| !matches!(statement, tsql_parser::Statement::Empty { .. }))
             .count();
         std::hint::black_box(output);
+        completed += 1;
     }
 
     let elapsed = started.elapsed();
@@ -187,7 +228,8 @@ pub fn benchmark(input: &[u8], iterations: usize) -> Result<String, String> {
         statements_f64 / elapsed.as_secs_f64()
     };
     serde_json::to_string(&serde_json::json!({
-        "iterations": iterations,
+        "requested_iterations": iterations,
+        "iterations": completed,
         "statements": statements,
         "elapsed_seconds": elapsed.as_secs_f64(),
         "statements_per_second": statements_per_second
@@ -539,11 +581,15 @@ fn persist_failure(
 mod tests {
     use std::fs;
     use std::path::Path;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Duration;
 
     use serde_json::Value;
-    use tsql_differential::sha256_hex;
+    use tsql_differential::{sha256_hex, Corpus};
 
-    use super::{capture_case, mutate, Prng, SEEDS};
+    use super::{capture_case, mutate, run_fuzz, FuzzConfig, Prng, SEEDS};
+
+    static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
     #[test]
     fn mutation_is_deterministic_and_preserves_utf8_boundaries() {
@@ -600,5 +646,118 @@ mod tests {
                 fixture["id"]
             );
         }
+    }
+
+    #[test]
+    fn deterministic_mutation_smoke_exercises_recovery_and_round_trip_paths() {
+        let root = std::env::temp_dir().join(format!(
+            "tsql-fuzz-unit-{}-{}",
+            std::process::id(),
+            NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let summary = run_fuzz(
+            FuzzConfig {
+                seed: 0x01E9_D78A,
+                iterations: 500,
+                max_input_bytes: 4096,
+                max_runtime: Duration::from_secs(30),
+            },
+            &root,
+        )
+        .expect("deterministic mutation smoke remains invariant-safe");
+        let _ = fs::remove_dir_all(&root);
+
+        assert_eq!(summary.iterations, 500);
+        assert!(summary.mutations >= summary.iterations);
+        assert!(summary.elapsed_ms < 30_000);
+    }
+
+    #[test]
+    fn every_reviewed_fixture_prefix_recovers_without_panicking() {
+        let corpus = Corpus::load(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/manifest.json"),
+        )
+        .expect("committed corpus loads");
+        let mut prefix_count = 0;
+        for fixture in corpus.fixtures() {
+            for (end, _) in fixture.sql.char_indices() {
+                assert_eq!(
+                    capture_case(&fixture.sql.as_bytes()[..end]),
+                    Ok(()),
+                    "{} prefix ending at byte {end} must recover",
+                    fixture.manifest.case_id
+                );
+                prefix_count += 1;
+            }
+            assert_eq!(
+                capture_case(fixture.sql.as_bytes()),
+                Ok(()),
+                "{} must remain invariant-safe",
+                fixture.manifest.case_id
+            );
+            prefix_count += 1;
+        }
+        assert!(prefix_count > 10_000);
+    }
+
+    #[test]
+    fn every_reviewed_fixture_deletion_recovers_without_panicking() {
+        let corpus = Corpus::load(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/manifest.json"),
+        )
+        .expect("committed corpus loads");
+        let mut mutation_count = 0;
+        for fixture in corpus.fixtures() {
+            let boundaries: Vec<_> = fixture
+                .sql
+                .char_indices()
+                .map(|(start, _)| start)
+                .chain(std::iter::once(fixture.sql.len()))
+                .collect();
+            for pair in boundaries.windows(2) {
+                let mut deleted = fixture.sql.clone();
+                deleted.replace_range(pair[0]..pair[1], "");
+                assert_eq!(
+                    capture_case(deleted.as_bytes()),
+                    Ok(()),
+                    "{} deletion at bytes {}..{} must recover",
+                    fixture.manifest.case_id,
+                    pair[0],
+                    pair[1]
+                );
+                mutation_count += 1;
+            }
+        }
+        assert!(mutation_count > 10_000);
+    }
+
+    #[test]
+    fn reviewed_fixture_token_insertions_recover_without_panicking() {
+        let corpus = Corpus::load(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/manifest.json"),
+        )
+        .expect("committed corpus loads");
+        let mut mutation_count = 0;
+        for fixture in corpus.fixtures() {
+            for boundary in fixture
+                .sql
+                .char_indices()
+                .map(|(start, _)| start)
+                .chain(std::iter::once(fixture.sql.len()))
+            {
+                for inserted in [",", ")", "SELECT ", "(", "FROM ", "NULL ", ";"] {
+                    let mut mutated = fixture.sql.clone();
+                    mutated.insert_str(boundary, inserted);
+                    assert_eq!(
+                        capture_case(mutated.as_bytes()),
+                        Ok(()),
+                        "{} insertion of {inserted:?} at byte {boundary} must recover",
+                        fixture.manifest.case_id
+                    );
+                    mutation_count += 1;
+                }
+            }
+        }
+        assert!(mutation_count > 70_000);
     }
 }

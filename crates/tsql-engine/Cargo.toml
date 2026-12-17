@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+description = "Handwritten parser and generator implementations for the T-SQL public AST"
+readme = "../../README.md"
 
 [dependencies]
 tsql-api = { path = "../tsql-api" }

@@ -59,7 +59,7 @@ impl ParserState<'_> {
                 );
                 return Ok(self.recover_statement(start));
             }
-            self.parse_expression(0)?
+            self.parse_predicate_expression()?
         } else {
             None
         };
@@ -124,7 +124,7 @@ impl ParserState<'_> {
                 );
                 return Ok(self.recover_statement(start));
             }
-            self.parse_expression(0)?
+            self.parse_predicate_expression()?
         } else {
             None
         };
@@ -223,7 +223,7 @@ impl ParserState<'_> {
                 span: token.span,
             })));
         }
-        self.parse_expression(0)
+        self.parse_scalar_expression(0)
     }
 
     pub(super) fn parse_assignment_operator(&mut self) -> Option<AssignmentOperator> {

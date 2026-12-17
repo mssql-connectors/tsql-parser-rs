@@ -1,3 +1,36 @@
+//! Original, UTF-8-safe T-SQL lexer with exact source reconstruction.
+//!
+//! [`TsqlLexer`] emits one token stream for all bytes in a [`Source`], attaching
+//! whitespace, newlines, and comments as leading [`Trivia`]. Byte spans are
+//! half-open offsets into `Source::text`, and malformed delimiters become
+//! diagnostic-bearing unknown tokens where recovery is possible.
+//!
+//! The lexer currently classifies the keyword set required by the
+//! `parser-specialized-v1` profile. The supplied [`Dialect`] is part of the
+//! stable stage contract, but present lexical classification is shared by SQL
+//! Server 2022 and 2025; profile-specific syntax is enforced by the parser and
+//! generator.
+//!
+//! ```
+//! use tsql_lexer::TsqlLexer;
+//! use tsql_api::Lexer;
+//! use tsql_model::{Dialect, Source, SqlServerVersion};
+//!
+//! let source = Source::new("example", "query.sql", "SELECT  1;");
+//! let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
+//! let output = TsqlLexer.lex(&source, &dialect)?;
+//! let reconstructed: String = output.tokens.iter().map(|token| {
+//!     let trivia: String = token.leading_trivia.iter().map(|item| item.text.as_str()).collect();
+//!     format!("{trivia}{}", token.text)
+//! }).collect();
+//!
+//! assert_eq!(reconstructed, source.text.as_ref());
+//! assert!(output.diagnostics.is_empty());
+//! # Ok::<(), tsql_api::EngineError>(())
+//! ```
+
+#![warn(missing_docs)]
+
 use tsql_api::{EngineError, LexOutput, Lexer};
 use tsql_model::{
     Diagnostic, DiagnosticSeverity, Dialect, Source, Span, Token, TokenKind, Trivia, TriviaKind,
@@ -214,6 +247,11 @@ const KEYWORDS: &[&str] = &[
 ];
 
 #[derive(Clone, Copy, Debug, Default)]
+/// Stateless handwritten lexer for the workspace's supported T-SQL profile.
+///
+/// Each invocation allocates its output and does not retain source or dialect
+/// state. Ordinary invalid SQL remains in [`LexOutput`] as unknown tokens and
+/// diagnostics; an error is reserved for a stage-level contract failure.
 pub struct TsqlLexer;
 
 impl Lexer for TsqlLexer {
@@ -570,9 +608,9 @@ impl<'a> Scanner<'a> {
     }
 
     fn scan_operator_or_punctuation(&mut self) -> Option<TokenKind> {
-        const OPERATORS: [&str; 22] = [
+        const OPERATORS: [&str; 23] = [
             "::", "!=", "!<", "!>", "<=", ">=", "<>", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
-            "^=", "&&", "||", "->", "+", "-", "*", "/",
+            "^=", "&&", "||", "->>", "->", "+", "-", "*", "/",
         ];
         const SHORT_OPERATORS: [&str; 10] = ["%", "=", "&", "|", "^", "~", "<", ">", "!", "?"];
         const PUNCTUATION: [&str; 8] = ["(", ")", ",", ";", ".", ":", "[", "]"];
@@ -762,7 +800,7 @@ mod tests {
 
     #[test]
     fn recognizes_operators_and_punctuation_with_longest_match() {
-        let output = lex(":: != !< !> <= >= <> += -= *= /= %= &= |= ^= && || -> + - * / % = & | ^ ~ < > ! ? () , ; . :");
+        let output = lex(":: != !< !> <= >= <> += -= *= /= %= &= |= ^= && || ->> -> + - * / % = & | ^ ~ < > ! ? () , ; . :");
         let texts: Vec<_> = output.tokens[..output.tokens.len() - 1]
             .iter()
             .map(|token| token.text.as_str())
@@ -771,8 +809,8 @@ mod tests {
             texts,
             vec![
                 "::", "!=", "!<", "!>", "<=", ">=", "<>", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
-                "^=", "&&", "||", "->", "+", "-", "*", "/", "%", "=", "&", "|", "^", "~", "<", ">",
-                "!", "?", "(", ")", ",", ";", ".", ":",
+                "^=", "&&", "||", "->>", "->", "+", "-", "*", "/", "%", "=", "&", "|", "^", "~",
+                "<", ">", "!", "?", "(", ")", ",", ";", ".", ":",
             ]
         );
     }
@@ -899,7 +937,7 @@ mod tests {
 
     #[test]
     fn covers_numeric_and_operator_boundaries() {
-        let output = lex(".5 1. 1e2 1e-2 0XFACE :: && || -> !< !> ? @@name");
+        let output = lex(".5 1. 1e2 1e-2 0XFACE :: && || ->> -> !< !> ? @@name");
         assert_eq!(output.diagnostics, []);
         assert!(output
             .tokens
@@ -909,7 +947,7 @@ mod tests {
             .tokens
             .iter()
             .filter(|token| token.kind == TokenKind::Operator)
-            .any(|token| token.text == "->"));
+            .any(|token| token.text == "->>"));
 
         let invalid = lex("0X 1e-");
         assert_eq!(

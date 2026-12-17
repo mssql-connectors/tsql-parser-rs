@@ -1,3 +1,17 @@
+//! Concrete parser/generator stages and explicit plugin-composition engine.
+//!
+//! [`Engine`] runs an injected lexer followed by an injected parser. It does
+//! not catch stage panics, reinterpret diagnostics, or substitute fallback
+//! output. The handwritten parser implements the declared
+//! `parser-specialized-v1` SQL Server profile; the generator emits a
+//! deterministic canonical representation for the supported AST.
+//!
+//! The unsupported types are sentinels for wiring capability boundaries. They
+//! intentionally return [`EngineError::Unsupported`] instead of fabricating a
+//! successful empty tree or SQL string.
+
+#![warn(missing_docs)]
+
 use tsql_api::{EngineError, Generator, LexOutput, Lexer, ParseOutput, Parser};
 use tsql_model::{Dialect, Script, Source};
 
@@ -7,23 +21,30 @@ mod parser;
 pub use generator::HandwrittenGenerator;
 pub use parser::HandwrittenParser;
 
+/// Owned lexer/parser composition.
 pub struct Engine {
     lexer: Box<dyn Lexer>,
     parser: Box<dyn Parser>,
 }
 
 impl Engine {
+    /// Stores the two stages and runs them in order on later calls to
+    /// [`Engine::parse`].
     #[must_use]
     pub fn new(lexer: Box<dyn Lexer>, parser: Box<dyn Parser>) -> Self {
         Self { lexer, parser }
     }
 
+    /// Creates an engine with stages that always report unsupported operation.
     #[must_use]
     pub fn unsupported() -> Self {
         Self::new(Box::new(UnsupportedLexer), Box::new(UnsupportedParser))
     }
 
-    /// Runs the configured lexer and parser in order.
+    /// Runs the configured lexer and then parser in order.
+    ///
+    /// The lexer's output is moved unchanged into the parser. Parse diagnostics
+    /// are not converted to an error.
     ///
     /// # Errors
     ///
@@ -33,12 +54,14 @@ impl Engine {
         self.parser.parse(source, dialect, lexed)
     }
 
+    /// Returns the lexer and parser names supplied by the configured stages.
     #[must_use]
     pub fn stage_names(&self) -> (&str, &str) {
         (self.lexer.name(), self.parser.name())
     }
 }
 
+/// Lexer sentinel that always returns [`EngineError::Unsupported`].
 pub struct UnsupportedLexer;
 
 impl Lexer for UnsupportedLexer {
@@ -51,6 +74,7 @@ impl Lexer for UnsupportedLexer {
     }
 }
 
+/// Parser sentinel that always returns [`EngineError::Unsupported`].
 pub struct UnsupportedParser;
 
 impl Parser for UnsupportedParser {
@@ -68,6 +92,7 @@ impl Parser for UnsupportedParser {
     }
 }
 
+/// Generator sentinel that always returns [`EngineError::Unsupported`].
 pub struct UnsupportedGenerator;
 
 impl Generator for UnsupportedGenerator {

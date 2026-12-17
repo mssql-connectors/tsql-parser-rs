@@ -15,7 +15,7 @@ jobs:
         os: [ubuntu-24.04, windows-2022]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -27,6 +27,8 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: Test
         run: cargo test --workspace --all-targets --all-features
+      - name: Rustdoc doctests
+        run: cargo test --workspace --doc --all-features
       - name: Documentation
         env:
           RUSTDOCFLAGS: -D warnings
@@ -35,6 +37,8 @@ jobs:
         run: >-
           cargo run --quiet -p tsql-parser-cli --
           verify conformance/manifest.json
+      - name: Validate T-SQL syntax inventory
+        run: python scripts/inventory.py validate
       - name: Deterministic fuzz smoke
         run: >-
           python scripts/fuzz.py
@@ -45,7 +49,7 @@ jobs:
           --reproduction-dir target/fuzz-smoke
       - name: Upload fuzz smoke artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tsql-fuzz-smoke-${{ runner.os }}
           path: target/fuzz-smoke
@@ -55,7 +59,7 @@ jobs:
     name: Coverage report
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@nightly
         with:
           components: llvm-tools-preview
@@ -64,7 +68,7 @@ jobs:
         run: python3 scripts/coverage.py
       - name: Upload coverage report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tsql-parser-coverage
           path: |

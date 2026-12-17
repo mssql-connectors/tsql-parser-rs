@@ -28,6 +28,13 @@
       "source_sha256": "c597ac4a9b8ed6371f1295875d2e6127c9c7c93050292944ddcb1522cc01cad6",
       "found_by_seed": 1729,
       "failure_class": "semantic-round-trip"
+    },
+    {
+      "id": "generator-specialized-empty-terminators",
+      "path": "specialized-empty-terminators.sql",
+      "source_sha256": "7e7190fa60d2be3759ecbdac9085f0804d9111d356cc5a44b4d5b6343248847e",
+      "found_by_seed": 3405691582,
+      "failure_class": "generator-stability"
     }
   ],
   "review": {

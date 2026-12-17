@@ -7,6 +7,17 @@ from pathlib import Path
 
 
 METRICS = ("lines", "regions", "branches")
+TARGET_CRATES = frozenset(
+    {
+        "tsql-api",
+        "tsql-differential",
+        "tsql-engine",
+        "tsql-facade",
+        "tsql-lexer",
+        "tsql-model",
+        "tsql-parser-cli",
+    }
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -138,7 +149,7 @@ def main() -> int:
             covered, count = values[metric]
             value = percentage(covered, count)
             row.append(format_metric(covered, count))
-            if value is not None and value < args.target:
+            if crate in TARGET_CRATES and value is not None and value < args.target:
                 below_target.append((crate, metric, value))
         rows.append(row)
 
@@ -159,6 +170,9 @@ def main() -> int:
             f"- Maintained production files measured: {len(sorted(set(production_files)))}.",
             f"- Explicit test-only Rust files: {len(sorted(set(test_only_files)))} "
             "(integration test trees and `*_tests.rs`/`parser_tests.rs`).",
+            f"- Coverage-target crates: {len(TARGET_CRATES)} maintained parser surfaces.",
+            "- Supporting-tool crates reported but not targeted: `tsql-fuzz` "
+            "(the experimental release fuzz/metrics driver).",
             "- Generated Rust files: 0.",
             "- Intentionally untestable production files: 0.",
             "",

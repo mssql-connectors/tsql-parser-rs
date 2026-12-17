@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+description = "Source-safe value and AST model shared by T-SQL parser stages"
+readme = "../../README.md"
 
 [lints]
 workspace = true

@@ -74,8 +74,14 @@ fn run_benchmark(arguments: &[String]) -> ExitCode {
     };
     let iterations =
         option(arguments, "--iterations").map_or(1_000, |value| parse_usize("iterations", value));
+    let minimum_runtime = option(arguments, "--minimum-runtime-ms")
+        .map_or(0, |value| parse_u64("minimum runtime ms", value));
     match fs::read(Path::new(path)) {
-        Ok(input) => match benchmark(&input, iterations) {
+        Ok(input) => match benchmark(
+            &input,
+            iterations,
+            std::time::Duration::from_millis(minimum_runtime),
+        ) {
             Ok(report) => {
                 println!("{report}");
                 ExitCode::SUCCESS
@@ -119,7 +125,7 @@ fn usage() -> ExitCode {
     eprintln!(
         "usage:\n  tsql-fuzz fuzz [--seed U64] [--iterations N] [--max-input-bytes N] \
          [--max-runtime-ms N] [--reproduction-dir PATH]\n  tsql-fuzz benchmark --file PATH \
-         [--iterations N]"
+         [--iterations N] [--minimum-runtime-ms N]"
     );
     ExitCode::from(2)
 }

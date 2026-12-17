@@ -1,4 +1,4 @@
-use tsql_api::{EngineError, Generator};
+use tsql_api::{walk_script, AstVisitor, EngineError, Generator};
 use tsql_model::{
     Alias, Assignment, AssignmentOperator, Batch, BinaryOperator, ColumnDefinition, CursorAction,
     CursorOption, CursorStatement, CursorType, DdlAction, DdlObject, DdlOption, DdlStatement,
@@ -14,7 +14,25 @@ use tsql_model::{
     WindowFrameDirection, WindowFrameUnit, WindowSpecification, WithClause,
 };
 
+use crate::parser::validation::{expression_context_error, ExpressionContext, FunctionContext};
+
+macro_rules! try_render {
+    ($expression:expr) => {
+        match $expression {
+            Ok(value) => value,
+            Err(error) => return Err(error),
+        }
+    };
+}
+
 #[derive(Clone, Copy, Debug, Default)]
+/// Deterministic SQL generator for the supported public AST.
+///
+/// Output is canonical rather than source-preserving: original whitespace and
+/// spelling are not recoverable from an AST alone. Every unsupported,
+/// inconsistent, or invalid AST shape is returned as [`EngineError`] instead of
+/// being silently omitted. The generated SQL is intended to be parsed with the
+/// same dialect and normalized through the visitor/conformance interfaces.
 pub struct HandwrittenGenerator;
 
 impl Generator for HandwrittenGenerator {
@@ -24,29 +42,120 @@ impl Generator for HandwrittenGenerator {
 
     fn generate(&self, script: &Script, dialect: &Dialect) -> Result<String, EngineError> {
         crate::parser::validate_dialect(dialect)?;
+        validate_expression_features(script, dialect)?;
         let mut output = String::new();
         for batch in &script.batches {
             let rendered = render_batch(batch)?;
             if !output.is_empty() && !rendered.is_empty() {
                 output.push('\n');
             }
+
             output.push_str(&rendered);
         }
         Ok(output)
     }
 }
 
+fn validate_expression_features(script: &Script, dialect: &Dialect) -> Result<(), EngineError> {
+    struct Validator {
+        version: tsql_model::SqlServerVersion,
+        error: Option<EngineError>,
+    }
+
+    impl AstVisitor for Validator {
+        fn visit_json_constructor(&mut self, constructor: &tsql_model::JsonConstructor) {
+            if self.error.is_none()
+                && constructor.returning_json
+                && self.version == tsql_model::SqlServerVersion::SqlServer2022
+            {
+                self.error = Some(EngineError::Unsupported(
+                    "RETURNING JSON in SQL Server 2022",
+                ));
+            }
+        }
+
+        fn visit_data_type(&mut self, data_type: &tsql_model::DataType) {
+            if self.version == tsql_model::SqlServerVersion::SqlServer2022
+                && data_type.name.parts.last().is_some_and(|part| {
+                    part.text.eq_ignore_ascii_case("JSON")
+                        || part.text.eq_ignore_ascii_case("VECTOR")
+                })
+            {
+                self.error = Some(EngineError::Unsupported(
+                    "native JSON or VECTOR data type in SQL Server 2022",
+                ));
+            }
+        }
+
+        fn visit_function_call(&mut self, function: &FunctionCall) {
+            if self.error.is_some() {
+                return;
+            }
+            if function.name.parts.len() == 1
+                && function.name.parts[0]
+                    .text
+                    .eq_ignore_ascii_case("VECTOR_SEARCH")
+            {
+                self.error = Some(EngineError::Unsupported(
+                    if self.version == tsql_model::SqlServerVersion::SqlServer2022 {
+                        "vector function in SQL Server 2022"
+                    } else {
+                        "VECTOR_SEARCH named-argument table-valued function"
+                    },
+                ));
+                return;
+            }
+            if self.version == tsql_model::SqlServerVersion::SqlServer2022 {
+                if let Some(contract) =
+                    crate::parser::validation::sql_server_2025_function(&function.name)
+                {
+                    self.error = Some(EngineError::Unsupported(
+                        if contract.display_name.starts_with("REGEXP_") {
+                            "regular-expression function in SQL Server 2022"
+                        } else {
+                            "vector function in SQL Server 2022"
+                        },
+                    ));
+                    return;
+                }
+            }
+            if let Some(message) =
+                crate::parser::validation::function_contract_error(function, None)
+            {
+                self.error = Some(EngineError::InvalidInput(message));
+            }
+        }
+
+        fn visit_window_frame(&mut self, frame: &tsql_model::WindowFrame) {
+            if self.error.is_none() && frame.unit == WindowFrameUnit::Groups {
+                self.error = Some(EngineError::Unsupported(
+                    "GROUPS window frames in SQL Server",
+                ));
+            }
+        }
+    }
+
+    let mut validator = Validator {
+        version: dialect.sql_server_version,
+        error: None,
+    };
+    walk_script(&mut validator, script);
+    validator.error.map_or(Ok(()), Err)
+}
+
 fn render_batch(batch: &Batch) -> Result<String, EngineError> {
     let mut output = String::new();
-    for statement in &batch.statements {
+    for (index, statement) in batch.statements.iter().enumerate() {
         if matches!(statement, Statement::Empty { .. }) {
-            if !output.is_empty() && !output.ends_with(';') {
-                output.push(';');
-            }
+            output.push(';');
             continue;
         }
         let mut rendered = render_statement(statement)?;
-        if requires_canonical_terminator(statement) && !rendered.ends_with(';') {
+        let followed_by_empty = batch
+            .statements
+            .get(index + 1)
+            .is_some_and(|next| matches!(next, Statement::Empty { .. }));
+        if needs_rendered_terminator(statement, followed_by_empty) && !rendered.ends_with(';') {
             rendered.push(';');
         }
         if !output.is_empty() {
@@ -76,14 +185,41 @@ fn requires_canonical_terminator(statement: &Statement) -> bool {
     matches!(
         statement,
         Statement::Merge(_)
-            | Statement::Ddl(_)
             | Statement::Permission(_)
             | Statement::Specialized(_)
             | Statement::Block(_)
             | Statement::If(_)
             | Statement::While(_)
             | Statement::TryCatch(_)
+    ) || matches!(
+        statement,
+        Statement::Ddl(statement)
+            if !matches!(
+                &statement.object,
+                DdlObject::Program(_) | DdlObject::Trigger(_)
+            )
     )
+}
+
+fn consumes_following_semicolon(statement: &Statement) -> bool {
+    matches!(
+        statement,
+        Statement::If(statement) if statement.else_branch.is_none()
+    ) || matches!(statement, Statement::Specialized(_))
+        || matches!(
+            statement,
+            Statement::Ddl(statement)
+                if matches!(
+                    &statement.object,
+                    DdlObject::Program(program)
+                        if matches!(program.body.as_slice(), [Statement::Select(_)])
+                )
+        )
+}
+
+fn needs_rendered_terminator(statement: &Statement, followed_by_empty: bool) -> bool {
+    let consumes = consumes_following_semicolon(statement);
+    consumes || requires_canonical_terminator(statement) && !followed_by_empty
 }
 
 #[allow(clippy::too_many_lines)]
@@ -112,7 +248,7 @@ fn render_statement(statement: &Statement) -> Result<String, EngineError> {
         Statement::If(statement) => {
             let mut output = format!(
                 "IF {} {}",
-                render_expression(&statement.condition, 0)?,
+                render_predicate_expression(&statement.condition)?,
                 render_statement(&statement.then_branch)?
             );
             if let Some(otherwise) = &statement.else_branch {
@@ -123,7 +259,7 @@ fn render_statement(statement: &Statement) -> Result<String, EngineError> {
         }
         Statement::While(statement) => Ok(format!(
             "WHILE {} {}",
-            render_expression(&statement.condition, 0)?,
+            render_predicate_expression(&statement.condition)?,
             render_statement(&statement.body)?
         )),
         Statement::Break { .. } => Ok("BREAK".to_owned()),
@@ -213,9 +349,6 @@ fn render_specialized(statement: &SpecializedStatement) -> Result<String, Engine
         let previous = index.checked_sub(1).map(|index| &statement.tokens[index]);
         append_specialized_token(&mut output, previous, token);
     }
-    if !output.ends_with(';') {
-        output.push(';');
-    }
     Ok(output)
 }
 
@@ -242,38 +375,48 @@ fn render_ddl(statement: &DdlStatement) -> Result<String, EngineError> {
     };
     if statement.action == DdlAction::Drop {
         let (kind, name) = match &statement.object {
-            DdlObject::Schema(value) => ("SCHEMA", render_name(&value.name)?),
-            DdlObject::Table(value) => ("TABLE", render_name(&value.name)?),
+            DdlObject::Schema(value) => ("SCHEMA", try_render!(render_name(&value.name))),
+            DdlObject::Table(value) => ("TABLE", try_render!(render_name(&value.name))),
             DdlObject::Index(value) => (
                 "INDEX",
                 value.table.as_ref().map_or_else(
                     || Ok(value.name.text.clone()),
-                    |table| Ok(format!("{} ON {}", value.name.text, render_name(table)?)),
+                    |table| {
+                        Ok(format!(
+                            "{} ON {}",
+                            value.name.text,
+                            try_render!(render_name(table))
+                        ))
+                    },
                 )?,
             ),
-            DdlObject::View(value) => ("VIEW", render_name(&value.name)?),
-            DdlObject::Synonym(value) => ("SYNONYM", render_name(&value.name)?),
-            DdlObject::Sequence(value) => ("SEQUENCE", render_name(&value.name)?),
+            DdlObject::View(value) => ("VIEW", try_render!(render_name(&value.name))),
+            DdlObject::Synonym(value) => ("SYNONYM", try_render!(render_name(&value.name))),
+            DdlObject::Sequence(value) => ("SEQUENCE", try_render!(render_name(&value.name))),
             DdlObject::Program(value) => (
                 match value.kind {
                     ProgramKind::Procedure => "PROCEDURE",
                     ProgramKind::Function => "FUNCTION",
                 },
-                render_name(&value.name)?,
+                try_render!(render_name(&value.name)),
             ),
             DdlObject::Trigger(value) => (
                 "TRIGGER",
                 if value.server_scope {
-                    format!("{} ON ALL SERVER", render_name(&value.name)?)
+                    format!("{} ON ALL SERVER", try_render!(render_name(&value.name)))
                 } else if value.database_scope {
-                    format!("{} ON DATABASE", render_name(&value.name)?)
+                    format!("{} ON DATABASE", try_render!(render_name(&value.name)))
                 } else if let Some(target) = &value.target {
-                    format!("{} ON {}", render_name(&value.name)?, render_name(target)?)
+                    format!(
+                        "{} ON {}",
+                        try_render!(render_name(&value.name)),
+                        try_render!(render_name(target))
+                    )
                 } else {
-                    render_name(&value.name)?
+                    try_render!(render_name(&value.name))
                 },
             ),
-            DdlObject::Type(value) => ("TYPE", render_name(&value.name)?),
+            DdlObject::Type(value) => ("TYPE", try_render!(render_name(&value.name))),
             DdlObject::Principal(value) => (
                 match value.kind {
                     PrincipalKind::Role => "ROLE",
@@ -284,7 +427,7 @@ fn render_ddl(statement: &DdlStatement) -> Result<String, EngineError> {
                     PrincipalKind::SymmetricKey => "SYMMETRIC KEY",
                     PrincipalKind::AsymmetricKey => "ASYMMETRIC KEY",
                 },
-                render_name(&value.name)?,
+                try_render!(render_name(&value.name)),
             ),
         };
         let mut output = format!("{action} {kind}");
@@ -295,16 +438,16 @@ fn render_ddl(statement: &DdlStatement) -> Result<String, EngineError> {
         output.push_str(&name);
         for additional in &statement.additional_names {
             output.push_str(", ");
-            output.push_str(&render_name(additional)?);
+            output.push_str(&try_render!(render_name(additional)));
         }
         return Ok(output);
     }
     match &statement.object {
         DdlObject::Schema(value) => {
-            let mut output = format!("{action} SCHEMA {}", render_name(&value.name)?);
+            let mut output = format!("{action} SCHEMA {}", try_render!(render_name(&value.name)));
             if let Some(owner) = &value.authorization {
                 output.push_str(" AUTHORIZATION ");
-                output.push_str(&render_name(owner)?);
+                output.push_str(&try_render!(render_name(owner)));
             }
             if let Some(transfer) = &value.transfer {
                 output.push_str(" TRANSFER ");
@@ -312,7 +455,7 @@ fn render_ddl(statement: &DdlStatement) -> Result<String, EngineError> {
                     output.push_str(&class.text);
                     output.push(' ');
                 }
-                output.push_str(&render_name(&transfer.target)?);
+                output.push_str(&try_render!(render_name(&transfer.target)));
             }
             Ok(output)
         }
@@ -325,8 +468,8 @@ fn render_ddl(statement: &DdlStatement) -> Result<String, EngineError> {
             ))?;
             Ok(format!(
                 "{action} SYNONYM {} FOR {}",
-                render_name(&value.name)?,
-                render_name(target)?
+                try_render!(render_name(&value.name)),
+                try_render!(render_name(target))
             ))
         }
         DdlObject::Sequence(value) => render_sequence(action, value),
@@ -343,33 +486,33 @@ fn render_ddl(statement: &DdlStatement) -> Result<String, EngineError> {
                 PrincipalKind::SymmetricKey => "SYMMETRIC KEY",
                 PrincipalKind::AsymmetricKey => "ASYMMETRIC KEY",
             };
-            let mut output = format!("{action} {kind} {}", render_name(&value.name)?);
-            render_space_options(&mut output, &value.options)?;
+            let mut output = format!("{action} {kind} {}", try_render!(render_name(&value.name)));
+            try_render!(render_space_options(&mut output, &value.options));
             Ok(output)
         }
     }
 }
 
 fn render_table(action: &str, table: &TableDefinition) -> Result<String, EngineError> {
-    let mut output = format!("{action} TABLE {}", render_name(&table.name)?);
+    let mut output = format!("{action} TABLE {}", try_render!(render_name(&table.name)));
     if action == "CREATE" {
         output.push_str(" (");
         for (index, element) in table.elements.iter().enumerate() {
             if index != 0 {
                 output.push_str(", ");
             }
-            output.push_str(&render_table_element(element)?);
+            output.push_str(&try_render!(render_table_element(element)));
         }
         output.push(')');
         for option in table.options.iter().filter(|option| !option.parenthesized) {
             output.push(' ');
-            output.push_str(&render_ddl_option(option)?);
+            output.push_str(&try_render!(render_ddl_option(option)));
         }
         if table.options.iter().any(|option| option.parenthesized) {
             output.push_str(" WITH (");
             let mut rendered = Vec::new();
             for option in table.options.iter().filter(|option| option.parenthesized) {
-                rendered.push(render_ddl_option(option)?);
+                rendered.push(try_render!(render_ddl_option(option)));
             }
             output.push_str(&rendered.join(", "));
             output.push(')');
@@ -381,7 +524,7 @@ fn render_table(action: &str, table: &TableDefinition) -> Result<String, EngineE
             } else {
                 output.push(' ');
             }
-            output.push_str(&render_table_operation(operation)?);
+            output.push_str(&try_render!(render_table_operation(operation)));
         }
     }
     Ok(output)
@@ -391,41 +534,43 @@ fn render_table_operation(operation: &TableOperation) -> Result<String, EngineEr
     match operation {
         TableOperation::Add(elements) => Ok(format!(
             "ADD {}",
-            elements
+            try_render!(elements
                 .iter()
                 .map(render_table_element)
-                .collect::<Result<Vec<_>, _>>()?
-                .join(", ")
+                .collect::<Result<Vec<_>, _>>())
+            .join(", ")
         )),
-        TableOperation::AlterColumn(column) => {
-            Ok(format!("ALTER COLUMN {}", render_column(column)?))
-        }
+        TableOperation::AlterColumn(column) => Ok(format!(
+            "ALTER COLUMN {}",
+            try_render!(render_column(column))
+        )),
         TableOperation::DropColumn { columns, .. } => Ok(format!(
             "DROP COLUMN {}",
-            columns
+            try_render!(columns
                 .iter()
                 .map(render_name)
-                .collect::<Result<Vec<_>, _>>()?
-                .join(", ")
+                .collect::<Result<Vec<_>, _>>())
+            .join(", ")
         )),
         TableOperation::DropConstraint { constraints, .. } => Ok(format!(
             "DROP CONSTRAINT {}",
-            constraints
+            try_render!(constraints
                 .iter()
                 .map(render_name)
-                .collect::<Result<Vec<_>, _>>()?
-                .join(", ")
+                .collect::<Result<Vec<_>, _>>())
+            .join(", ")
         )),
-        TableOperation::AddConstraint(constraint) => {
-            Ok(format!("ADD {}", render_constraint(constraint)?))
-        }
+        TableOperation::AddConstraint(constraint) => Ok(format!(
+            "ADD {}",
+            try_render!(render_constraint(constraint))
+        )),
         TableOperation::WithCheck {
             constraint, check, ..
         } => {
             let mut output = format!("WITH {}CHECK", if *check { "" } else { "NO" });
             if let Some(constraint) = constraint {
                 output.push_str(" CHECK CONSTRAINT ");
-                output.push_str(&render_name(constraint)?);
+                output.push_str(&try_render!(render_name(constraint)));
             }
             Ok(output)
         }
@@ -447,10 +592,10 @@ fn render_column(column: &ColumnDefinition) -> Result<String, EngineError> {
     let mut output = column.name.text.clone();
     if let Some(computed) = &column.computed {
         output.push_str(" AS ");
-        output.push_str(&render_expression(computed, 0)?);
+        output.push_str(&try_render!(render_expression(computed, 0)));
     } else if let Some(data_type) = &column.data_type {
         output.push(' ');
-        output.push_str(&render_data_type(data_type)?);
+        output.push_str(&try_render!(render_data_type(data_type)));
     } else {
         return Err(EngineError::InvalidInput(
             "column requires a data type or computed expression".to_owned(),
@@ -458,18 +603,18 @@ fn render_column(column: &ColumnDefinition) -> Result<String, EngineError> {
     }
     if let Some(collation) = &column.collation {
         output.push_str(" COLLATE ");
-        output.push_str(&render_name(collation)?);
+        output.push_str(&try_render!(render_name(collation)));
     }
     if let Some(identity) = &column.identity {
         output.push_str(" IDENTITY");
         if identity.seed.is_some() || identity.increment.is_some() {
             output.push('(');
             if let Some(seed) = &identity.seed {
-                output.push_str(&render_expression(seed, 0)?);
+                output.push_str(&try_render!(render_expression(seed, 0)));
             }
             if let Some(increment) = &identity.increment {
                 output.push_str(", ");
-                output.push_str(&render_expression(increment, 0)?);
+                output.push_str(&try_render!(render_expression(increment, 0)));
             }
             output.push(')');
         }
@@ -482,11 +627,11 @@ fn render_column(column: &ColumnDefinition) -> Result<String, EngineError> {
     }
     for option in &column.options {
         output.push(' ');
-        output.push_str(&render_ddl_option(option)?);
+        output.push_str(&try_render!(render_ddl_option(option)));
     }
     for constraint in &column.constraints {
         output.push(' ');
-        output.push_str(&render_constraint(constraint)?);
+        output.push_str(&try_render!(render_constraint(constraint)));
     }
     Ok(output)
 }
@@ -528,15 +673,15 @@ fn render_constraint(constraint: &TableConstraint) -> Result<String, EngineError
             if !columns.is_empty() {
                 output.push_str(" (");
                 output.push_str(
-                    &columns
+                    &try_render!(columns
                         .iter()
                         .map(render_index_column)
-                        .collect::<Result<Vec<_>, _>>()?
-                        .join(", "),
+                        .collect::<Result<Vec<_>, _>>())
+                    .join(", "),
                 );
                 output.push(')');
             }
-            render_with_options(&mut output, options)?;
+            try_render!(render_with_options(&mut output, options));
         }
         TableConstraintKind::ForeignKey {
             columns,
@@ -557,7 +702,7 @@ fn render_constraint(constraint: &TableConstraint) -> Result<String, EngineError
                 output.push(')');
             }
             output.push_str(" REFERENCES ");
-            output.push_str(&render_name(referenced_table)?);
+            output.push_str(&try_render!(render_name(referenced_table)));
             if !referenced_columns.is_empty() {
                 output.push_str(" (");
                 output.push_str(
@@ -569,7 +714,7 @@ fn render_constraint(constraint: &TableConstraint) -> Result<String, EngineError
                 );
                 output.push(')');
             }
-            render_space_options(&mut output, options)?;
+            try_render!(render_space_options(&mut output, options));
         }
         TableConstraintKind::Check {
             expression,
@@ -580,12 +725,12 @@ fn render_constraint(constraint: &TableConstraint) -> Result<String, EngineError
                 output.push_str(" NOT FOR REPLICATION");
             }
             output.push_str(" (");
-            output.push_str(&render_expression(expression, 0)?);
+            output.push_str(&try_render!(render_predicate_expression(expression)));
             output.push(')');
         }
         TableConstraintKind::Default { expression, column } => {
             output.push_str("DEFAULT (");
-            output.push_str(&render_expression(expression, 0)?);
+            output.push_str(&try_render!(render_expression(expression, 0)));
             output.push(')');
             if let Some(column) = column {
                 output.push_str(" FOR ");
@@ -594,9 +739,9 @@ fn render_constraint(constraint: &TableConstraint) -> Result<String, EngineError
         }
         TableConstraintKind::Connection { from, to } => {
             output.push_str("CONNECTION (");
-            output.push_str(&render_name(from)?);
+            output.push_str(&try_render!(render_name(from)));
             output.push_str(" TO ");
-            output.push_str(&render_name(to)?);
+            output.push_str(&try_render!(render_name(to)));
             output.push(')');
         }
     }
@@ -620,16 +765,16 @@ fn render_index(action: &str, index: &IndexDefinition) -> Result<String, EngineE
     output.push_str(&index.name.text);
     if let Some(table) = &index.table {
         output.push_str(" ON ");
-        output.push_str(&render_name(table)?);
+        output.push_str(&try_render!(render_name(table)));
         if !index.columns.is_empty() {
             output.push_str(" (");
             output.push_str(
-                &index
+                &try_render!(index
                     .columns
                     .iter()
                     .map(render_index_column)
-                    .collect::<Result<Vec<_>, _>>()?
-                    .join(", "),
+                    .collect::<Result<Vec<_>, _>>())
+                .join(", "),
             );
             output.push(')');
         }
@@ -648,7 +793,7 @@ fn render_index(action: &str, index: &IndexDefinition) -> Result<String, EngineE
     }
     if let Some(predicate) = &index.predicate {
         output.push_str(" WHERE ");
-        output.push_str(&render_expression(predicate, 0)?);
+        output.push_str(&try_render!(render_predicate_expression(predicate)));
     }
     if let Some(operation) = index.operation {
         output.push(' ');
@@ -661,12 +806,12 @@ fn render_index(action: &str, index: &IndexDefinition) -> Result<String, EngineE
             tsql_model::IndexOperation::Abort => "ABORT",
         });
     }
-    render_with_options(&mut output, &index.options)?;
+    try_render!(render_with_options(&mut output, &index.options));
     Ok(output)
 }
 
 fn render_index_column(column: &IndexColumn) -> Result<String, EngineError> {
-    let mut output = render_expression(&column.expression, 0)?;
+    let mut output = try_render!(render_expression(&column.expression, 0));
     if let Some(direction) = column.direction {
         output.push(' ');
         output.push_str(match direction {
@@ -678,7 +823,7 @@ fn render_index_column(column: &IndexColumn) -> Result<String, EngineError> {
 }
 
 fn render_view(action: &str, view: &ViewDefinition) -> Result<String, EngineError> {
-    let mut output = format!("{action} VIEW {}", render_name(&view.name)?);
+    let mut output = format!("{action} VIEW {}", try_render!(render_name(&view.name)));
     if !view.columns.is_empty() {
         output.push_str(" (");
         output.push_str(
@@ -693,22 +838,25 @@ fn render_view(action: &str, view: &ViewDefinition) -> Result<String, EngineErro
     }
     if !view.options.is_empty() {
         output.push_str(" WITH ");
-        output.push_str(&render_ddl_options(&view.options, " ")?);
+        output.push_str(&try_render!(render_ddl_options(&view.options, " ")));
     }
     if let Some(query) = &view.query {
         output.push_str(" AS ");
-        output.push_str(&render_select(query)?);
+        output.push_str(&try_render!(render_select(query)));
     }
     Ok(output)
 }
 
 fn render_sequence(action: &str, sequence: &SequenceDefinition) -> Result<String, EngineError> {
-    let mut output = format!("{action} SEQUENCE {}", render_name(&sequence.name)?);
+    let mut output = format!(
+        "{action} SEQUENCE {}",
+        try_render!(render_name(&sequence.name))
+    );
     if let Some(data_type) = &sequence.data_type {
         output.push_str(" AS ");
-        output.push_str(&render_data_type(data_type)?);
+        output.push_str(&try_render!(render_data_type(data_type)));
     }
-    render_space_options(&mut output, &sequence.options)?;
+    try_render!(render_space_options(&mut output, &sequence.options));
     Ok(output)
 }
 
@@ -717,33 +865,38 @@ fn render_program(action: &str, program: &ProgramDefinition) -> Result<String, E
         ProgramKind::Procedure => "PROCEDURE",
         ProgramKind::Function => "FUNCTION",
     };
-    let mut output = format!("{action} {kind} {}", render_name(&program.name)?);
+    let mut output = format!(
+        "{action} {kind} {}",
+        try_render!(render_name(&program.name))
+    );
     if !program.parameters.is_empty() || program.kind == ProgramKind::Function {
         output.push_str(" (");
         output.push_str(
-            &program
+            &try_render!(program
                 .parameters
                 .iter()
                 .map(render_parameter)
-                .collect::<Result<Vec<_>, _>>()?
-                .join(", "),
+                .collect::<Result<Vec<_>, _>>())
+            .join(", "),
         );
         output.push(')');
     }
     if let Some(returns) = &program.returns {
         output.push_str(" RETURNS ");
         match returns {
-            ProgramReturn::Scalar(data_type) => output.push_str(&render_data_type(data_type)?),
+            ProgramReturn::Scalar(data_type) => {
+                output.push_str(&try_render!(render_data_type(data_type)));
+            }
             ProgramReturn::Table(elements) => {
                 output.push_str("TABLE");
                 if !elements.is_empty() {
                     output.push_str(" (");
                     output.push_str(
-                        &elements
+                        &try_render!(elements
                             .iter()
                             .map(render_table_element)
-                            .collect::<Result<Vec<_>, _>>()?
-                            .join(", "),
+                            .collect::<Result<Vec<_>, _>>())
+                        .join(", "),
                     );
                     output.push(')');
                 }
@@ -752,25 +905,25 @@ fn render_program(action: &str, program: &ProgramDefinition) -> Result<String, E
     }
     if !program.options.is_empty() {
         output.push_str(" WITH ");
-        output.push_str(&render_ddl_options(&program.options, " ")?);
+        output.push_str(&try_render!(render_ddl_options(&program.options, " ")));
     }
     output.push_str(" AS\n");
     if program.kind == ProgramKind::Function
-        && matches!(&program.returns, Some(ProgramReturn::Table(elements)) if elements.is_empty())
+        && matches!(program.body.as_slice(), [Statement::Select(_)])
     {
         output.push_str("RETURN ");
     }
-    render_program_body(&mut output, &program.body)?;
+    try_render!(render_program_body(&mut output, &program.body));
     Ok(output)
 }
 
 fn render_parameter(parameter: &ProcedureParameter) -> Result<String, EngineError> {
     let mut output = parameter.name.text.clone();
     output.push(' ');
-    output.push_str(&render_data_type(&parameter.data_type)?);
+    output.push_str(&try_render!(render_data_type(&parameter.data_type)));
     if let Some(default) = &parameter.default {
         output.push_str(" = ");
-        output.push_str(&render_expression(default, 0)?);
+        output.push_str(&try_render!(render_expression(default, 0)));
     }
     if parameter.output {
         output.push_str(" OUTPUT");
@@ -782,14 +935,17 @@ fn render_parameter(parameter: &ProcedureParameter) -> Result<String, EngineErro
 }
 
 fn render_trigger(action: &str, trigger: &TriggerDefinition) -> Result<String, EngineError> {
-    let mut output = format!("{action} TRIGGER {}", render_name(&trigger.name)?);
+    let mut output = format!(
+        "{action} TRIGGER {}",
+        try_render!(render_name(&trigger.name))
+    );
     output.push_str(" ON ");
     if trigger.server_scope {
         output.push_str("ALL SERVER");
     } else if trigger.database_scope {
         output.push_str("DATABASE");
     } else if let Some(target) = &trigger.target {
-        output.push_str(&render_name(target)?);
+        output.push_str(&try_render!(render_name(target)));
     } else {
         return Err(EngineError::InvalidInput(
             "CREATE/ALTER TRIGGER requires a target".to_owned(),
@@ -805,43 +961,40 @@ fn render_trigger(action: &str, trigger: &TriggerDefinition) -> Result<String, E
             .join(", "),
     );
     output.push_str(" AS\n");
-    render_program_body(&mut output, &trigger.body)?;
+    try_render!(render_program_body(&mut output, &trigger.body));
     Ok(output)
 }
 
 fn render_type(action: &str, definition: &TypeDefinition) -> Result<String, EngineError> {
-    let mut output = format!("{action} TYPE {}", render_name(&definition.name)?);
+    let mut output = format!(
+        "{action} TYPE {}",
+        try_render!(render_name(&definition.name))
+    );
     output.push_str(if definition.from_alias {
         " FROM "
     } else {
         " AS "
     });
     if let Some(data_type) = &definition.data_type {
-        output.push_str(&render_data_type(data_type)?);
+        output.push_str(&try_render!(render_data_type(data_type)));
     } else {
         output.push_str("TABLE (");
         output.push_str(
-            &definition
+            &try_render!(definition
                 .table
                 .iter()
                 .map(render_table_element)
-                .collect::<Result<Vec<_>, _>>()?
-                .join(", "),
+                .collect::<Result<Vec<_>, _>>())
+            .join(", "),
         );
         output.push(')');
     }
-    render_space_options(&mut output, &definition.options)?;
+    try_render!(render_space_options(&mut output, &definition.options));
     Ok(output)
 }
 
 fn render_program_body(output: &mut String, body: &[Statement]) -> Result<(), EngineError> {
-    for (index, statement) in body.iter().enumerate() {
-        if index != 0 && !output.ends_with('\n') {
-            output.push('\n');
-        }
-        output.push_str(&render_statement(statement)?);
-    }
-    Ok(())
+    render_body_statements(output, body)
 }
 
 fn render_permission(statement: &PermissionStatement) -> Result<String, EngineError> {
@@ -878,16 +1031,16 @@ fn render_permission(statement: &PermissionStatement) -> Result<String, EngineEr
             output.push_str(&class.text);
             output.push_str("::");
         }
-        output.push_str(&render_name(&target.name)?);
+        output.push_str(&try_render!(render_name(&target.name)));
     }
     output.push_str(if action == "REVOKE" { " FROM " } else { " TO " });
     output.push_str(
-        &statement
+        &try_render!(statement
             .principals
             .iter()
             .map(render_name)
-            .collect::<Result<Vec<_>, _>>()?
-            .join(", "),
+            .collect::<Result<Vec<_>, _>>())
+        .join(", "),
     );
     if statement.grant_option && action != "REVOKE" {
         output.push_str(" WITH GRANT OPTION");
@@ -897,7 +1050,7 @@ fn render_permission(statement: &PermissionStatement) -> Result<String, EngineEr
     }
     if let Some(principal) = &statement.as_principal {
         output.push_str(" AS ");
-        output.push_str(&render_name(principal)?);
+        output.push_str(&try_render!(render_name(principal)));
     }
     Ok(output)
 }
@@ -912,7 +1065,7 @@ fn render_ddl_options(options: &[DdlOption], separator: &str) -> Result<String, 
                 separator
             });
         }
-        output.push_str(&render_ddl_option(option)?);
+        output.push_str(&try_render!(render_ddl_option(option)));
     }
     Ok(output)
 }
@@ -925,11 +1078,11 @@ fn render_ddl_option(option: &DdlOption) -> Result<String, EngineError> {
         .collect::<Vec<_>>()
         .join(" ");
     let option_name = option.words.last().map_or("", |word| word.text.as_str());
-    let rendered_value = option
+    let rendered_value = try_render!(option
         .value
         .as_ref()
         .map(|value| render_expression(value, 0))
-        .transpose()?;
+        .transpose());
     if let Some(value) = &option.value {
         let rendered = rendered_value
             .as_deref()
@@ -962,7 +1115,7 @@ fn render_ddl_option(option: &DdlOption) -> Result<String, EngineError> {
     }
     if !option.nested.is_empty() {
         output.push_str(" (");
-        output.push_str(&render_ddl_options(&option.nested, ", ")?);
+        output.push_str(&try_render!(render_ddl_options(&option.nested, ", ")));
         output.push(')');
     }
     Ok(output)
@@ -971,7 +1124,7 @@ fn render_ddl_option(option: &DdlOption) -> Result<String, EngineError> {
 fn render_with_options(output: &mut String, options: &[DdlOption]) -> Result<(), EngineError> {
     if !options.is_empty() {
         output.push_str(" WITH (");
-        output.push_str(&render_ddl_options(options, ", ")?);
+        output.push_str(&try_render!(render_ddl_options(options, ", ")));
         output.push(')');
     }
     Ok(())
@@ -980,7 +1133,7 @@ fn render_with_options(output: &mut String, options: &[DdlOption]) -> Result<(),
 fn render_space_options(output: &mut String, options: &[DdlOption]) -> Result<(), EngineError> {
     for option in options {
         output.push_str(if option.preceded_by_comma { ", " } else { " " });
-        output.push_str(&render_ddl_option(option)?);
+        output.push_str(&try_render!(render_ddl_option(option)));
     }
     Ok(())
 }
@@ -1014,11 +1167,11 @@ fn render_declare(statement: &tsql_model::DeclareStatement) -> Result<String, En
                             "non-cursor variable declaration requires a data type".to_owned(),
                         ));
                     };
-                    output.push_str(&render_data_type(data_type)?);
+                    output.push_str(&try_render!(render_data_type(data_type)));
                 }
                 if let Some(value) = value {
                     output.push_str(" = ");
-                    output.push_str(&render_expression(value, 0)?);
+                    output.push_str(&try_render!(render_expression(value, 0)));
                 }
             }
             Declaration::Cursor {
@@ -1046,7 +1199,7 @@ fn render_declare(statement: &tsql_model::DeclareStatement) -> Result<String, En
                         "cursor declaration requires a SELECT query".to_owned(),
                     ));
                 };
-                output.push_str(&render_select(query)?);
+                output.push_str(&try_render!(render_select(query)));
             }
         }
     }
@@ -1054,7 +1207,16 @@ fn render_declare(statement: &tsql_model::DeclareStatement) -> Result<String, En
 }
 
 fn render_data_type(data_type: &tsql_model::DataType) -> Result<String, EngineError> {
-    let mut output = render_name(&data_type.name)?;
+    for argument in &data_type.arguments {
+        if let Some(error) = expression_context_error(argument, ExpressionContext::Scalar) {
+            return Err(EngineError::InvalidInput(error.message));
+        }
+    }
+    render_data_type_validated(data_type)
+}
+
+fn render_data_type_validated(data_type: &tsql_model::DataType) -> Result<String, EngineError> {
+    let mut output = try_render!(render_name(&data_type.name));
     let xml = data_type
         .name
         .parts
@@ -1063,19 +1225,19 @@ fn render_data_type(data_type: &tsql_model::DataType) -> Result<String, EngineEr
     if xml && !data_type.modifiers.is_empty() {
         output.push_str(" (");
         output.push_str(
-            &data_type
+            &try_render!(data_type
                 .modifiers
                 .iter()
                 .map(render_name)
-                .collect::<Result<Vec<_>, _>>()?
-                .join(" "),
+                .collect::<Result<Vec<_>, _>>())
+            .join(" "),
         );
         output.push(')');
         return Ok(output);
     }
     for modifier in data_type.modifiers.iter() {
         output.push(' ');
-        output.push_str(&render_name(modifier)?);
+        output.push_str(&try_render!(render_name(modifier)));
     }
     if !data_type.arguments.is_empty() {
         output.push('(');
@@ -1083,7 +1245,11 @@ fn render_data_type(data_type: &tsql_model::DataType) -> Result<String, EngineEr
             if index != 0 {
                 output.push_str(", ");
             }
-            output.push_str(&render_expression(argument, 0)?);
+            output.push_str(&try_render!(render_expression_validated(
+                argument,
+                0,
+                ExpressionContext::Scalar,
+            )));
         }
         output.push(')');
     }
@@ -1092,12 +1258,36 @@ fn render_data_type(data_type: &tsql_model::DataType) -> Result<String, EngineEr
 
 fn render_block(block: &tsql_model::BlockStatement) -> Result<String, EngineError> {
     let mut output = String::from("BEGIN");
-    for statement in &block.statements {
-        output.push('\n');
-        output.push_str(&render_statement(statement)?);
-    }
+    try_render!(render_body_statements(&mut output, &block.statements));
     output.push_str("\nEND");
     Ok(output)
+}
+
+fn render_body_statements(
+    output: &mut String,
+    statements: &[Statement],
+) -> Result<(), EngineError> {
+    for (index, statement) in statements.iter().enumerate() {
+        if matches!(statement, Statement::Empty { .. }) {
+            if output.ends_with("BEGIN") {
+                output.push('\n');
+            }
+            output.push(';');
+            continue;
+        }
+        if !output.is_empty() && !output.ends_with('\n') {
+            output.push('\n');
+        }
+        let mut rendered = try_render!(render_statement(statement));
+        let followed_by_empty = statements
+            .get(index + 1)
+            .is_some_and(|next| matches!(next, Statement::Empty { .. }));
+        if needs_rendered_terminator(statement, followed_by_empty) && !rendered.ends_with(';') {
+            rendered.push(';');
+        }
+        output.push_str(&rendered);
+    }
+    Ok(())
 }
 
 fn indent_lines(value: &str) -> String {
@@ -1215,7 +1405,7 @@ fn render_cursor(statement: &CursorStatement) -> Result<String, EngineError> {
                 FetchDirection::Relative => value.push_str("RELATIVE "),
             }
             if let Some(offset) = offset {
-                value.push_str(&render_expression(offset, 0)?);
+                value.push_str(&try_render!(render_expression(offset, 0)));
                 value.push(' ');
             } else if matches!(
                 direction,
@@ -1273,7 +1463,7 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
     }
     let mut output = String::new();
     if let Some(with_clause) = &statement.with_clause {
-        output.push_str(&render_with_clause(with_clause)?);
+        output.push_str(&try_render!(render_with_clause(with_clause)));
     }
     output.push_str("SELECT ");
     if let Some(modifier) = statement.modifier {
@@ -1284,7 +1474,7 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
     }
     if let Some(top) = &statement.top {
         output.push_str("TOP (");
-        output.push_str(&render_expression(&top.expression, 0)?);
+        output.push_str(&try_render!(render_expression(&top.expression, 0)));
         output.push(')');
         if top.percent {
             output.push_str(" PERCENT");
@@ -1302,15 +1492,15 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
             output.push_str(&assignment.text);
             output.push_str(" = ");
         }
-        output.push_str(&render_expression(&item.expression, 0)?);
+        output.push_str(&try_render!(render_expression(&item.expression, 0)));
         if let Some(alias) = &item.alias {
             output.push(' ');
-            output.push_str(&render_alias(alias)?);
+            output.push_str(&try_render!(render_alias(alias)));
         }
     }
     if let Some(into) = &statement.into {
         output.push_str(" INTO ");
-        output.push_str(&render_name(into)?);
+        output.push_str(&try_render!(render_name(into)));
     }
     if !statement.from.is_empty() {
         output.push_str(" FROM ");
@@ -1318,12 +1508,12 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
             if index != 0 {
                 output.push_str(", ");
             }
-            output.push_str(&render_from_source(source)?);
+            output.push_str(&try_render!(render_from_source(source)));
         }
     }
     if let Some(predicate) = &statement.where_clause {
         output.push_str(" WHERE ");
-        output.push_str(&render_expression(predicate, 0)?);
+        output.push_str(&try_render!(render_predicate_expression(predicate)));
     }
     if !statement.group_by.is_empty() {
         output.push_str(" GROUP BY ");
@@ -1331,12 +1521,12 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
             if index != 0 {
                 output.push_str(", ");
             }
-            output.push_str(&render_expression(expression, 0)?);
+            output.push_str(&try_render!(render_expression(expression, 0)));
         }
     }
     if let Some(having) = &statement.having {
         output.push_str(" HAVING ");
-        output.push_str(&render_expression(having, 0)?);
+        output.push_str(&try_render!(render_predicate_expression(having)));
     }
     for operand in &statement.set_operands {
         output.push(' ');
@@ -1347,7 +1537,7 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
             SetOperator::Except => "EXCEPT",
         });
         output.push(' ');
-        output.push_str(&render_select(&operand.query)?);
+        output.push_str(&try_render!(render_select(&operand.query)));
     }
     if !statement.order_by.is_empty() {
         output.push_str(" ORDER BY ");
@@ -1355,7 +1545,7 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
             if index != 0 {
                 output.push_str(", ");
             }
-            output.push_str(&render_expression(&item.expression, 0)?);
+            output.push_str(&try_render!(render_expression(&item.expression, 0)));
             if let Some(direction) = item.direction {
                 output.push_str(match direction {
                     tsql_model::SortDirection::Ascending => " ASC",
@@ -1366,7 +1556,7 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
     }
     if let Some(offset) = &statement.offset_fetch {
         output.push_str(" OFFSET ");
-        output.push_str(&render_expression(&offset.offset, 0)?);
+        output.push_str(&try_render!(render_expression(&offset.offset, 0)));
         output.push_str(" ROWS");
         if let Some(fetch) = &offset.fetch {
             output.push_str(if offset.first {
@@ -1374,7 +1564,7 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
             } else {
                 " FETCH NEXT "
             });
-            output.push_str(&render_expression(fetch, 0)?);
+            output.push_str(&try_render!(render_expression(fetch, 0)));
             output.push_str(if offset.fetch_rows { " ROWS" } else { " ROW" });
             output.push_str(" ONLY");
         }
@@ -1390,7 +1580,7 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
         });
         for option in &for_clause.options {
             if option.words.is_empty() {
-                output.push_str(&render_query_option(option)?);
+                output.push_str(&try_render!(render_query_option(option)));
                 continue;
             }
             output.push_str(match for_clause.mode {
@@ -1399,7 +1589,7 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
                     ", "
                 }
             });
-            output.push_str(&render_query_option(option)?);
+            output.push_str(&try_render!(render_query_option(option)));
         }
     }
     if !statement.option.is_empty() {
@@ -1408,7 +1598,7 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
             if index != 0 {
                 output.push_str(", ");
             }
-            output.push_str(&render_query_option(option)?);
+            output.push_str(&try_render!(render_query_option(option)));
         }
         output.push(')');
     }
@@ -1418,7 +1608,7 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
 fn render_insert(statement: &InsertStatement) -> Result<String, EngineError> {
     let mut output = String::new();
     if let Some(with_clause) = &statement.with_clause {
-        output.push_str(&render_with_clause(with_clause)?);
+        output.push_str(&try_render!(render_with_clause(with_clause)));
     }
     output.push_str("INSERT ");
     if let Some(top) = &statement.top {
@@ -1428,7 +1618,7 @@ fn render_insert(statement: &InsertStatement) -> Result<String, EngineError> {
             ));
         }
         output.push_str("TOP (");
-        output.push_str(&render_expression(&top.expression, 0)?);
+        output.push_str(&try_render!(render_expression(&top.expression, 0)));
         output.push(')');
         if top.percent {
             output.push_str(" PERCENT");
@@ -1436,7 +1626,7 @@ fn render_insert(statement: &InsertStatement) -> Result<String, EngineError> {
         output.push(' ');
     }
     output.push_str("INTO ");
-    output.push_str(&render_name(&statement.target)?);
+    output.push_str(&try_render!(render_name(&statement.target)));
     if !statement.columns.is_empty() {
         output.push('(');
         output.push_str(
@@ -1451,17 +1641,17 @@ fn render_insert(statement: &InsertStatement) -> Result<String, EngineError> {
     }
     if let Some(output_clause) = &statement.output {
         output.push(' ');
-        output.push_str(&render_output_clause(output_clause)?);
+        output.push_str(&try_render!(render_output_clause(output_clause)));
     }
     output.push(' ');
-    output.push_str(&render_insert_source(&statement.source)?);
+    output.push_str(&try_render!(render_insert_source(&statement.source)));
     if !statement.option.is_empty() {
         output.push_str(" OPTION (");
         for (index, option) in statement.option.iter().enumerate() {
             if index != 0 {
                 output.push_str(", ");
             }
-            output.push_str(&render_query_option(option)?);
+            output.push_str(&try_render!(render_query_option(option)));
         }
         output.push(')');
     }
@@ -1481,23 +1671,23 @@ fn render_update(statement: &UpdateStatement) -> Result<String, EngineError> {
     }
     let mut output = String::new();
     if let Some(with_clause) = &statement.with_clause {
-        output.push_str(&render_with_clause(with_clause)?);
+        output.push_str(&try_render!(render_with_clause(with_clause)));
     }
     output.push_str("UPDATE ");
-    render_top(statement.top.as_ref(), &mut output)?;
-    output.push_str(&render_dml_target(&statement.target)?);
+    try_render!(render_top(statement.top.as_ref(), &mut output));
+    output.push_str(&try_render!(render_dml_target(&statement.target)));
     output.push_str(" SET ");
-    render_assignments(&statement.assignments, &mut output)?;
+    try_render!(render_assignments(&statement.assignments, &mut output));
     if let Some(output_clause) = &statement.output {
         output.push(' ');
-        output.push_str(&render_output_clause(output_clause)?);
+        output.push_str(&try_render!(render_output_clause(output_clause)));
     }
-    render_dml_tail(
+    try_render!(render_dml_tail(
         &mut output,
         &statement.from,
         statement.where_clause.as_ref(),
         &statement.option,
-    )?;
+    ));
     Ok(output)
 }
 
@@ -1509,22 +1699,22 @@ fn render_delete(statement: &DeleteStatement) -> Result<String, EngineError> {
     }
     let mut output = String::new();
     if let Some(with_clause) = &statement.with_clause {
-        output.push_str(&render_with_clause(with_clause)?);
+        output.push_str(&try_render!(render_with_clause(with_clause)));
     }
     output.push_str("DELETE ");
-    render_top(statement.top.as_ref(), &mut output)?;
+    try_render!(render_top(statement.top.as_ref(), &mut output));
     output.push_str("FROM ");
-    output.push_str(&render_dml_target(&statement.target)?);
+    output.push_str(&try_render!(render_dml_target(&statement.target)));
     if let Some(output_clause) = &statement.output {
         output.push(' ');
-        output.push_str(&render_output_clause(output_clause)?);
+        output.push_str(&try_render!(render_output_clause(output_clause)));
     }
-    render_dml_tail(
+    try_render!(render_dml_tail(
         &mut output,
         &statement.from,
         statement.where_clause.as_ref(),
         &statement.option,
-    )?;
+    ));
     Ok(output)
 }
 
@@ -1541,16 +1731,16 @@ fn render_merge(statement: &MergeStatement) -> Result<String, EngineError> {
     }
     let mut output = String::new();
     if let Some(with_clause) = &statement.with_clause {
-        output.push_str(&render_with_clause(with_clause)?);
+        output.push_str(&try_render!(render_with_clause(with_clause)));
     }
     output.push_str("MERGE ");
-    render_top(statement.top.as_ref(), &mut output)?;
+    try_render!(render_top(statement.top.as_ref(), &mut output));
     output.push_str("INTO ");
-    output.push_str(&render_dml_target(&statement.target)?);
+    output.push_str(&try_render!(render_dml_target(&statement.target)));
     output.push_str(" USING ");
-    output.push_str(&render_from_source(&statement.source)?);
+    output.push_str(&try_render!(render_from_source(&statement.source)));
     output.push_str(" ON ");
-    output.push_str(&render_expression(&statement.on, 0)?);
+    output.push_str(&try_render!(render_predicate_expression(&statement.on)));
     for when in &statement.when_clauses {
         output.push_str(match when.match_type {
             MergeMatchType::Matched => " WHEN MATCHED",
@@ -1559,14 +1749,18 @@ fn render_merge(statement: &MergeStatement) -> Result<String, EngineError> {
         });
         if let Some(condition) = &when.condition {
             output.push_str(" AND ");
-            output.push_str(&render_expression(condition, 0)?);
+            output.push_str(&try_render!(render_predicate_expression(condition)));
         }
         output.push_str(" THEN ");
-        render_merge_action(&when.action, when.match_type, &mut output)?;
+        try_render!(render_merge_action(
+            &when.action,
+            when.match_type,
+            &mut output
+        ));
     }
     if let Some(output_clause) = &statement.output {
         output.push(' ');
-        output.push_str(&render_output_clause(output_clause)?);
+        output.push_str(&try_render!(render_output_clause(output_clause)));
     }
     if !statement.option.is_empty() {
         output.push_str(" OPTION (");
@@ -1574,11 +1768,10 @@ fn render_merge(statement: &MergeStatement) -> Result<String, EngineError> {
             if index != 0 {
                 output.push_str(", ");
             }
-            output.push_str(&render_query_option(option)?);
+            output.push_str(&try_render!(render_query_option(option)));
         }
         output.push(')');
     }
-    output.push(';');
     Ok(output)
 }
 
@@ -1595,7 +1788,7 @@ fn render_merge_action(
                 ));
             }
             output.push_str("UPDATE SET ");
-            render_assignments(assignments, output)?;
+            try_render!(render_assignments(assignments, output));
         }
         MergeAction::Insert {
             columns, values, ..
@@ -1622,7 +1815,7 @@ fn render_merge_action(
                 if index != 0 {
                     output.push_str(", ");
                 }
-                output.push_str(&render_expression(value, 0)?);
+                output.push_str(&try_render!(render_expression(value, 0)));
             }
             output.push(')');
         }
@@ -1641,7 +1834,7 @@ fn render_merge_action(
 fn render_top(top: Option<&tsql_model::TopClause>, output: &mut String) -> Result<(), EngineError> {
     if let Some(top) = top {
         output.push_str("TOP (");
-        output.push_str(&render_expression(&top.expression, 0)?);
+        output.push_str(&try_render!(render_expression(&top.expression, 0)));
         output.push(')');
         if top.percent {
             output.push_str(" PERCENT");
@@ -1652,10 +1845,10 @@ fn render_top(top: Option<&tsql_model::TopClause>, output: &mut String) -> Resul
 }
 
 fn render_dml_target(target: &DmlTarget) -> Result<String, EngineError> {
-    let mut output = render_name(&target.name)?;
+    let mut output = try_render!(render_name(&target.name));
     if let Some(alias) = &target.alias {
         output.push(' ');
-        output.push_str(&render_alias(alias)?);
+        output.push_str(&try_render!(render_alias(alias)));
     }
     if !target.hints.is_empty() {
         output.push_str(" WITH (");
@@ -1663,7 +1856,7 @@ fn render_dml_target(target: &DmlTarget) -> Result<String, EngineError> {
             if index != 0 {
                 output.push_str(", ");
             }
-            output.push_str(&render_query_option(hint)?);
+            output.push_str(&try_render!(render_query_option(hint)));
         }
         output.push(')');
     }
@@ -1675,7 +1868,7 @@ fn render_assignments(assignments: &[Assignment], output: &mut String) -> Result
         if index != 0 {
             output.push_str(", ");
         }
-        output.push_str(&render_assignment(assignment)?);
+        output.push_str(&try_render!(render_assignment(assignment)));
     }
     Ok(())
 }
@@ -1683,7 +1876,7 @@ fn render_assignments(assignments: &[Assignment], output: &mut String) -> Result
 fn render_assignment(assignment: &Assignment) -> Result<String, EngineError> {
     Ok(format!(
         "{} {} {}",
-        render_name(&assignment.target)?,
+        try_render!(render_name(&assignment.target)),
         match assignment.operator {
             AssignmentOperator::Set => "=",
             AssignmentOperator::Add => "+=",
@@ -1695,7 +1888,7 @@ fn render_assignment(assignment: &Assignment) -> Result<String, EngineError> {
             AssignmentOperator::BitwiseOr => "|=",
             AssignmentOperator::BitwiseXor => "^=",
         },
-        render_expression(&assignment.value, 0)?
+        try_render!(render_expression(&assignment.value, 0))
     ))
 }
 
@@ -1716,7 +1909,7 @@ fn render_dml_tail(
     }
     if let Some(predicate) = where_clause {
         output.push_str(" WHERE ");
-        output.push_str(&render_expression(predicate, 0)?);
+        output.push_str(&render_predicate_expression(predicate)?);
     }
     if !option.is_empty() {
         output.push_str(" OPTION (");
@@ -1894,7 +2087,7 @@ fn render_from_source(source: &FromSource) -> Result<String, EngineError> {
             schema,
             ..
         } => {
-            let mut output = render_function(function)?;
+            let mut output = render_function(function, FunctionContext::Table)?;
             if !schema.is_empty() {
                 output.push_str(" WITH (");
                 output.push_str(
@@ -1979,9 +2172,14 @@ fn render_from_source(source: &FromSource) -> Result<String, EngineError> {
                 match condition {
                     JoinCondition::On(expression) => {
                         output.push_str(" ON ");
-                        output.push_str(&render_expression(expression, 0)?);
+                        output.push_str(&render_predicate_expression(expression)?);
                     }
                     JoinCondition::Using(names) => {
+                        if names.is_empty() {
+                            return Err(EngineError::InvalidInput(
+                                "JOIN USING requires at least one column".to_owned(),
+                            ));
+                        }
                         output.push_str(" USING (");
                         for (index, name) in names.iter().enumerate() {
                             if index != 0 {
@@ -2092,6 +2290,25 @@ fn render_expression(
     expression: &Expression,
     parent_precedence: u8,
 ) -> Result<String, EngineError> {
+    if let Some(error) = expression_context_error(expression, ExpressionContext::Scalar) {
+        return Err(EngineError::InvalidInput(error.message));
+    }
+    render_expression_validated(expression, parent_precedence, ExpressionContext::Scalar)
+}
+
+fn render_predicate_expression(expression: &Expression) -> Result<String, EngineError> {
+    if let Some(error) = expression_context_error(expression, ExpressionContext::Predicate) {
+        return Err(EngineError::InvalidInput(error.message));
+    }
+    render_expression_validated(expression, 0, ExpressionContext::Predicate)
+}
+
+#[allow(clippy::only_used_in_recursion, clippy::too_many_lines)]
+fn render_expression_validated(
+    expression: &Expression,
+    parent_precedence: u8,
+    context: ExpressionContext,
+) -> Result<String, EngineError> {
     let (precedence, output) = match expression {
         Expression::Literal(literal) => (100, render_literal(literal)),
         Expression::Name(name) => (100, render_name(name)?),
@@ -2107,11 +2324,27 @@ fn render_expression(
         Expression::Unary {
             operator, operand, ..
         } => (
-            60,
+            if *operator == UnaryOperator::Not {
+                25
+            } else {
+                60
+            },
             format!(
                 "{} {}",
                 unary_text(*operator),
-                render_expression(operand, 60)?
+                render_expression_validated(
+                    operand,
+                    if *operator == UnaryOperator::Not {
+                        25
+                    } else {
+                        60
+                    },
+                    if *operator == UnaryOperator::Not {
+                        ExpressionContext::Predicate
+                    } else {
+                        ExpressionContext::Scalar
+                    },
+                )?
             ),
         ),
         Expression::Binary {
@@ -2125,16 +2358,145 @@ fn render_expression(
                 precedence,
                 format!(
                     "{} {} {}",
-                    render_expression(left, precedence)?,
+                    render_expression_validated(
+                        left,
+                        precedence,
+                        if matches!(operator, BinaryOperator::Or | BinaryOperator::And) {
+                            ExpressionContext::Predicate
+                        } else {
+                            ExpressionContext::Scalar
+                        },
+                    )?,
                     binary_text(*operator),
-                    render_expression(right, precedence.saturating_add(1))?
+                    render_expression_validated(
+                        right,
+                        precedence.saturating_add(1),
+                        if matches!(operator, BinaryOperator::Or | BinaryOperator::And) {
+                            ExpressionContext::Predicate
+                        } else {
+                            ExpressionContext::Scalar
+                        },
+                    )?
                 ),
             )
         }
-        Expression::Parenthesized { expression, .. } => {
-            (100, format!("({})", render_expression(expression, 0)?))
+        Expression::Parenthesized { expression, .. } => (
+            100,
+            format!("({})", render_expression_validated(expression, 0, context)?),
+        ),
+        Expression::Function(function) => (
+            100,
+            render_function_validated(function, FunctionContext::Scalar)?,
+        ),
+        Expression::JsonConstructor(constructor) => {
+            let (name, values) = match &constructor.values {
+                tsql_model::JsonConstructorValues::Array(values) => (
+                    "JSON_ARRAY",
+                    values
+                        .iter()
+                        .map(|value| {
+                            render_expression_validated(value, 0, ExpressionContext::Scalar)
+                        })
+                        .collect::<Result<Vec<_>, _>>()?,
+                ),
+                tsql_model::JsonConstructorValues::Object(pairs) => (
+                    "JSON_OBJECT",
+                    pairs
+                        .iter()
+                        .map(|(key, value)| {
+                            Ok(format!(
+                                "{}: {}",
+                                render_expression_validated(key, 0, ExpressionContext::Scalar)?,
+                                render_expression_validated(value, 0, ExpressionContext::Scalar)?
+                            ))
+                        })
+                        .collect::<Result<Vec<_>, EngineError>>()?,
+                ),
+            };
+            let mut output = format!("{name}({}", values.join(", "));
+            if let Some(clause) = constructor.null_clause {
+                if !values.is_empty() {
+                    output.push(' ');
+                }
+                output.push_str(match clause {
+                    tsql_model::JsonNullClause::NullOnNull => "NULL ON NULL",
+                    tsql_model::JsonNullClause::AbsentOnNull => "ABSENT ON NULL",
+                });
+            }
+            if constructor.returning_json {
+                if !values.is_empty() || constructor.null_clause.is_some() {
+                    output.push(' ');
+                }
+                output.push_str("RETURNING JSON");
+            }
+            output.push(')');
+            (100, output)
         }
-        Expression::Function(function) => (100, render_function(function)?),
+        Expression::FullTextPredicate(predicate) => {
+            let mut output = match predicate.kind {
+                tsql_model::FullTextPredicateKind::Contains => "CONTAINS(".to_owned(),
+                tsql_model::FullTextPredicateKind::FreeText => "FREETEXT(".to_owned(),
+            };
+            match &predicate.target {
+                tsql_model::FullTextTarget::Column(column) => {
+                    output.push_str(&render_name(column)?);
+                }
+                tsql_model::FullTextTarget::Columns(columns) => {
+                    if columns.len() < 2 {
+                        return Err(EngineError::InvalidInput(
+                            "full-text column list requires at least two columns".to_owned(),
+                        ));
+                    }
+                    output.push('(');
+                    for (index, column) in columns.iter().enumerate() {
+                        if index != 0 {
+                            output.push_str(", ");
+                        }
+                        output.push_str(&render_name(column)?);
+                    }
+                    output.push(')');
+                }
+                tsql_model::FullTextTarget::Wildcard(qualifier) => {
+                    if let Some(qualifier) = qualifier {
+                        output.push_str(&render_name(qualifier)?);
+                        output.push('.');
+                    }
+                    output.push('*');
+                }
+                tsql_model::FullTextTarget::Property { column, property } => {
+                    if predicate.kind != tsql_model::FullTextPredicateKind::Contains {
+                        return Err(EngineError::InvalidInput(
+                            "FREETEXT does not support PROPERTY targets".to_owned(),
+                        ));
+                    }
+                    output.push_str("PROPERTY(");
+                    output.push_str(&render_name(column)?);
+                    output.push_str(", ");
+                    output.push_str(&render_expression_validated(
+                        property,
+                        0,
+                        ExpressionContext::Scalar,
+                    )?);
+                    output.push(')');
+                }
+            }
+            output.push_str(", ");
+            output.push_str(&render_expression_validated(
+                &predicate.search,
+                0,
+                ExpressionContext::Scalar,
+            )?);
+            if let Some(language) = &predicate.language {
+                output.push_str(", LANGUAGE ");
+                output.push_str(&render_expression_validated(
+                    language,
+                    0,
+                    ExpressionContext::Scalar,
+                )?);
+            }
+            output.push(')');
+            (25, output)
+        }
         Expression::Case {
             operand,
             branches,
@@ -2149,17 +2511,41 @@ fn render_expression(
             let mut output = String::from("CASE");
             if let Some(operand) = operand {
                 output.push(' ');
-                output.push_str(&render_expression(operand, 0)?);
+                output.push_str(&render_expression_validated(
+                    operand,
+                    0,
+                    ExpressionContext::Scalar,
+                )?);
             }
             for branch in branches {
                 output.push_str(" WHEN ");
-                output.push_str(&render_expression(&branch.condition, 0)?);
+                if operand.is_some() {
+                    output.push_str(&render_expression_validated(
+                        &branch.condition,
+                        0,
+                        ExpressionContext::Scalar,
+                    )?);
+                } else {
+                    output.push_str(&render_expression_validated(
+                        &branch.condition,
+                        0,
+                        ExpressionContext::Predicate,
+                    )?);
+                }
                 output.push_str(" THEN ");
-                output.push_str(&render_expression(&branch.result, 0)?);
+                output.push_str(&render_expression_validated(
+                    &branch.result,
+                    0,
+                    ExpressionContext::Scalar,
+                )?);
             }
             if let Some(result) = else_result {
                 output.push_str(" ELSE ");
-                output.push_str(&render_expression(result, 0)?);
+                output.push_str(&render_expression_validated(
+                    result,
+                    0,
+                    ExpressionContext::Scalar,
+                )?);
             }
             output.push_str(" END");
             (100, output)
@@ -2171,26 +2557,28 @@ fn render_expression(
                 output = output.replacen("CONVERT", "TRY_CONVERT", 1);
             }
             if !cast.convert {
-                output.push_str(&render_expression(&cast.expression, 0)?);
+                output.push_str(&render_expression_validated(
+                    &cast.expression,
+                    0,
+                    ExpressionContext::Scalar,
+                )?);
                 output.push_str(" AS ");
             }
-            output.push_str(&render_name(&cast.data_type.name)?);
-            if !cast.data_type.arguments.is_empty() {
-                output.push('(');
-                for (index, argument) in cast.data_type.arguments.iter().enumerate() {
-                    if index != 0 {
-                        output.push_str(", ");
-                    }
-                    output.push_str(&render_expression(argument, 0)?);
-                }
-                output.push(')');
-            }
+            output.push_str(&render_data_type_validated(&cast.data_type)?);
             if cast.convert {
                 output.push_str(", ");
-                output.push_str(&render_expression(&cast.expression, 0)?);
+                output.push_str(&render_expression_validated(
+                    &cast.expression,
+                    0,
+                    ExpressionContext::Scalar,
+                )?);
                 if let Some(style) = &cast.style {
                     output.push_str(", ");
-                    output.push_str(&render_expression(style, 0)?);
+                    output.push_str(&render_expression_validated(
+                        style,
+                        0,
+                        ExpressionContext::Scalar,
+                    )?);
                 }
             }
             output.push(')');
@@ -2205,9 +2593,20 @@ fn render_expression(
             25,
             format!(
                 "{} IS {}{}",
-                render_expression(expression, 25)?,
+                render_expression_validated(expression, 25, ExpressionContext::Scalar)?,
                 if *not { "NOT " } else { "" },
-                render_expression(value, 26)?
+                render_expression_validated(value, 26, ExpressionContext::Scalar)?
+            ),
+        ),
+        Expression::IsDistinctFrom {
+            left, not, right, ..
+        } => (
+            25,
+            format!(
+                "{} IS {}DISTINCT FROM {}",
+                render_expression_validated(left, 25, ExpressionContext::Scalar)?,
+                if *not { "NOT " } else { "" },
+                render_expression_validated(right, 26, ExpressionContext::Scalar)?
             ),
         ),
         Expression::In {
@@ -2218,7 +2617,7 @@ fn render_expression(
         } => {
             let mut output = format!(
                 "{} {}IN (",
-                render_expression(expression, 25)?,
+                render_expression_validated(expression, 25, ExpressionContext::Scalar)?,
                 if *not { "NOT " } else { "" }
             );
             match values {
@@ -2232,7 +2631,11 @@ fn render_expression(
                         if index != 0 {
                             output.push_str(", ");
                         }
-                        output.push_str(&render_expression(value, 0)?);
+                        output.push_str(&render_expression_validated(
+                            value,
+                            0,
+                            ExpressionContext::Scalar,
+                        )?);
                     }
                 }
                 InValues::Subquery(query) => output.push_str(&render_select(query)?),
@@ -2250,10 +2653,10 @@ fn render_expression(
             25,
             format!(
                 "{} {}BETWEEN {} AND {}",
-                render_expression(expression, 25)?,
+                render_expression_validated(expression, 25, ExpressionContext::Scalar)?,
                 if *not { "NOT " } else { "" },
-                render_expression(lower, 30)?,
-                render_expression(upper, 26)?
+                render_expression_validated(lower, 30, ExpressionContext::Scalar)?,
+                render_expression_validated(upper, 26, ExpressionContext::Scalar)?
             ),
         ),
         Expression::Like {
@@ -2265,13 +2668,17 @@ fn render_expression(
         } => {
             let mut output = format!(
                 "{} {}LIKE {}",
-                render_expression(expression, 25)?,
+                render_expression_validated(expression, 25, ExpressionContext::Scalar)?,
                 if *not { "NOT " } else { "" },
-                render_expression(pattern, 26)?
+                render_expression_validated(pattern, 26, ExpressionContext::Scalar)?
             );
             if let Some(escape) = escape {
                 output.push_str(" ESCAPE ");
-                output.push_str(&render_expression(escape, 26)?);
+                output.push_str(&render_expression_validated(
+                    escape,
+                    26,
+                    ExpressionContext::Scalar,
+                )?);
             }
             (25, output)
         }
@@ -2291,7 +2698,7 @@ fn render_expression(
             80,
             format!(
                 "{} COLLATE {}",
-                render_expression(expression, 80)?,
+                render_expression_validated(expression, 80, ExpressionContext::Scalar)?,
                 render_name(collation)?
             ),
         ),
@@ -2303,8 +2710,8 @@ fn render_expression(
             80,
             format!(
                 "{} AT TIME ZONE {}",
-                render_expression(expression, 80)?,
-                render_expression(time_zone, 80)?
+                render_expression_validated(expression, 80, ExpressionContext::Scalar)?,
+                render_expression_validated(time_zone, 80, ExpressionContext::Scalar)?
             ),
         ),
         Expression::Subquery { query, .. } => (100, format!("({})", render_select(query)?)),
@@ -2324,7 +2731,25 @@ fn render_expression(
     }
 }
 
-fn render_function(function: &FunctionCall) -> Result<String, EngineError> {
+fn render_function(
+    function: &FunctionCall,
+    context: FunctionContext,
+) -> Result<String, EngineError> {
+    if let Some(error) = crate::parser::validation::function_children_context_error(function) {
+        return Err(EngineError::InvalidInput(error.message));
+    }
+    render_function_validated(function, context)
+}
+
+fn render_function_validated(
+    function: &FunctionCall,
+    context: FunctionContext,
+) -> Result<String, EngineError> {
+    if let Some(message) =
+        crate::parser::validation::function_contract_error(function, Some(context))
+    {
+        return Err(EngineError::InvalidInput(message));
+    }
     let mut output = render_name(&function.name)?;
     output.push('(');
     if function.distinct {
@@ -2336,7 +2761,21 @@ fn render_function(function: &FunctionCall) -> Result<String, EngineError> {
         if index != 0 {
             output.push_str(", ");
         }
-        output.push_str(&render_expression(argument, 0)?);
+        if crate::parser::validation::function_argument_context(&function.name, index)
+            == ExpressionContext::Predicate
+        {
+            output.push_str(&render_expression_validated(
+                argument,
+                0,
+                ExpressionContext::Predicate,
+            )?);
+        } else {
+            output.push_str(&render_expression_validated(
+                argument,
+                0,
+                ExpressionContext::Scalar,
+            )?);
+        }
     }
     for (index, token) in function.specialized_tokens.iter().enumerate() {
         let previous = index
@@ -2347,12 +2786,12 @@ fn render_function(function: &FunctionCall) -> Result<String, EngineError> {
     output.push(')');
     if let Some(window) = &function.over {
         output.push_str(" OVER ");
-        output.push_str(&render_window(window)?);
+        output.push_str(&render_window_validated(window)?);
     }
     Ok(output)
 }
 
-fn render_window(window: &WindowSpecification) -> Result<String, EngineError> {
+fn render_window_validated(window: &WindowSpecification) -> Result<String, EngineError> {
     let mut output = String::from("(");
     if !window.partition_by.is_empty() {
         output.push_str("PARTITION BY ");
@@ -2360,7 +2799,11 @@ fn render_window(window: &WindowSpecification) -> Result<String, EngineError> {
             if index != 0 {
                 output.push_str(", ");
             }
-            output.push_str(&render_expression(expression, 0)?);
+            output.push_str(&render_expression_validated(
+                expression,
+                0,
+                ExpressionContext::Scalar,
+            )?);
         }
     }
     if !window.order_by.is_empty() {
@@ -2372,7 +2815,11 @@ fn render_window(window: &WindowSpecification) -> Result<String, EngineError> {
             if index != 0 {
                 output.push_str(", ");
             }
-            output.push_str(&render_expression(&item.expression, 0)?);
+            output.push_str(&render_expression_validated(
+                &item.expression,
+                0,
+                ExpressionContext::Scalar,
+            )?);
             if let Some(direction) = item.direction {
                 output.push_str(match direction {
                     tsql_model::SortDirection::Ascending => " ASC",
@@ -2390,18 +2837,18 @@ fn render_window(window: &WindowSpecification) -> Result<String, EngineError> {
         });
         if let Some(end) = &frame.end {
             output.push_str("BETWEEN ");
-            output.push_str(&render_window_bound(&frame.start)?);
+            output.push_str(&render_window_bound_validated(&frame.start)?);
             output.push_str(" AND ");
-            output.push_str(&render_window_bound(end)?);
+            output.push_str(&render_window_bound_validated(end)?);
         } else {
-            output.push_str(&render_window_bound(&frame.start)?);
+            output.push_str(&render_window_bound_validated(&frame.start)?);
         }
     }
     output.push(')');
     Ok(output)
 }
 
-fn render_window_bound(bound: &WindowFrameBound) -> Result<String, EngineError> {
+fn render_window_bound_validated(bound: &WindowFrameBound) -> Result<String, EngineError> {
     Ok(match bound {
         WindowFrameBound::Unbounded { direction, .. } => format!(
             "UNBOUNDED {}",
@@ -2417,7 +2864,7 @@ fn render_window_bound(bound: &WindowFrameBound) -> Result<String, EngineError> 
             ..
         } => format!(
             "{} {}",
-            render_expression(expression, 0)?,
+            render_expression_validated(expression, 0, ExpressionContext::Scalar)?,
             match direction {
                 WindowFrameDirection::Preceding => "PRECEDING",
                 WindowFrameDirection::Following => "FOLLOWING",
@@ -2465,11 +2912,11 @@ const fn binary_precedence(operator: BinaryOperator) -> u8 {
         | BinaryOperator::GreaterOrEqual
         | BinaryOperator::NotLess
         | BinaryOperator::NotGreater => 30,
-        BinaryOperator::JsonExtract
+        BinaryOperator::Add
+        | BinaryOperator::Subtract
         | BinaryOperator::BitwiseAnd
         | BinaryOperator::BitwiseOr
-        | BinaryOperator::BitwiseXor => 35,
-        BinaryOperator::Add | BinaryOperator::Subtract => 40,
+        | BinaryOperator::BitwiseXor => 40,
         BinaryOperator::Multiply | BinaryOperator::Divide | BinaryOperator::Modulo => 50,
     }
 }
@@ -2494,7 +2941,6 @@ const fn binary_text(operator: BinaryOperator) -> &'static str {
         BinaryOperator::BitwiseAnd => "&",
         BinaryOperator::BitwiseOr => "|",
         BinaryOperator::BitwiseXor => "^",
-        BinaryOperator::JsonExtract => "->",
     }
 }
 
@@ -2502,9 +2948,9 @@ const fn binary_text(operator: BinaryOperator) -> &'static str {
 mod tests {
     use tsql_api::{Generator, Lexer, Parser};
     use tsql_model::{
-        Alias, Batch, Dialect, Expression, FromSource, GoSeparator, InValues, InsertSource,
-        Literal, LiteralKind, QueryOption, Script, SelectItem, SelectStatement, Source, Span,
-        SqlServerVersion, Statement, WithClause,
+        Alias, Batch, BinaryOperator, Dialect, Expression, FromSource, GoSeparator, InValues,
+        InsertSource, Literal, LiteralKind, QueryOption, Script, SelectItem, SelectStatement,
+        Source, Span, SqlServerVersion, Statement, WithClause,
     };
 
     use crate::HandwrittenParser;
@@ -2526,6 +2972,54 @@ mod tests {
             .parse(&source, &dialect(), lexed)
             .expect("parse")
             .script
+    }
+
+    #[test]
+    fn expression_context_validation_is_linear_during_generation() {
+        for depth in [8, 32, 128] {
+            let span = Span::new(0, 1).expect("literal span");
+            let mut nested = Expression::Literal(Literal {
+                kind: LiteralKind::Number,
+                text: "1".to_owned(),
+                span,
+            });
+            for _ in 0..depth {
+                nested = Expression::Parenthesized {
+                    span,
+                    expression: Box::new(nested),
+                };
+            }
+            crate::parser::validation::reset_context_validation_visits();
+            render_expression(&nested, 0).expect("nested scalar expression generates");
+            assert_eq!(
+                crate::parser::validation::context_validation_visits(),
+                depth + 1
+            );
+
+            let mut skewed = Expression::Literal(Literal {
+                kind: LiteralKind::Number,
+                text: "1".to_owned(),
+                span,
+            });
+            for _ in 0..depth {
+                skewed = Expression::Binary {
+                    span,
+                    left: Box::new(skewed),
+                    operator: BinaryOperator::Add,
+                    right: Box::new(Expression::Literal(Literal {
+                        kind: LiteralKind::Number,
+                        text: "1".to_owned(),
+                        span,
+                    })),
+                };
+            }
+            crate::parser::validation::reset_context_validation_visits();
+            render_expression(&skewed, 0).expect("skewed scalar expression generates");
+            assert_eq!(
+                crate::parser::validation::context_validation_visits(),
+                depth * 2 + 1
+            );
+        }
     }
 
     #[test]

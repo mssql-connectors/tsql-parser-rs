@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+description = "UTF-8-safe source-preserving lexer for T-SQL"
+readme = "../../README.md"
 
 [dependencies]
 tsql-api = { path = "../tsql-api" }

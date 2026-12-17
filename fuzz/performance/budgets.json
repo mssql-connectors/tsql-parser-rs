@@ -2,16 +2,33 @@
   "schema_version": 1,
   "policy": "report-only",
   "required_stable_baselines": 2,
+  "derivation": "Rounded report-only floors at 80% of the lower observed throughput; rounded ceilings at 2x the higher observed peak RSS.",
   "platforms": {
     "Linux": {
-      "minimum_statements_per_second": null,
-      "maximum_peak_rss_bytes": null,
-      "baseline_status": "pending-two-stable-ci-runs"
+      "baseline_status": "two-stable-ci-runs",
+      "fixtures": {
+        "query-mix.sql": {
+          "minimum_statements_per_second": 80000,
+          "maximum_peak_rss_bytes": 6700000
+        },
+        "procedural-mix.sql": {
+          "minimum_statements_per_second": 200000,
+          "maximum_peak_rss_bytes": 6700000
+        }
+      }
     },
     "Windows": {
-      "minimum_statements_per_second": null,
-      "maximum_peak_rss_bytes": null,
-      "baseline_status": "pending-two-stable-ci-runs"
+      "baseline_status": "two-stable-ci-runs",
+      "fixtures": {
+        "query-mix.sql": {
+          "minimum_statements_per_second": 38000,
+          "maximum_peak_rss_bytes": 8000000
+        },
+        "procedural-mix.sql": {
+          "minimum_statements_per_second": 105000,
+          "maximum_peak_rss_bytes": 7200000
+        }
+      }
     }
   }
 }

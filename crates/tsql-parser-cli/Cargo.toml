@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+description = "Command-line parser, generator, and conformance verifier for T-SQL"
+readme = "../../README.md"
 
 [dependencies]
 tsql-differential = { path = "../tsql-differential" }
