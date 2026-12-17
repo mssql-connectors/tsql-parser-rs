@@ -1,11 +1,11 @@
 use std::time::{Duration, Instant};
 use tsql_api::{walk_script, AstVisitor, EngineError, Generator, Lexer, Parser};
-use tsql_differential::StatementFingerprint;
+use tsql_differential::{SpecializedCommandFingerprint, StatementFingerprint};
 use tsql_engine::{HandwrittenGenerator, HandwrittenParser};
 use tsql_lexer::TsqlLexer;
 use tsql_model::{
-    Dialect, Source, SpecializedKind, SqlServerVersion, Statement, TableConstraintKind,
-    TableElement,
+    Dialect, Source, SpecializedCommand, SpecializedKind, SqlServerVersion, Statement,
+    TableConstraintKind, TableElement,
 };
 
 fn parse(
@@ -73,6 +73,85 @@ fn assert_round_trip(sql: &str, version: SqlServerVersion) {
             .expect("reparsed statement generates"),
         generated
     );
+}
+
+#[test]
+fn typed_commands_preserve_enclosing_end_and_else() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for (command, malformed) in [
+            ("TRUNCATE TABLE dbo.t", false),
+            ("USE db", false),
+            ("TRUNCATE TABLE", true),
+            ("TRUNCATE TABLE dbo.t rubbish", true),
+            ("USE", true),
+            ("USE 123", true),
+        ] {
+            for (prefix, suffix) in [("BEGIN ", " END"), ("IF 1 = 1 ", " ELSE SELECT 2")] {
+                let enclosing = format!("{prefix}{command}{suffix}");
+                let sql = format!("{enclosing}; SELECT 3;");
+                let (script, diagnostics) = parse(&sql, version).expect("command parses");
+                let statements: Vec<_> = script.batches[0]
+                    .statements
+                    .iter()
+                    .filter(|statement| !matches!(statement, Statement::Empty { .. }))
+                    .collect();
+                assert_eq!(statements.len(), 2, "{sql}: {statements:?}");
+                assert_eq!(
+                    statements[0].span(),
+                    tsql_model::Span::new(0, enclosing.len()).unwrap()
+                );
+                let nested = match statements[0] {
+                    Statement::Block(block) => {
+                        assert_eq!(block.statements.len(), 1);
+                        &block.statements[0]
+                    }
+                    Statement::If(branch) => {
+                        let otherwise = branch.else_branch.as_ref().expect("ELSE retained");
+                        assert!(matches!(otherwise.as_ref(), Statement::Select(_)));
+                        let span = otherwise.span();
+                        assert_eq!(&sql[span.start..span.end], "SELECT 2");
+                        branch.then_branch.as_ref()
+                    }
+                    other => panic!("expected enclosing statement, got {other:?}"),
+                };
+                let command_span =
+                    tsql_model::Span::new(prefix.len(), prefix.len() + command.len()).unwrap();
+                assert_eq!(nested.span(), command_span, "{sql}");
+                if malformed {
+                    assert!(matches!(nested, Statement::Error { .. }));
+                    assert_eq!(diagnostics.len(), 1, "{sql}: {diagnostics:?}");
+                    assert_eq!(diagnostics[0].code, "PARSER_RECOVERED_ERROR");
+                    assert_eq!(diagnostics[0].span, Some(command_span));
+                } else {
+                    assert_eq!(diagnostics, [], "{sql}");
+                    let Statement::Specialized(statement) = nested else {
+                        panic!("expected typed command");
+                    };
+                    match statement.command.as_ref().expect("typed payload") {
+                        SpecializedCommand::Use { database } => assert_eq!(database.text, "db"),
+                        SpecializedCommand::TruncateTable { table } => {
+                            assert_eq!(
+                                table
+                                    .parts
+                                    .iter()
+                                    .map(|part| part.text.as_str())
+                                    .collect::<Vec<_>>(),
+                                ["dbo", "t"]
+                            );
+                        }
+                    }
+                    assert_round_trip(&sql, version);
+                }
+                let Statement::Select(select) = statements[1] else {
+                    panic!("expected following SELECT");
+                };
+                assert_eq!(&sql[select.span.start..select.span.end], "SELECT 3");
+            }
+        }
+    }
 }
 
 #[test]
@@ -149,6 +228,7 @@ fn visitors_reach_specialized_and_graph_children() {
         specialized: usize,
         tokens: usize,
         connections: usize,
+        specialized_commands: usize,
     }
 
     impl AstVisitor for Counter {
@@ -158,6 +238,10 @@ fn visitors_reach_specialized_and_graph_children() {
 
         fn visit_specialized_token(&mut self, _token: &tsql_model::SpecializedToken) {
             self.tokens += 1;
+        }
+
+        fn visit_specialized_command(&mut self, _command: &SpecializedCommand) {
+            self.specialized_commands += 1;
         }
 
         fn visit_table_constraint(&mut self, constraint: &tsql_model::TableConstraint) {
@@ -176,6 +260,7 @@ fn visitors_reach_specialized_and_graph_children() {
     let mut visitor = Counter::default();
     walk_script(&mut visitor, &script);
     assert_eq!(visitor.specialized, 1);
+    assert_eq!(visitor.specialized_commands, 1);
     assert_eq!(visitor.connections, 1);
     assert!(visitor.tokens > 4);
 }
@@ -288,4 +373,456 @@ fn specialized_recovery_smoke_is_bounded_and_ordered() {
         started.elapsed() < Duration::from_secs(5),
         "specialized recovery exceeded the fixed smoke budget"
     );
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn use_and_truncate_have_typed_ast_with_exact_spans_in_both_profiles() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let use_sql = "USE analytics_db;";
+        let (script, diagnostics) = parse(use_sql, version).expect("USE parses");
+        assert_eq!(diagnostics, []);
+        let Statement::Specialized(statement) = &script.batches[0].statements[0] else {
+            panic!("expected typed specialized USE");
+        };
+        assert_eq!(statement.kind, SpecializedKind::Database);
+        assert_eq!(statement.tokens, Vec::new());
+        assert_eq!(
+            statement.command,
+            Some(SpecializedCommand::Use {
+                database: tsql_model::Identifier {
+                    text: "analytics_db".to_owned(),
+                    span: tsql_model::Span::new(4, 16).unwrap(),
+                },
+            })
+        );
+        assert!(matches!(
+            StatementFingerprint::from(&script.batches[0].statements[0]),
+            StatementFingerprint::Specialized {
+                tokens,
+                command: Some(SpecializedCommandFingerprint::Use { database }),
+                ..
+            } if tokens.is_empty() && database.text == "analytics_db"
+        ));
+        assert_eq!(
+            statement.span,
+            tsql_model::Span::new(0, use_sql.len()).unwrap()
+        );
+        assert_round_trip(use_sql, version);
+        assert_round_trip("use db;", version);
+
+        for name in ["enable", "disable", "time", "offset"] {
+            let use_sql = format!("USE {name};");
+            let (script, diagnostics) =
+                parse(&use_sql, version).expect("nonreserved keyword name parses");
+            assert_eq!(diagnostics, [], "{use_sql}");
+            assert!(
+                matches!(
+                    &script.batches[0].statements[0],
+                    Statement::Specialized(statement)
+                        if matches!(
+                            &statement.command,
+                            Some(SpecializedCommand::Use { database })
+                                if database.text.eq_ignore_ascii_case(name)
+                        )
+                ),
+                "{use_sql}"
+            );
+            assert_round_trip(&use_sql, version);
+
+            let truncate_sql = format!("TRUNCATE TABLE dbo.{name};");
+            let (script, diagnostics) =
+                parse(&truncate_sql, version).expect("nonreserved keyword table name parses");
+            assert_eq!(diagnostics, [], "{truncate_sql}");
+            assert!(
+                matches!(
+                    &script.batches[0].statements[0],
+                    Statement::Specialized(statement)
+                        if matches!(
+                            &statement.command,
+                            Some(SpecializedCommand::TruncateTable { table })
+                                if table.parts.last().is_some_and(|part|
+                                    part.text.eq_ignore_ascii_case(name))
+                        )
+                ),
+                "{truncate_sql}"
+            );
+            assert_round_trip(&truncate_sql, version);
+        }
+
+        let unicode_sql = "USE [Δatabase];";
+        let (script, diagnostics) = parse(unicode_sql, version).expect("quoted USE parses");
+        assert_eq!(diagnostics, []);
+        let Statement::Specialized(statement) = &script.batches[0].statements[0] else {
+            panic!("expected typed specialized USE");
+        };
+        assert_eq!(
+            statement.command,
+            Some(SpecializedCommand::Use {
+                database: tsql_model::Identifier {
+                    text: "[Δatabase]".to_owned(),
+                    span: tsql_model::Span::new(4, 15).unwrap(),
+                },
+            })
+        );
+        assert_eq!(
+            statement.span,
+            tsql_model::Span::new(0, unicode_sql.len()).unwrap()
+        );
+        assert_round_trip(unicode_sql, version);
+
+        let delimited_reserved = "USE [BACKUP];";
+        let (script, diagnostics) =
+            parse(delimited_reserved, version).expect("delimited reserved name parses");
+        assert_eq!(diagnostics, []);
+        assert!(matches!(
+            &script.batches[0].statements[0],
+            Statement::Specialized(statement)
+                if matches!(
+                    &statement.command,
+                    Some(SpecializedCommand::Use { database })
+                        if database.text == "[BACKUP]"
+                )
+        ));
+        assert_round_trip(delimited_reserved, version);
+
+        let truncate_sql = "TRUNCATE TABLE [db].[schéma].[t]]x];";
+        let (script, diagnostics) = parse(truncate_sql, version).expect("TRUNCATE parses");
+        assert_eq!(diagnostics, []);
+        let Statement::Specialized(statement) = &script.batches[0].statements[0] else {
+            panic!("expected typed specialized TRUNCATE");
+        };
+        assert_eq!(statement.kind, SpecializedKind::Utility);
+        let Some(SpecializedCommand::TruncateTable { table }) = &statement.command else {
+            panic!("expected a typed table name");
+        };
+        assert_eq!(
+            table
+                .parts
+                .iter()
+                .map(|part| part.text.as_str())
+                .collect::<Vec<_>>(),
+            ["[db]", "[schéma]", "[t]]x]"]
+        );
+        assert!(matches!(
+            StatementFingerprint::from(&script.batches[0].statements[0]),
+            StatementFingerprint::Specialized {
+                tokens,
+                command: Some(SpecializedCommandFingerprint::TruncateTable { table }),
+                ..
+            } if tokens.is_empty()
+                && table.parts.iter().map(|part| part.text.as_str()).collect::<Vec<_>>()
+                    == ["[db]", "[schéma]", "[t]]x]"]
+        ));
+        assert_eq!(table.span, tsql_model::Span::new(15, 36).unwrap());
+        assert_eq!(
+            statement.span,
+            tsql_model::Span::new(0, truncate_sql.len()).unwrap()
+        );
+        assert_eq!(
+            HandwrittenGenerator
+                .generate(&script, &Dialect::sql_server(version))
+                .expect("typed statement generates"),
+            truncate_sql
+        );
+        assert_round_trip(truncate_sql, version);
+        assert_round_trip("truncate table dbo.t;", version);
+
+        let mut inconsistent = script.clone();
+        let Statement::Specialized(statement) = &mut inconsistent.batches[0].statements[0] else {
+            panic!("expected specialized statement");
+        };
+        statement.tokens.push(tsql_model::SpecializedToken {
+            kind: tsql_model::SpecializedTokenKind::Word,
+            text: "STALE".to_owned(),
+            span: tsql_model::Span::new(0, 1).unwrap(),
+        });
+        assert_ne!(
+            StatementFingerprint::from(&script.batches[0].statements[0]),
+            StatementFingerprint::from(&inconsistent.batches[0].statements[0])
+        );
+        assert!(matches!(
+            HandwrittenGenerator.generate(&inconsistent, &Dialect::sql_server(version)),
+            Err(EngineError::InvalidInput(_))
+        ));
+
+        let mut inconsistent_kind = script.clone();
+        let Statement::Specialized(statement) = &mut inconsistent_kind.batches[0].statements[0]
+        else {
+            panic!("expected specialized statement");
+        };
+        statement.kind = SpecializedKind::Database;
+        assert!(matches!(
+            HandwrittenGenerator.generate(&inconsistent_kind, &Dialect::sql_server(version)),
+            Err(EngineError::InvalidInput(_))
+        ));
+
+        let mut untyped = script.clone();
+        let Statement::Specialized(statement) = &mut untyped.batches[0].statements[0] else {
+            panic!("expected specialized statement");
+        };
+        statement.command = None;
+        statement.tokens = ["TRUNCATE", "TABLE", "dbo", ".", "t", "RUBBISH"]
+            .iter()
+            .map(|text| tsql_model::SpecializedToken {
+                kind: if *text == "." {
+                    tsql_model::SpecializedTokenKind::Punctuation
+                } else {
+                    tsql_model::SpecializedTokenKind::Word
+                },
+                text: (*text).to_owned(),
+                span: tsql_model::Span::new(0, 1).unwrap(),
+            })
+            .collect();
+        assert!(matches!(
+            HandwrittenGenerator.generate(&untyped, &Dialect::sql_server(version)),
+            Err(EngineError::InvalidInput(_))
+        ));
+    }
+}
+
+#[test]
+fn use_and_truncate_reject_malformed_and_unsupported_forms() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for sql in [
+            "USE;",
+            "USE 123;",
+            "USE analytics_db extra;",
+            "TRUNCATE rubbish TABLE dbo.t;",
+            "TRUNCATE TABLE;",
+            "TRUNCATE TABLE dbo.;",
+            "TRUNCATE TABLE dbo.t.extra.part;",
+            "TRUNCATE TABLE dbo.t rubbish;",
+        ] {
+            let (script, diagnostics) = parse(sql, version).expect("malformed syntax recovers");
+            assert!(
+                matches!(script.batches[0].statements[0], Statement::Error { .. }),
+                "{sql}"
+            );
+            assert_eq!(diagnostics.len(), 1, "{sql}");
+            assert_eq!(diagnostics[0].code, "PARSER_RECOVERED_ERROR", "{sql}");
+            assert_eq!(
+                diagnostics[0].span,
+                Some(tsql_model::Span::new(0, sql.len()).unwrap()),
+                "{sql}"
+            );
+        }
+
+        let (script, diagnostics) =
+            parse("USE BACKUP;", version).expect("reserved word does not become a name");
+        assert!(matches!(
+            script.batches[0].statements[0],
+            Statement::Error { .. }
+        ));
+        assert_ne!(diagnostics, Vec::new());
+
+        let unsupported = "TRUNCATE TABLE dbo.t WITH (PARTITIONS (1 TO 3));";
+        let (script, diagnostics) =
+            parse(unsupported, version).expect("unsupported syntax diagnoses");
+        assert!(matches!(
+            script.batches[0].statements[0],
+            Statement::Error { .. }
+        ));
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(
+            diagnostics[0].code,
+            "PARSER_UNSUPPORTED_SPECIALIZED_VARIANT"
+        );
+        assert_eq!(
+            diagnostics[0].span,
+            Some(tsql_model::Span::new(0, unsupported.len()).unwrap())
+        );
+
+        let sql = "TRUNCATE TABLE dbo.t WITH (PARTITIONS (1 TO 3) SELECT 2;";
+        let (script, diagnostics) =
+            parse(sql, version).expect("unsupported recovery preserves next statement");
+        assert!(matches!(
+            script.batches[0].statements[0],
+            Statement::Error { .. }
+        ));
+        assert!(matches!(
+            script.batches[0].statements[1],
+            Statement::Select(_)
+        ));
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(
+            diagnostics[0].code,
+            "PARSER_UNSUPPORTED_SPECIALIZED_VARIANT"
+        );
+    }
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn specialized_recovery_preserves_following_starters_and_go_batches() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for (next, expected_kind) in [
+            (
+                "BACKUP DATABASE db TO DISK = 'db.bak';",
+                SpecializedKind::BackupRestore,
+            ),
+            ("DBCC CHECKDB(db);", SpecializedKind::System),
+            ("CHECKPOINT 5;", SpecializedKind::System),
+            ("SHUTDOWN WITH NOWAIT;", SpecializedKind::System),
+            ("ENABLE TRIGGER tr ON TABLE x;", SpecializedKind::Utility),
+            ("DISABLE TRIGGER tr ON TABLE x;", SpecializedKind::Utility),
+        ] {
+            let sql = format!("USE 123\n{next}");
+            let (script, diagnostics) = parse(&sql, version).expect("recovery preserves starter");
+            assert_eq!(script.batches[0].statements.len(), 2, "{sql}");
+            assert!(
+                matches!(script.batches[0].statements[0], Statement::Error { .. }),
+                "{sql}"
+            );
+            assert!(
+                matches!(
+                    &script.batches[0].statements[1],
+                    Statement::Specialized(statement)
+                        if statement.kind == expected_kind
+                ),
+                "{sql}"
+            );
+            assert_eq!(diagnostics.len(), 1, "{sql}");
+        }
+
+        for sql in ["USE USE db;", "TRUNCATE TABLE USE db;"] {
+            let (script, diagnostics) =
+                parse(sql, version).expect("identifier-classified starter is preserved");
+            assert_eq!(script.batches[0].statements.len(), 2, "{sql}");
+            assert!(
+                matches!(script.batches[0].statements[0], Statement::Error { .. }),
+                "{sql}"
+            );
+            assert!(
+                matches!(
+                    &script.batches[0].statements[1],
+                    Statement::Specialized(statement)
+                        if matches!(statement.command, Some(SpecializedCommand::Use { .. }))
+                ),
+                "{sql}"
+            );
+            assert_eq!(diagnostics.len(), 1, "{sql}");
+        }
+
+        for next in [
+            "ENABLE TRIGGER trg ON dbo.t;",
+            "DISABLE TRIGGER trg ON dbo.t;",
+        ] {
+            let sql = format!("TRUNCATE TABLE {next}");
+            let (script, diagnostics) =
+                parse(&sql, version).expect("utility starter is not consumed as a table name");
+            assert_eq!(script.batches[0].statements.len(), 2, "{sql}");
+            assert!(
+                matches!(script.batches[0].statements[0], Statement::Error { .. }),
+                "{sql}"
+            );
+            assert!(
+                matches!(
+                    &script.batches[0].statements[1],
+                    Statement::Specialized(statement)
+                        if statement.kind == SpecializedKind::Utility
+                ),
+                "{sql}"
+            );
+            assert_eq!(diagnostics.len(), 1, "{sql}");
+
+            let sql = format!("USE enable\n{next}");
+            let (script, diagnostics) =
+                parse(&sql, version).expect("nonreserved database name precedes utility starter");
+            assert_eq!(script.batches[0].statements.len(), 2, "{sql}");
+            assert!(
+                matches!(
+                    &script.batches[0].statements[0],
+                    Statement::Specialized(statement)
+                        if matches!(
+                            &statement.command,
+                            Some(SpecializedCommand::Use { database })
+                                if database.text.eq_ignore_ascii_case("enable")
+                        )
+                ),
+                "{sql}"
+            );
+            assert!(
+                matches!(
+                    &script.batches[0].statements[1],
+                    Statement::Specialized(statement)
+                        if statement.kind == SpecializedKind::Utility
+                ),
+                "{sql}"
+            );
+            assert_eq!(diagnostics, [], "{sql}");
+        }
+
+        let sql = "USE 123\nWITH c AS (SELECT 1 AS x) SELECT x FROM c;";
+        let (script, diagnostics) =
+            parse(sql, version).expect("recovery preserves a following CTE");
+        assert!(script.batches[0].statements.len() >= 2);
+        assert!(matches!(
+            script.batches[0].statements[0],
+            Statement::Error { .. }
+        ));
+        assert!(matches!(
+            script.batches[0].statements[1],
+            Statement::Select(_)
+        ));
+        assert_eq!(diagnostics.len(), 1);
+
+        for sql in ["USE\nGO\nSELECT 1;", "TRUNCATE TABLE\nGO\nSELECT 1;"] {
+            let (script, diagnostics) = parse(sql, version).expect("line-leading GO is preserved");
+            assert_eq!(script.batches.len(), 2, "{sql}");
+            assert!(
+                matches!(script.batches[0].statements[0], Statement::Error { .. }),
+                "{sql}"
+            );
+            assert!(
+                script.batches[1]
+                    .statements
+                    .iter()
+                    .any(|statement| matches!(statement, Statement::Select(_))),
+                "{sql}"
+            );
+            assert_eq!(diagnostics.len(), 1, "{sql}");
+        }
+
+        let sql = "TRUNCATE rubbish TABLE dbo.t\nGO\nSELECT 2;";
+        let (script, diagnostics) = parse(sql, version).expect("GO recovery is preserved");
+        assert_eq!(script.batches.len(), 2);
+        assert!(matches!(
+            script.batches[0].statements[0],
+            Statement::Error { .. }
+        ));
+        assert!(matches!(
+            script.batches[1].statements[0],
+            Statement::Select(_)
+        ));
+        assert_eq!(diagnostics.len(), 1);
+
+        let sql = "TRUNCATE TABLE USE db\nGO\nSELECT 2;";
+        let (script, diagnostics) =
+            parse(sql, version).expect("required-name recovery preserves GO");
+        assert_eq!(script.batches.len(), 2);
+        assert_eq!(script.batches[0].statements.len(), 2);
+        assert!(matches!(
+            script.batches[0].statements[0],
+            Statement::Error { .. }
+        ));
+        assert!(matches!(
+            script.batches[0].statements[1],
+            Statement::Specialized(_)
+        ));
+        assert!(matches!(
+            script.batches[1].statements[0],
+            Statement::Select(_)
+        ));
+        assert_eq!(diagnostics.len(), 1);
+    }
 }

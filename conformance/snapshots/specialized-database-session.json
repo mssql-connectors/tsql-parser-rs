@@ -7,7 +7,7 @@
     "dialect": "sqlserver-2022",
     "expected_acceptance": "accepted",
     "source_sha256": "7f56cd4f75908602417999bc7e2e386d46d9a7b664c41ddae9c19b39790a98e0",
-    "observation_sha256": "ba8442c57a561329e0379152a503130ff9621d165f57a8312ab3655de2092aca",
+    "observation_sha256": "b13cae634a3dc96b4ed6caf578f3d648fbde5dc0023f69895db4dadc694854a0",
     "corpus_revision": "2026.12.6",
     "normalizer_revision": "public-neutral-normalizer-v7",
     "generated_at_utc": "2026-12-06T00:00:00Z",
@@ -29,24 +29,16 @@
             {
               "kind": "specialized",
               "specialized_kind": "Database",
-              "tokens": [
-                {
-                  "token_kind": "Word",
-                  "text": "USE",
-                  "span": {
-                    "start": 0,
-                    "end": 3
-                  }
-                },
-                {
-                  "token_kind": "Word",
+              "command": {
+                "kind": "use",
+                "database": {
                   "text": "[Sales]",
                   "span": {
                     "start": 4,
                     "end": 11
                   }
                 }
-              ],
+              },
               "span": {
                 "start": 0,
                 "end": 12
