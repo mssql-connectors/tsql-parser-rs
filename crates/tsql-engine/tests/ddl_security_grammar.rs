@@ -127,7 +127,7 @@ fn schema_view_synonym_sequence_and_type_families_round_trip() {
     for sql in [
         "CREATE SCHEMA reporting AUTHORIZATION dbo;",
         "ALTER SCHEMA reporting TRANSFER TABLE dbo.legacy_report;",
-        "CREATE OR ALTER VIEW dbo.v (id) WITH SCHEMABINDING AS SELECT id FROM dbo.t;",
+        "CREATE OR ALTER VIEW dbo.v (id) WITH SCHEMABINDINGING AS SELECT id FROM dbo.t;",
         "CREATE SYNONYM dbo.remote_t FOR [server].[db].[dbo].[t];",
         "CREATE SEQUENCE dbo.s AS bigint START WITH 10 INCREMENT BY 2 MINVALUE 0 MAXVALUE 100 CYCLE CACHE 20;",
         "ALTER SEQUENCE dbo.s RESTART WITH 1 INCREMENT BY 3;",
@@ -302,6 +302,39 @@ fn permission_classes_column_scopes_and_option_combinations_are_faithful() {
 }
 
 #[test]
+fn revoke_cascade_without_grant_option_preserves_statement_boundaries() {
+    let sql = "REVOKE SELECT ON dbo.t FROM app CASCADE; SELECT 1;";
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let (script, diagnostics) = parse(sql, version).expect("permission parses");
+        assert_eq!(diagnostics, []);
+        let statements: Vec<_> = script.batches[0]
+            .statements
+            .iter()
+            .filter(|statement| !matches!(statement, Statement::Empty { .. }))
+            .collect();
+        assert_eq!(statements.len(), 2);
+        let Statement::Permission(permission) = &statements[0] else {
+            panic!("expected permission");
+        };
+        assert_eq!(permission.action, PermissionAction::Revoke);
+        assert!(!permission.grant_option);
+        assert!(permission.cascade);
+        assert_eq!(
+            &sql[permission.span.start..permission.span.end],
+            "REVOKE SELECT ON dbo.t FROM app CASCADE"
+        );
+        let Statement::Select(select) = &statements[1] else {
+            panic!("expected following SELECT");
+        };
+        assert_eq!(&sql[select.span.start..select.span.end], "SELECT 1");
+        assert_round_trip(sql, version);
+    }
+}
+
+#[test]
 fn invalid_permission_option_combinations_diagnose_and_recover() {
     for (sql, invalid_option) in [
         ("GRANT SELECT ON dbo.t TO app CASCADE;", "CASCADE"),
@@ -313,7 +346,6 @@ fn invalid_permission_option_combinations_diagnose_and_recover() {
             "REVOKE SELECT ON dbo.t FROM app WITH GRANT OPTION;",
             "WITH GRANT OPTION",
         ),
-        ("REVOKE SELECT ON dbo.t FROM app CASCADE;", "CASCADE"),
         (
             "GRANT GRANT OPTION FOR SELECT ON dbo.t TO app;",
             "GRANT OPTION FOR",
