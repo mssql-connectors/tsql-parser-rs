@@ -3,8 +3,8 @@ use tsql_differential::StatementFingerprint;
 use tsql_engine::{HandwrittenGenerator, HandwrittenParser};
 use tsql_lexer::TsqlLexer;
 use tsql_model::{
-    CursorAction, CursorStatement, Declaration, Dialect, ExecuteTarget, FetchDirection, Source,
-    SqlServerVersion, Statement, TransactionAction,
+    CursorAction, CursorStatement, Declaration, Dialect, ExecuteTarget, Expression, FetchDirection,
+    Literal, LiteralKind, Source, Span, SqlServerVersion, Statement, TransactionAction,
 };
 
 fn parse(
@@ -368,4 +368,462 @@ fn comments_trivia_and_go_preserve_block_spans() {
         &sql[block.span.start..block.span.end],
         "BEGIN\r\n  -- body\r\n  PRINT @x;\r\nEND"
     );
+}
+
+#[test]
+fn conversation_timer_acceptance_in_both_profiles() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let (_, diagnostics) = parse(
+            "BEGIN CONVERSATION TIMER (@h) TIMEOUT = 30; SELECT 1;",
+            version,
+        );
+        assert_eq!(diagnostics, [], "{version:?}");
+    }
+}
+
+#[test]
+fn conversation_timer_recovery_preserves_following_select() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let (script, diagnostics) =
+            parse("BEGIN CONVERSATION TIMER (@h) TIMEOUT = SELECT 1;", version);
+        assert_ne!(diagnostics, []);
+        assert!(matches!(
+            script.batches[0].statements[0],
+            Statement::Error { .. }
+        ));
+        assert!(matches!(
+            script.batches[0].statements[1],
+            Statement::Select(_)
+        ));
+    }
+}
+
+#[test]
+fn conversation_timer_independent_conformance_fixture() {
+    // Independent oracle: Microsoft Learn's two-minute timer example, with
+    // whitespace normalized. ScriptDom TSql160.g:25660-25675 independently
+    // establishes expression operands; this fixture claims only its simple form.
+    // https://learn.microsoft.com/en-us/sql/t-sql/statements/begin-conversation-timer-transact-sql
+    // https://github.com/microsoft/SqlScriptDOM/blob/main/SqlScriptDom/Parser/TSql/TSql160.g#L25660-L25675
+    let sql = "BEGIN CONVERSATION TIMER (@dialog_handle) TIMEOUT = 120";
+    let expected = serde_json::json!({
+        "kind": "begin_conversation_timer",
+        "handle": {
+            "kind": "variable", "text": "@dialog_handle",
+            "span": {"start": 26, "end": 40}
+        },
+        "timeout": {
+            "kind": "literal", "literal_kind": "Number", "text": "120",
+            "span": {"start": 52, "end": 55}
+        },
+        "span": {"start": 0, "end": 55}
+    });
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let (script, diagnostics) = parse(sql, version);
+        assert_eq!(diagnostics, []);
+        let statement = &script.batches[0].statements[0];
+        let Statement::BeginConversationTimer(timer) = statement else {
+            panic!("expected typed timer, not a generic block");
+        };
+        assert_eq!(timer.span, Span::new(0, 55).unwrap());
+        assert_eq!(statement.span(), timer.span);
+        assert_eq!(
+            timer.handle,
+            Expression::Variable {
+                text: "@dialog_handle".to_owned(),
+                span: Span::new(26, 40).unwrap()
+            }
+        );
+        assert_eq!(
+            timer.timeout,
+            Expression::Literal(Literal {
+                kind: LiteralKind::Number,
+                text: "120".to_owned(),
+                span: Span::new(52, 55).unwrap()
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(StatementFingerprint::from(statement)).unwrap(),
+            expected
+        );
+        assert_eq!(
+            HandwrittenGenerator
+                .generate(&script, &Dialect::sql_server(version))
+                .unwrap(),
+            sql
+        );
+    }
+}
+
+#[test]
+fn conversation_timer_operands_spans_generation_and_traversal() {
+    #[derive(Default)]
+    struct TimerVisitor {
+        timers: usize,
+        operands: Vec<Expression>,
+    }
+    impl AstVisitor for TimerVisitor {
+        fn visit_begin_conversation_timer_statement(
+            &mut self,
+            _statement: &tsql_model::BeginConversationTimerStatement,
+        ) {
+            self.timers += 1;
+        }
+
+        fn visit_expression(&mut self, expression: &Expression) {
+            self.operands.push(expression.clone());
+        }
+    }
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for (handle, timeout) in [
+            ("@h", "0"),
+            ("@dialog", "@seconds"),
+            ("'01234567-89ab-cdef-0123-456789abcdef'", "120"),
+            (
+                "N'not a runtime type check''s responsibility'",
+                "999999999999999999999999",
+            ),
+            ("@名", "@秒"),
+        ] {
+            let sql =
+                format!("/* timer */ begin conversation timer ( {handle} ) timeout = {timeout};");
+            let (script, diagnostics) = parse(&sql, version);
+            assert_eq!(diagnostics, [], "{sql}");
+            let Statement::BeginConversationTimer(timer) = &script.batches[0].statements[0] else {
+                panic!("expected timer");
+            };
+            assert_eq!(
+                &sql[timer.handle.span().start..timer.handle.span().end],
+                handle
+            );
+            assert_eq!(
+                &sql[timer.timeout.span().start..timer.timeout.span().end],
+                timeout
+            );
+            assert_eq!(
+                &sql[timer.span.start..timer.span.end],
+                &sql[12..sql.len() - 1]
+            );
+            let mut visitor = TimerVisitor::default();
+            walk_script(&mut visitor, &script);
+            assert_eq!(visitor.timers, 1);
+            assert_eq!(
+                visitor.operands,
+                [timer.handle.clone(), timer.timeout.clone()]
+            );
+            let fingerprint = StatementFingerprint::from(&script.batches[0].statements[0]);
+            let mut changed = script.clone();
+            let Statement::BeginConversationTimer(changed_timer) =
+                &mut changed.batches[0].statements[0]
+            else {
+                unreachable!()
+            };
+            changed_timer.handle = timer.timeout.clone();
+            assert_ne!(
+                fingerprint,
+                StatementFingerprint::from(&changed.batches[0].statements[0])
+            );
+            changed = script.clone();
+            let Statement::BeginConversationTimer(changed_timer) =
+                &mut changed.batches[0].statements[0]
+            else {
+                unreachable!()
+            };
+            changed_timer.timeout = timer.handle.clone();
+            assert_ne!(
+                fingerprint,
+                StatementFingerprint::from(&changed.batches[0].statements[0])
+            );
+            let generated = HandwrittenGenerator
+                .generate(&script, &Dialect::sql_server(version))
+                .unwrap();
+            assert_eq!(
+                generated,
+                format!("BEGIN CONVERSATION TIMER ({handle}) TIMEOUT = {timeout};")
+            );
+            let (reparsed, diagnostics) = parse(&generated, version);
+            assert_eq!(diagnostics, []);
+            assert_eq!(
+                without_spans(&script.batches[0].statements[0]),
+                without_spans(&reparsed.batches[0].statements[0])
+            );
+            assert_eq!(
+                HandwrittenGenerator
+                    .generate(&reparsed, &Dialect::sql_server(version))
+                    .unwrap(),
+                generated
+            );
+        }
+    }
+}
+
+const MALFORMED_CONVERSATION_TIMERS: &[&str] = &[
+    "BEGIN CONVERSATION",
+    "BEGIN CONVERSATION (@h) TIMEOUT = 1",
+    "BEGIN CONVERSATION TIMER @h) TIMEOUT = 1",
+    "BEGIN CONVERSATION TIMER (@h TIMEOUT = 1",
+    "BEGIN CONVERSATION TIMER () TIMEOUT = 1",
+    "BEGIN CONVERSATION TIMER (@h) = 1",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT 1",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT =",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = ,",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = 1 junk",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = 1 +",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = 1, 2",
+    "BEGIN CONVERSATION TIMER (1) TIMEOUT = 1",
+    "BEGIN CONVERSATION TIMER (NULL) TIMEOUT = 1",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = NULL",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = '1'",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = 1.5",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = 1e2",
+    // Valid general expression forms outside this bounded implementation.
+    "BEGIN CONVERSATION TIMER (CAST(@h AS uniqueidentifier)) TIMEOUT = 1",
+    "BEGIN CONVERSATION TIMER ((@h)) TIMEOUT = 1",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = -1",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = @seconds + 1",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = ABS(1)",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = (",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = ((@seconds) +",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = CASE WHEN 1 = 1 THEN 1 ELSE 2 END",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = CASE WHEN 1 = 1 THEN CASE WHEN 2 = 2 THEN 1 ELSE 2 END ELSE 3 END",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = @s + CASE WHEN 1 = 1 THEN 1 ELSE 2 END",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = CASE WHEN 1 = 1 THEN (SELECT 1) ELSE 2 END",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = CASE WHEN 1 = 1 THEN (SELECT (SELECT 1)) ELSE 2 END",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = CASE WHEN 1 = 1 THEN (SELECT x FROM t WITH (NOLOCK)) ELSE 2 END",
+];
+
+#[test]
+fn conversation_timer_malformed_and_unsupported_forms_recover_at_boundaries() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for &malformed in MALFORMED_CONVERSATION_TIMERS {
+            for separator in [" ", "; ", "\nGO\n", ";\nGO\n"] {
+                let sql = format!("{malformed}{separator}SELECT 42;");
+                let (script, diagnostics) = parse(&sql, version);
+                assert!(!diagnostics.is_empty(), "{sql}");
+                assert_eq!(
+                    parse(&sql, version).1,
+                    diagnostics,
+                    "deterministic diagnostics"
+                );
+                assert!(
+                    matches!(script.batches[0].statements[0], Statement::Error { .. }),
+                    "{sql}"
+                );
+                assert!(
+                    matches!(
+                        script
+                            .batches
+                            .last()
+                            .unwrap()
+                            .statements
+                            .iter()
+                            .find(|statement| matches!(statement, Statement::Select(_))),
+                        Some(Statement::Select(_))
+                    ),
+                    "{sql}: {script:?}"
+                );
+                assert_eq!(
+                    script.batches.len(),
+                    if separator.contains("GO") { 2 } else { 1 },
+                    "{sql}"
+                );
+                assert!(
+                    diagnostics
+                        .iter()
+                        .any(|diagnostic| diagnostic.code == "PARSER_EXPECTED_TOKEN"),
+                    "{sql}"
+                );
+                assert!(
+                    script
+                        .batches
+                        .iter()
+                        .flat_map(|batch| &batch.statements)
+                        .all(|statement| {
+                            !matches!(
+                                statement,
+                                Statement::Block(_) | Statement::BeginConversationTimer(_)
+                            )
+                        }),
+                    "{sql}"
+                );
+            }
+            for terminator in ["", ";"] {
+                let sql =
+                    format!("IF 1 = 1 BEGIN {malformed}{terminator} END ELSE SELECT 2; SELECT 3;");
+                let (script, diagnostics) = parse(&sql, version);
+                assert!(!diagnostics.is_empty(), "{sql}");
+                let Statement::If(branch) = &script.batches[0].statements[0] else {
+                    panic!("{sql}: expected IF");
+                };
+                let Statement::Block(block) = &*branch.then_branch else {
+                    panic!("{sql}: expected outer block");
+                };
+                assert!(
+                    matches!(block.statements[0], Statement::Error { .. }),
+                    "{sql}"
+                );
+                assert!(
+                    matches!(branch.else_branch.as_deref(), Some(Statement::Select(_))),
+                    "{sql}"
+                );
+                assert!(
+                    script.batches[0]
+                        .statements
+                        .iter()
+                        .any(|statement| matches!(statement, Statement::Select(_))),
+                    "{sql}"
+                );
+                let sql = format!("IF 1 = 1 {malformed}{terminator} ELSE SELECT 2;");
+                let (script, _) = parse(&sql, version);
+                assert!(
+                    matches!(&script.batches[0].statements[0], Statement::If(branch)
+                        if matches!(&*branch.then_branch, Statement::Error { .. }) && branch.else_branch.is_some()),
+                    "{sql}"
+                );
+            }
+            let (script, diagnostics) = parse(malformed, version);
+            assert!(!diagnostics.is_empty(), "{malformed}");
+            assert!(matches!(
+                script.batches[0].statements[0],
+                Statement::Error { .. }
+            ));
+        }
+    }
+}
+
+#[test]
+fn conversation_timer_generator_rejects_invalid_ast_operands() {
+    let literal = |kind, text: &str| {
+        Expression::Literal(Literal {
+            kind,
+            text: text.to_owned(),
+            span: Span::empty(0),
+        })
+    };
+    let variable = |text: &str| Expression::Variable {
+        text: text.to_owned(),
+        span: Span::empty(0),
+    };
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let (script, _) = parse("BEGIN CONVERSATION TIMER (@h) TIMEOUT = 1", version);
+        for handle in [true, false] {
+            let mut invalid = vec![
+                variable(""),
+                variable("@"),
+                variable("@@"),
+                variable("@h; SELECT 1"),
+                literal(LiteralKind::Null, "NULL"),
+                literal(LiteralKind::Default, "DEFAULT"),
+                literal(LiteralKind::Binary, "0x01"),
+                Expression::Wildcard {
+                    qualifier: None,
+                    span: Span::empty(0),
+                },
+            ];
+            invalid.extend(if handle {
+                vec![
+                    literal(LiteralKind::Number, "1"),
+                    literal(LiteralKind::String, "'unterminated"),
+                    literal(LiteralKind::String, "'x'; SELECT 1; --"),
+                ]
+            } else {
+                vec![
+                    literal(LiteralKind::String, "'1'"),
+                    literal(LiteralKind::Number, ""),
+                    literal(LiteralKind::Number, "-1"),
+                    literal(LiteralKind::Number, "1.5"),
+                    literal(LiteralKind::Number, "1e2"),
+                    literal(LiteralKind::Number, "1; SELECT 1"),
+                ]
+            });
+            for operand in invalid {
+                let mut changed = script.clone();
+                let Statement::BeginConversationTimer(timer) =
+                    &mut changed.batches[0].statements[0]
+                else {
+                    unreachable!()
+                };
+                if handle {
+                    timer.handle = operand.clone();
+                } else {
+                    timer.timeout = operand.clone();
+                }
+                assert!(
+                    matches!(
+                        HandwrittenGenerator.generate(&changed, &Dialect::sql_server(version)),
+                        Err(tsql_api::EngineError::InvalidInput(_))
+                    ),
+                    "{handle}: {operand:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn conversation_timer_unclosed_case_preserves_following_else() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let (script, diagnostics) = parse(
+            "IF 1 = 1 BEGIN CONVERSATION TIMER (@h) TIMEOUT = CASE WHEN 1 = 1 THEN 1 ELSE SELECT 42;",
+            version,
+        );
+        assert_ne!(diagnostics, []);
+        assert!(
+            matches!(&script.batches[0].statements[0], Statement::If(branch)
+            if matches!(&*branch.then_branch, Statement::Error { .. })
+                && matches!(branch.else_branch.as_deref(), Some(Statement::Select(_))))
+        );
+    }
+}
+
+#[test]
+fn conversation_timer_begin_dispatch_regressions() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let sql = "BEGIN TRAN tx; BEGIN TRANSACTION other; \
+                       BEGIN SELECT 1; BEGIN CONVERSATION TIMER (@h) TIMEOUT = 1 END \
+                       BEGIN conversation: SELECT 3; END \
+                       BEGIN TRY BEGIN CONVERSATION TIMER (@h) TIMEOUT = @seconds; END TRY \
+                       BEGIN CATCH SELECT 2; END CATCH";
+        let (script, diagnostics) = parse(sql, version);
+        assert_eq!(diagnostics, []);
+        let statements: Vec<_> = script.batches[0]
+            .statements
+            .iter()
+            .filter(|statement| !matches!(statement, Statement::Empty { .. }))
+            .collect();
+        assert!(matches!(
+            statements.as_slice(),
+            [
+                Statement::Transaction(_),
+                Statement::Transaction(_),
+                Statement::Block(_),
+                Statement::Block(_),
+                Statement::TryCatch(_)
+            ]
+        ));
+    }
 }

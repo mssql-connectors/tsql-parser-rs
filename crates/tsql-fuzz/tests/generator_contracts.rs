@@ -1782,6 +1782,9 @@ fn count_statement_names(statement: &Statement) -> usize {
                     .sum::<usize>()
         }
         Statement::WaitFor(statement) => count_expression_names(&statement.value),
+        Statement::BeginConversationTimer(statement) => {
+            count_expression_names(&statement.handle) + count_expression_names(&statement.timeout)
+        }
         Statement::Execute(statement) => count_execute_source_names(&statement.source),
         Statement::Ddl(statement) => count_ddl_names(&statement.object),
         Statement::Permission(statement) => {
@@ -2014,6 +2017,10 @@ fn invalidate_statement_name(statement: &mut Statement, target: &mut usize) -> b
                     .any(|argument| invalidate_expression_name(argument, target))
         }
         Statement::WaitFor(statement) => invalidate_expression_name(&mut statement.value, target),
+        Statement::BeginConversationTimer(statement) => {
+            invalidate_expression_name(&mut statement.handle, target)
+                || invalidate_expression_name(&mut statement.timeout, target)
+        }
         Statement::Execute(statement) => {
             invalidate_execute_source_name(&mut statement.source, target)
         }
