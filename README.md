@@ -190,6 +190,10 @@ and the no-scraping CI policy. Parser-gap issues are linked from every
 
 ## Validate
 
+Rust 1.88 or newer is required by `sha2` 0.11.3. The workspace remains on
+Rust edition 2021; its hashing dependencies use edition 2024. This dependency
+upgrade raises the workspace's previous Rust 1.75 minimum.
+
 Agent contributors and reviewers must follow [AGENTS.md](AGENTS.md) for
 authorization, issue labels, design-first review, validation safety, and merge
 gates. The proposed author-agent dispatcher is not enabled by those instructions.
