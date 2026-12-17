@@ -16,6 +16,7 @@ use tsql_api::{EngineError, Generator, LexOutput, Lexer, ParseOutput, Parser};
 use tsql_model::{Dialect, Script, Source};
 
 mod generator;
+mod merge_validation;
 mod parser;
 
 pub use generator::HandwrittenGenerator;

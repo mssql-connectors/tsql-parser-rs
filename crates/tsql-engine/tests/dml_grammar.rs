@@ -417,3 +417,245 @@ fn generator_rejects_invalid_merge_shapes_explicitly() {
         .generate(&invalid_action, &dialect)
         .is_err());
 }
+
+#[test]
+fn merge_when_combinations_have_independent_diagnostics_and_spans() {
+    let prefix = "MERGE t USING s ON t.id = s.id ";
+    let cases = [
+        ("WHEN MATCHED THEN DELETE WHEN MATCHED THEN UPDATE SET a = 1", "PARSER_MERGE_FIRST_CONDITION_REQUIRED", "WHEN MATCHED THEN DELETE"),
+        ("WHEN NOT MATCHED BY SOURCE THEN DELETE WHEN NOT MATCHED BY SOURCE THEN UPDATE SET a = 1", "PARSER_MERGE_FIRST_CONDITION_REQUIRED", "WHEN NOT MATCHED BY SOURCE THEN DELETE"),
+        ("WHEN MATCHED AND t.a = 1 THEN DELETE WHEN MATCHED THEN DELETE", "PARSER_MERGE_DUPLICATE_ACTION", "DELETE"),
+        ("WHEN MATCHED AND t.a = 1 THEN UPDATE SET a = 1 WHEN MATCHED THEN UPDATE SET a = 2", "PARSER_MERGE_DUPLICATE_ACTION", "UPDATE SET a = 2"),
+        ("WHEN NOT MATCHED BY SOURCE AND t.a = 1 THEN DELETE WHEN NOT MATCHED BY SOURCE THEN DELETE", "PARSER_MERGE_DUPLICATE_ACTION", "DELETE"),
+        ("WHEN NOT MATCHED BY SOURCE AND t.a = 1 THEN UPDATE SET a = 1 WHEN NOT MATCHED BY SOURCE THEN UPDATE SET a = 2", "PARSER_MERGE_DUPLICATE_ACTION", "UPDATE SET a = 2"),
+        ("WHEN MATCHED AND t.a = 1 THEN DELETE WHEN MATCHED THEN UPDATE SET a = 1 WHEN MATCHED THEN DELETE", "PARSER_MERGE_TOO_MANY_WHEN", "WHEN MATCHED THEN DELETE"),
+        ("WHEN NOT MATCHED BY SOURCE AND t.a = 1 THEN DELETE WHEN NOT MATCHED BY SOURCE THEN UPDATE SET a = 1 WHEN NOT MATCHED BY SOURCE THEN DELETE", "PARSER_MERGE_TOO_MANY_WHEN", "WHEN NOT MATCHED BY SOURCE THEN DELETE"),
+        ("WHEN NOT MATCHED THEN INSERT(a) VALUES(1) WHEN NOT MATCHED BY TARGET THEN INSERT(a) VALUES(2)", "PARSER_MERGE_TOO_MANY_WHEN", "WHEN NOT MATCHED BY TARGET THEN INSERT(a) VALUES(2)"),
+        ("WHEN NOT MATCHED BY TARGET THEN INSERT(a) VALUES(1) WHEN NOT MATCHED THEN INSERT(a) VALUES(2)", "PARSER_MERGE_TOO_MANY_WHEN", "WHEN NOT MATCHED THEN INSERT(a) VALUES(2)"),
+    ];
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for (clauses, code, offending) in cases {
+            let sql = format!("{prefix}{clauses};");
+            let (script, diagnostics) = parse(&sql, version);
+            let Statement::Merge(statement) = &script.batches[0].statements[0] else {
+                panic!("{sql}")
+            };
+            assert!(statement.when_clauses.len() >= 2, "{sql}");
+            assert_eq!(diagnostics.len(), 1, "{version:?} {sql}: {diagnostics:?}");
+            assert_eq!(diagnostics[0].code, code, "{sql}");
+            let start = sql.rfind(offending).expect("offending source");
+            let span = diagnostics[0].span.expect("diagnostic span");
+            assert_eq!(
+                (span.start, span.end),
+                (start, start + offending.len()),
+                "{sql}"
+            );
+        }
+    }
+}
+
+#[test]
+fn invalid_merge_combinations_preserve_tails_and_boundaries() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let sql = "MERGE t USING s ON t.id = s.id WHEN MATCHED THEN DELETE WHEN MATCHED THEN UPDATE SET a = 1 OUTPUT $action OPTION (RECOMPILE); SELECT 1;\nGO\nSELECT 2;";
+        let (script, diagnostics) = parse(sql, version);
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert_eq!(diagnostics[0].code, "PARSER_MERGE_FIRST_CONDITION_REQUIRED");
+        let Statement::Merge(merge) = &script.batches[0].statements[0] else {
+            panic!("MERGE");
+        };
+        assert_eq!(merge.when_clauses.len(), 2);
+        assert_eq!(merge.when_clauses[0].match_type, MergeMatchType::Matched);
+        assert!(matches!(
+            merge.when_clauses[0].action,
+            MergeAction::Delete { .. }
+        ));
+        assert!(matches!(
+            merge.when_clauses[1].action,
+            MergeAction::Update { .. }
+        ));
+        assert!(merge.output.is_some());
+        assert_eq!(merge.option.len(), 1);
+        assert!(script.batches[0]
+            .statements
+            .iter()
+            .any(|s| matches!(s, Statement::Select(_))));
+        assert!(script.batches[0].separator.is_some());
+        assert!(matches!(
+            script.batches[1].statements[0],
+            Statement::Select(_)
+        ));
+
+        let sql = "IF 1 = 1 BEGIN MERGE t USING s ON t.id = s.id WHEN NOT MATCHED THEN INSERT(a) VALUES(1) WHEN NOT MATCHED BY TARGET THEN INSERT(a) VALUES(2); SELECT 1; END ELSE SELECT 2;";
+        let (script, diagnostics) = parse(sql, version);
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert_eq!(diagnostics[0].code, "PARSER_MERGE_TOO_MANY_WHEN");
+        let Statement::If(branch) = &script.batches[0].statements[0] else {
+            panic!("IF")
+        };
+        let Statement::Block(block) = &*branch.then_branch else {
+            panic!("block")
+        };
+        assert!(matches!(block.statements[0], Statement::Merge(_)));
+        assert!(block
+            .statements
+            .iter()
+            .any(|s| matches!(s, Statement::Select(_))));
+        assert!(matches!(
+            branch.else_branch.as_deref(),
+            Some(Statement::Select(_))
+        ));
+
+        let sql = "MERGE t USING s ON t.id = s.id WHEN MATCHED THEN DELETE WHEN MATCHED THEN UPDATE SET a = 1 SELECT 1;\nGO\nSELECT 2;";
+        let (script, diagnostics) = parse(sql, version);
+        assert_eq!(
+            diagnostics
+                .iter()
+                .map(|d| d.code.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "PARSER_MERGE_FIRST_CONDITION_REQUIRED",
+                "PARSER_MERGE_SEMICOLON_REQUIRED"
+            ]
+        );
+        let semicolon_span = diagnostics[1].span.expect("semicolon diagnostic span");
+        assert_eq!(&sql[semicolon_span.start..semicolon_span.end], "SELECT");
+        assert!(script.batches[0]
+            .statements
+            .iter()
+            .any(|s| matches!(s, Statement::Select(_))));
+        assert!(script.batches[0].separator.is_some());
+        assert!(matches!(
+            script.batches[1].statements[0],
+            Statement::Select(_)
+        ));
+
+        for suffix in [
+            "WHEN",
+            "WHEN NOT MATCHED BY",
+            "WHEN MATCHED AND",
+            "WHEN MATCHED THEN",
+        ] {
+            let sql = format!("MERGE t USING s ON t.id = s.id WHEN MATCHED THEN DELETE {suffix}; SELECT 1;\nGO\nSELECT 2;");
+            let (script, diagnostics) = parse(&sql, version);
+            assert!(!diagnostics.is_empty(), "{sql}");
+            assert!(
+                script.batches[0]
+                    .statements
+                    .iter()
+                    .any(|s| matches!(s, Statement::Select(_))),
+                "{sql}: {script:?}"
+            );
+            assert!(script.batches[0].separator.is_some(), "{sql}");
+            assert!(matches!(
+                script.batches[1].statements[0],
+                Statement::Select(_)
+            ));
+        }
+    }
+}
+
+#[test]
+fn merge_when_valid_pairs_and_interleaving_in_both_profiles() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for (category, kind) in [
+            ("MATCHED", MergeMatchType::Matched),
+            ("NOT MATCHED BY SOURCE", MergeMatchType::NotMatchedBySource),
+        ] {
+            for (first, second) in [
+                ("DELETE", "UPDATE SET a = 2"),
+                ("UPDATE SET a = 1", "DELETE"),
+            ] {
+                for second_condition in ["", " AND t.a = 3"] {
+                    let sql = format!("MERGE t USING s ON t.id = s.id WHEN {category} AND t.a = 1 THEN {first} WHEN NOT MATCHED THEN INSERT(a) VALUES(1) WHEN {category}{second_condition} THEN {second};");
+                    let (script, diagnostics) = parse(&sql, version);
+                    assert_eq!(diagnostics, [], "{sql}");
+                    let Statement::Merge(statement) = &script.batches[0].statements[0] else {
+                        panic!("{sql}")
+                    };
+                    assert_eq!(statement.when_clauses.len(), 3);
+                    assert_eq!(statement.when_clauses[0].match_type, kind);
+                    assert_eq!(
+                        statement.when_clauses[1].match_type,
+                        MergeMatchType::NotMatchedByTarget
+                    );
+                    assert_eq!(statement.when_clauses[2].match_type, kind);
+                    assert!(statement.when_clauses[0].condition.is_some());
+                    assert_eq!(
+                        statement.when_clauses[2].condition.is_some(),
+                        !second_condition.is_empty()
+                    );
+                    assert_eq!(
+                        &sql[statement.when_clauses[0].action.span().start
+                            ..statement.when_clauses[0].action.span().end],
+                        first
+                    );
+                    assert_eq!(
+                        &sql[statement.when_clauses[2].action.span().start
+                            ..statement.when_clauses[2].action.span().end],
+                        second
+                    );
+                    HandwrittenGenerator
+                        .generate(&script, &Dialect::sql_server(version))
+                        .expect("valid combination generates");
+                }
+            }
+        }
+        for clause in [
+            "WHEN MATCHED THEN DELETE",
+            "WHEN NOT MATCHED BY SOURCE THEN UPDATE SET a = 1",
+            "WHEN NOT MATCHED BY TARGET THEN INSERT(a) VALUES(1)",
+        ] {
+            let sql = format!("MERGE t USING s ON t.id = s.id {clause};");
+            let (script, diagnostics) = parse(&sql, version);
+            assert_eq!(diagnostics, [], "{sql}");
+            let Statement::Merge(statement) = &script.batches[0].statements[0] else {
+                panic!("{sql}")
+            };
+            assert_eq!(statement.when_clauses.len(), 1);
+        }
+    }
+}
+
+#[test]
+fn generator_rejects_manually_constructed_invalid_merge_combinations() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let dialect = Dialect::sql_server(version);
+        let (script, diagnostics) = parse("MERGE t USING s ON t.id = s.id WHEN MATCHED AND t.a = 1 THEN DELETE WHEN MATCHED THEN UPDATE SET a = 1 WHEN NOT MATCHED THEN INSERT(a) VALUES(1) WHEN NOT MATCHED BY SOURCE AND t.a = 1 THEN DELETE WHEN NOT MATCHED BY SOURCE THEN UPDATE SET a = 1;", version);
+        assert_eq!(diagnostics, []);
+        for mutation in 0..5 {
+            let mut invalid = script.clone();
+            let Statement::Merge(statement) = &mut invalid.batches[0].statements[0] else {
+                panic!("MERGE")
+            };
+            match mutation {
+                0 => statement.when_clauses[0].condition = None,
+                1 => statement.when_clauses[1].action = statement.when_clauses[0].action.clone(),
+                2 => statement
+                    .when_clauses
+                    .push(statement.when_clauses[0].clone()),
+                3 => statement
+                    .when_clauses
+                    .push(statement.when_clauses[2].clone()),
+                4 => statement.when_clauses[3].condition = None,
+                _ => unreachable!(),
+            }
+            assert!(
+                HandwrittenGenerator.generate(&invalid, &dialect).is_err(),
+                "mutation {mutation}, {version:?}"
+            );
+        }
+    }
+}
