@@ -222,6 +222,12 @@ impl ParserState<'_> {
             }
             let _ = self.expect_keyword("AS");
             let _ = self.expect_punctuation("(");
+            if self.at_keyword("WITH") {
+                self.expected_token(
+                    "SELECT (nested CTEs are outside the SQL Server profile)",
+                    self.current().span,
+                );
+            }
             let query = self.parse_select()?;
             let close = self.expect_punctuation(")");
             let end = close.map_or(query.span.end, |token| token.span.end);
