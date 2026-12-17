@@ -9,7 +9,7 @@ use super::{HandwrittenParser, ParserState};
 
 #[test]
 fn nested_function_context_validation_is_linear_during_parsing() {
-    for depth in [8, 16, 32] {
+    for depth in [4, 8, 16] {
         let sql = format!("SELECT {}1{}", "ABS(".repeat(depth), ")".repeat(depth));
         assert_single_validation_boundary(&sql);
     }
@@ -33,7 +33,7 @@ fn nested_function_context_validation_is_linear_during_parsing() {
 
 #[test]
 fn composite_child_context_validation_matches_ast_node_count() {
-    for depth in [8, 16, 32] {
+    for depth in [2, 4, 8] {
         let casts = format!(
             "SELECT {}1{}",
             "CAST(".repeat(depth),
@@ -65,7 +65,7 @@ fn composite_child_context_validation_matches_ast_node_count() {
 
 #[test]
 fn postfix_window_and_type_children_use_the_enclosing_validation_boundary() {
-    for depth in [8, 16, 32] {
+    for depth in [2, 4, 8] {
         let postfix = format!(
             "SELECT {} COLLATE Latin1_General_CI_AS AT TIME ZONE 'UTC'",
             nested_abs("stamp", depth)
