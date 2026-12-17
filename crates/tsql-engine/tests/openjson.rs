@@ -50,6 +50,77 @@ fn first_source(script: &Script) -> &FromSource {
 }
 
 #[test]
+fn malformed_openjson_preserves_procedural_boundaries() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for source in [
+            "OPENJSON(@doc) WITH (id int",
+            "OPENJSON(@doc) WITH (id int @path",
+            "OPENJSON(@doc",
+        ] {
+            for block in [false, true] {
+                for terminator in ["", ";"] {
+                    let begin = if block { "BEGIN " } else { "" };
+                    let end = if block { "END " } else { "" };
+                    let sql = format!(
+                        "IF 1 = 1 {begin}SELECT * FROM {source}{terminator} {end}ELSE SELECT 901; SELECT 902;"
+                    );
+                    let (script, diagnostics) = parse(&sql, version);
+                    assert!(!diagnostics.is_empty(), "{sql}");
+                    let statements: Vec<_> = script.batches[0]
+                        .statements
+                        .iter()
+                        .filter(|statement| !matches!(statement, Statement::Empty { .. }))
+                        .collect();
+                    assert_eq!(statements.len(), 2, "{sql}: {statements:?}");
+                    let Statement::If(branch) = statements[0] else {
+                        panic!("expected IF");
+                    };
+                    let otherwise = branch.else_branch.as_ref().expect("ELSE retained");
+                    assert!(matches!(otherwise.as_ref(), Statement::Select(_)));
+                    assert_eq!(
+                        &sql[otherwise.span().start..otherwise.span().end],
+                        "SELECT 901"
+                    );
+                    let query = if block {
+                        let Statement::Block(body) = branch.then_branch.as_ref() else {
+                            panic!("expected BEGIN/END");
+                        };
+                        assert_eq!(&sql[body.span.end - 3..body.span.end], "END");
+                        &body.statements[0]
+                    } else {
+                        branch.then_branch.as_ref()
+                    };
+                    let Statement::Select(select) = query else {
+                        panic!("expected retained malformed query");
+                    };
+                    let FromSource::OpenJson(openjson) = &select.from[0] else {
+                        panic!("expected retained OPENJSON source");
+                    };
+                    assert!(!openjson.valid);
+                    assert_eq!(&sql[openjson.span.start..openjson.span.end], source);
+                    assert!(matches!(
+                        HandwrittenGenerator.generate(&script, &Dialect::sql_server(version)),
+                        Err(EngineError::InvalidInput(_))
+                    ));
+                    let Statement::Select(following) = statements[1] else {
+                        panic!("expected following SELECT");
+                    };
+                    assert_eq!(&sql[following.span.start..following.span.end], "SELECT 902");
+                    for diagnostic in &diagnostics {
+                        let span = diagnostic.span.expect("diagnostic has a source span");
+                        assert!(span.start <= span.end && span.end <= sql.len());
+                        assert!(sql.is_char_boundary(span.start) && sql.is_char_boundary(span.end));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn typed_openjson_round_trips_in_both_supported_profiles() {
     let sql = "SELECT * FROM OPENJSON(@doc, N'$.it''ems') \
         WITH (id int '$.id', payload nvarchar(max) N'$.payload''name' AS JSON) AS j";
