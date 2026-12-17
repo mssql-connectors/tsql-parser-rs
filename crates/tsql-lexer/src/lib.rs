@@ -699,6 +699,57 @@ mod tests {
     }
 
     #[test]
+    fn go_and_trivia_have_exact_utf8_byte_spans() {
+        let output = lex("SELECT 'éGO';\r\nGO 2 -- 注\r\nSELECT 2");
+        assert_eq!(output.diagnostics, []);
+        let tokens: Vec<_> = output
+            .tokens
+            .iter()
+            .map(|token| {
+                (
+                    token.kind,
+                    token.text.as_str(),
+                    token.span.start,
+                    token.span.end,
+                )
+            })
+            .collect();
+        assert_eq!(
+            tokens,
+            [
+                (TokenKind::Keyword, "SELECT", 0, 6),
+                (TokenKind::StringLiteral, "'éGO'", 7, 13),
+                (TokenKind::Punctuation, ";", 13, 14),
+                (TokenKind::Keyword, "GO", 16, 18),
+                (TokenKind::Number, "2", 19, 20),
+                (TokenKind::Keyword, "SELECT", 29, 35),
+                (TokenKind::Number, "2", 36, 37),
+                (TokenKind::Eof, "", 37, 37),
+            ]
+        );
+        let trivia: Vec<_> = output.tokens[5]
+            .leading_trivia
+            .iter()
+            .map(|item| {
+                (
+                    item.kind,
+                    item.text.as_str(),
+                    item.span.start,
+                    item.span.end,
+                )
+            })
+            .collect();
+        assert_eq!(
+            trivia,
+            [
+                (TriviaKind::Whitespace, " ", 20, 21),
+                (TriviaKind::LineComment, "-- 注", 21, 27),
+                (TriviaKind::Newline, "\r\n", 27, 29),
+            ]
+        );
+    }
+
+    #[test]
     fn lexes_representative_tsql_without_losing_text() {
         let source = " SELECT /* outer /* inner */ end */\r\nN'it''s', @local, @@GLOBAL, 1.5e+2, 0xCAFE, [a]]b], \"quo\"\"te\";";
         let output = lex(source);

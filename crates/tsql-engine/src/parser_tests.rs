@@ -1116,6 +1116,64 @@ fn handles_comments_and_trivia_without_reclassifying_go() {
 }
 
 #[test]
+fn go_framing_has_independent_utf8_byte_spans() {
+    let sql = "SELECT 'éGO';\r\nGO 4294967295 -- 注\r\nSELECT 2";
+    let output = parse_text(sql);
+    assert_eq!(output.diagnostics, []);
+    assert_eq!(output.script.span, Span::new(0, 46).unwrap());
+    assert_eq!(output.script.batches.len(), 2);
+    let first = &output.script.batches[0];
+    let separator = first.separator.as_ref().unwrap();
+    assert_eq!(separator.repeat_count, Some(u32::MAX));
+    assert_eq!(separator.span, Span::new(16, 29).unwrap());
+    assert_eq!(first.span, Span::new(0, 29).unwrap());
+    assert_eq!(output.script.batches[1].span, Span::new(29, 46).unwrap());
+    assert!(matches!(first.statements[0], Statement::Select(_)));
+    assert!(matches!(first.statements[1], Statement::Empty { .. }));
+    assert!(matches!(
+        output.script.batches[1].statements[0],
+        Statement::Select(_)
+    ));
+}
+
+#[test]
+fn go_repeat_boundaries_recover_at_each_newline() {
+    for newline in ["\r", "\n", "\r\n"] {
+        for repeat in ["0", "-1", "+1", "1.5", "4294967296", "2 3"] {
+            let sql = format!("GO {repeat}{newline}SELECT 2");
+            let output = parse_text(&sql);
+            assert_eq!(output.script.batches.len(), 2, "{sql:?}");
+            assert_eq!(output.diagnostics.len(), 1, "{sql:?}");
+            assert_eq!(output.diagnostics[0].code, "PARSER_INVALID_GO_REPEAT");
+            assert_eq!(output.diagnostics[0].span, Span::new(2, 3 + repeat.len()));
+            assert_eq!(
+                output.script.batches[0]
+                    .separator
+                    .as_ref()
+                    .unwrap()
+                    .repeat_count,
+                None
+            );
+            assert!(matches!(
+                output.script.batches[1].statements.as_slice(),
+                [Statement::Select(_)]
+            ));
+        }
+    }
+
+    for sql in ["GO", "GO 1", "GO 4294967295"] {
+        let output = parse_text(sql);
+        assert_eq!(output.diagnostics, [], "{sql}");
+        assert_eq!(output.script.batches.len(), 1, "{sql}");
+        assert!(output.script.batches[0].separator.is_some(), "{sql}");
+    }
+    let output = parse_text("GO -- comment");
+    assert_eq!(output.diagnostics, []);
+    assert_eq!(output.script.batches.len(), 2);
+    assert_eq!(output.script.batches[1].statements, []);
+}
+
+#[test]
 fn diagnoses_missing_and_invalid_go_repeat_counts() {
     let cases = [
         ("GO 0\nSELECT 1;", "PARSER_INVALID_GO_REPEAT"),
