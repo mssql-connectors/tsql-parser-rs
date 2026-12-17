@@ -1874,12 +1874,6 @@ impl ParserState<'_> {
                     "CASCADE is not valid with GRANT".to_owned(),
                     cascade.span,
                 );
-            } else if action == PermissionAction::Revoke && !revoke_grant_option {
-                self.error(
-                    super::EXPECTED_TOKEN,
-                    "CASCADE with REVOKE requires GRANT OPTION FOR".to_owned(),
-                    cascade.span,
-                );
             }
         }
         let as_principal = if self.take_keyword("AS").is_some() {
