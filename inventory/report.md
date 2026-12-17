@@ -9,7 +9,7 @@ Counts are inventory units, not grammar-production or test-case counts. `passing
 | Family | Inventoried | Covered | Passing | Unsupported | Untested |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `lexical-batch` | 8 | 6 | 6 | 1 | 1 |
-| `expressions` | 9 | 6 | 6 | 1 | 1 |
+| `expressions` | 8 | 5 | 5 | 1 | 1 |
 | `select-query` | 14 | 7 | 7 | 4 | 4 |
 | `dml-output-merge` | 7 | 5 | 6 | 1 | 0 |
 | `ddl-storage-programs` | 14 | 5 | 6 | 6 | 5 |
@@ -25,7 +25,7 @@ Counts are inventory units, not grammar-production or test-case counts. `passing
 | Family | Inventoried | Covered | Passing | Unsupported | Untested |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `lexical-batch` | 8 | 6 | 6 | 1 | 1 |
-| `expressions` | 9 | 6 | 6 | 3 | 3 |
+| `expressions` | 8 | 5 | 5 | 3 | 3 |
 | `select-query` | 14 | 7 | 7 | 4 | 4 |
 | `dml-output-merge` | 7 | 5 | 6 | 1 | 0 |
 | `ddl-storage-programs` | 14 | 5 | 6 | 6 | 5 |
@@ -41,7 +41,7 @@ Counts are inventory units, not grammar-production or test-case counts. `passing
 | Family | Inventoried | Covered | Passing | Unsupported | Untested |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `lexical-batch` | 8 | 0 | 0 | 0 | 0 |
-| `expressions` | 9 | 0 | 0 | 0 | 0 |
+| `expressions` | 8 | 0 | 0 | 0 | 0 |
 | `select-query` | 14 | 0 | 0 | 0 | 0 |
 | `dml-output-merge` | 7 | 0 | 0 | 0 | 0 |
 | `ddl-storage-programs` | 14 | 0 | 0 | 0 | 0 |
@@ -57,7 +57,7 @@ Counts are inventory units, not grammar-production or test-case counts. `passing
 | Family | Inventoried | Covered | Passing | Unsupported | Untested |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `lexical-batch` | 8 | 0 | 0 | 0 | 0 |
-| `expressions` | 9 | 0 | 0 | 0 | 0 |
+| `expressions` | 8 | 0 | 0 | 0 | 0 |
 | `select-query` | 14 | 0 | 0 | 0 | 0 |
 | `dml-output-merge` | 7 | 0 | 0 | 0 | 0 |
 | `ddl-storage-programs` | 14 | 0 | 0 | 0 | 0 |
@@ -73,7 +73,7 @@ Counts are inventory units, not grammar-production or test-case counts. `passing
 | Family | Inventoried | Covered | Passing | Unsupported | Untested |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `lexical-batch` | 8 | 0 | 0 | 0 | 0 |
-| `expressions` | 9 | 0 | 0 | 0 | 0 |
+| `expressions` | 8 | 0 | 0 | 0 | 0 |
 | `select-query` | 14 | 0 | 0 | 0 | 0 |
 | `dml-output-merge` | 7 | 0 | 0 | 0 | 0 |
 | `ddl-storage-programs` | 14 | 0 | 0 | 0 | 0 |
