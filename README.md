@@ -90,6 +90,10 @@ gates.
 
 ## Validate
 
+Rust 1.88 or newer is required by `sha2` 0.11.3. The workspace remains on
+Rust edition 2021; its hashing dependencies use edition 2024. This dependency
+upgrade raises the workspace's previous Rust 1.75 minimum.
+
 ```bash
 cargo check --workspace --all-targets --all-features
 cargo fmt --all -- --check

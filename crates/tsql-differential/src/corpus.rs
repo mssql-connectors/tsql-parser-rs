@@ -481,7 +481,7 @@ fn validate_relative_path(value: &str, extension: Option<&str>) -> Result<(), En
     }
     if let Some(expected) = extension {
         let actual = path.extension().and_then(|value| value.to_str());
-        if actual.map_or(true, |actual| !actual.eq_ignore_ascii_case(expected)) {
+        if actual.is_none_or(|actual| !actual.eq_ignore_ascii_case(expected)) {
             return Err(snapshot_error(format!(
                 "invalid file extension for path {value:?}"
             )));

@@ -35,7 +35,7 @@ fn parse(sql: &str, tokens: &[(&str, TokenKind)]) -> Result<ParseOutput, EngineE
     }
     if lexed_tokens
         .last()
-        .map_or(true, |token| token.kind != TokenKind::Eof)
+        .is_none_or(|token| token.kind != TokenKind::Eof)
     {
         lexed_tokens.push(Token {
             kind: TokenKind::Eof,
