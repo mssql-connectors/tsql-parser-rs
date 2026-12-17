@@ -135,23 +135,7 @@ impl ParserState<'_> {
         {
             return self.parse_cursor_statement();
         }
-        if [
-            "USE",
-            "BULK",
-            "BACKUP",
-            "RESTORE",
-            "DBCC",
-            "KILL",
-            "CHECKPOINT",
-            "RECONFIGURE",
-            "SHUTDOWN",
-            "TRUNCATE",
-            "ENABLE",
-            "DISABLE",
-        ]
-        .iter()
-        .any(|word| self.at_word(word))
-        {
+        if self.at_specialized_statement_starter() {
             return self.parse_specialized_statement();
         }
         if self.at_identifier() && self.peek_punctuation(1, ":") {
@@ -290,6 +274,14 @@ impl ParserState<'_> {
             "GRANT",
             "DENY",
             "REVOKE",
+        ]
+        .iter()
+        .any(|keyword| self.at_keyword(keyword))
+            || self.at_specialized_statement_starter()
+    }
+
+    fn at_specialized_statement_starter(&self) -> bool {
+        [
             "USE",
             "BULK",
             "BACKUP",
@@ -300,11 +292,11 @@ impl ParserState<'_> {
             "RECONFIGURE",
             "SHUTDOWN",
             "TRUNCATE",
-            "ENABLE",
-            "DISABLE",
         ]
         .iter()
-        .any(|keyword| self.at_keyword(keyword))
+        .any(|word| self.at_word(word))
+            || (["ENABLE", "DISABLE"].iter().any(|word| self.at_word(word))
+                && self.peek_keyword(1, "TRIGGER"))
     }
 
     pub(super) fn parse_go_separator(&mut self) -> GoSeparator {
