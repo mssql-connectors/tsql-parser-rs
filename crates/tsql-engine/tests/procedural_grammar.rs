@@ -169,7 +169,7 @@ fn parses_transaction_waitfor_and_cursor_lifecycle() {
     assert!(matches!(
         &script.batches[0].statements[4],
         Statement::Declare(statement)
-            if matches!(&statement.declarations[0], Declaration::Cursor { options, .. } if options.len() == 1)
+            if matches!(&statement.declarations[0], Declaration::Cursor { options, .. } if options.len() == 2)
     ));
     assert!(matches!(
         &script.batches[0].statements[8],
