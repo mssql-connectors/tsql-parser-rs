@@ -127,7 +127,7 @@ fn schema_view_synonym_sequence_and_type_families_round_trip() {
     for sql in [
         "CREATE SCHEMA reporting AUTHORIZATION dbo;",
         "ALTER SCHEMA reporting TRANSFER TABLE dbo.legacy_report;",
-        "CREATE OR ALTER VIEW dbo.v (id) WITH SCHEMABINDINGING AS SELECT id FROM dbo.t;",
+        "CREATE OR ALTER VIEW dbo.v (id) WITH SCHEMABINDING AS SELECT id FROM dbo.t;",
         "CREATE SYNONYM dbo.remote_t FOR [server].[db].[dbo].[t];",
         "CREATE SEQUENCE dbo.s AS bigint START WITH 10 INCREMENT BY 2 MINVALUE 0 MAXVALUE 100 CYCLE CACHE 20;",
         "ALTER SEQUENCE dbo.s RESTART WITH 1 INCREMENT BY 3;",
