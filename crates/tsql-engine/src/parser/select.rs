@@ -712,6 +712,8 @@ impl ParserState<'_> {
     fn at_openjson_recovery_boundary(&self) -> bool {
         self.at_punctuation(";")
             || [
+                "END",
+                "ELSE",
                 "WHERE",
                 "JOIN",
                 "INNER",
