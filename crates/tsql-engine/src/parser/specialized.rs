@@ -181,6 +181,8 @@ impl ParserState<'_> {
 
     fn is_typed_specialized_boundary(&self) -> bool {
         [
+            "END",
+            "ELSE",
             "SELECT",
             "WITH",
             "INSERT",
