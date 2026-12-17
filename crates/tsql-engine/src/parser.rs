@@ -19,6 +19,10 @@ pub(super) const INVALID_GO_REPEAT: &str = "PARSER_INVALID_GO_REPEAT";
 pub(super) const UNCONSUMED_INPUT: &str = "PARSER_UNCONSUMED_INPUT";
 pub(super) const INVALID_EXPRESSION_CONTEXT: &str = "PARSER_INVALID_EXPRESSION_CONTEXT";
 pub(super) const INVALID_FULL_TEXT_OPERAND: &str = "PARSER_INVALID_FULL_TEXT_OPERAND";
+/// Maximum recursive expression parses beyond the initial expression.
+// Scalar subqueries retain SELECT parser frames in addition to expression frames.
+// Keep the shared budget safe on the default Rust test-thread stack in debug builds.
+pub(super) const MAX_EXPRESSION_NESTING: usize = 16;
 
 #[derive(Clone, Copy, Debug, Default)]
 /// Handwritten Pratt-style parser for the workspace's declared T-SQL profile.
@@ -80,6 +84,7 @@ pub(super) struct ParserState<'a> {
     pub(super) tokens: Vec<Token>,
     pub(super) position: usize,
     pub(super) diagnostics: Vec<Diagnostic>,
+    expression_depth: usize,
 }
 
 impl<'a> ParserState<'a> {
@@ -105,6 +110,7 @@ impl<'a> ParserState<'a> {
             tokens,
             position: 0,
             diagnostics,
+            expression_depth: 0,
         }
     }
 
