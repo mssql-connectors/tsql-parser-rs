@@ -171,9 +171,9 @@ The [reviewed syntax inventory](inventory/README.md) is independently grounded
 in official Microsoft Learn references rather than the parser's AST variants.
 Its committed machine-readable [entries](inventory/entries.json),
 [schema](inventory/schema.json), and [coverage matrix](inventory/report.md)
-record 84 bounded family/production units. For SQL Server 2022, 40 are covered,
-31 are explicit unsupported gaps, 13 are out of scope, and 26 applicable gaps
-remain untested. SQL Server 2025 currently has 40 covered, 34 unsupported, 10
+record 84 bounded family/production units. For SQL Server 2022, 39 are covered,
+31 are explicit unsupported gaps, 14 are out of scope, and 26 applicable gaps
+remain untested. SQL Server 2025 currently has 39 covered, 34 unsupported, 11
 out of scope, and 29 untested. Azure SQL, Synapse, and Fabric are separately
 inventoried and out of the implementation scope. These counts are not a claim
 that all T-SQL syntax or clause combinations are implemented.
