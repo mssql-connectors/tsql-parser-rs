@@ -67,13 +67,13 @@ pub use tsql_lexer::TsqlLexer;
 pub use tsql_model::{
     Batch, BinaryOperator, ColumnDefinition, DdlAction, DdlObject, DdlOption, DdlStatement,
     Diagnostic, DiagnosticSeverity, Dialect, Expression, FullTextPredicate, FullTextPredicateKind,
-    FullTextTarget, GoSeparator, Identifier, IndexDefinition, Literal, LiteralKind, Name,
-    Nullability, OrderByItem, PermissionAction, PermissionStatement, PrincipalDefinition,
-    PrincipalKind, ProgramDefinition, ProgramKind, SchemaDefinition, Script, SelectItem,
-    SelectStatement, SequenceDefinition, Source, SourceId, Span, SqlServerVersion, Statement,
-    TableConstraint, TableConstraintKind, TableDefinition, TableElement, TableOperation, Token,
-    TokenKind, TriggerDefinition, Trivia, TriviaKind, TypeDefinition, UnaryOperator,
-    ViewDefinition,
+    FullTextTarget, GoSeparator, Identifier, IndexDefinition, JsonConstructor,
+    JsonConstructorValues, JsonNullClause, Literal, LiteralKind, Name, Nullability, OrderByItem,
+    PermissionAction, PermissionStatement, PrincipalDefinition, PrincipalKind, ProgramDefinition,
+    ProgramKind, SchemaDefinition, Script, SelectItem, SelectStatement, SequenceDefinition, Source,
+    SourceId, Span, SqlServerVersion, Statement, TableConstraint, TableConstraintKind,
+    TableDefinition, TableElement, TableOperation, Token, TokenKind, TriggerDefinition, Trivia,
+    TriviaKind, TypeDefinition, UnaryOperator, ViewDefinition,
 };
 
 /// Configured composition of lexer, parser, and generator stages.

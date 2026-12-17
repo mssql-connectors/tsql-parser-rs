@@ -1391,6 +1391,15 @@ fn count_expression_names(expression: &Expression) -> usize {
                     .map(|item| count_expression_names(&item.expression))
                     .sum::<usize>()
         }
+        Expression::JsonConstructor(constructor) => match &constructor.values {
+            tsql_parser::JsonConstructorValues::Array(values) => {
+                values.iter().map(count_expression_names).sum()
+            }
+            tsql_parser::JsonConstructorValues::Object(pairs) => pairs
+                .iter()
+                .map(|(key, value)| count_expression_names(key) + count_expression_names(value))
+                .sum(),
+        },
         Expression::FullTextPredicate(predicate) => {
             let target_count = match &predicate.target {
                 tsql_parser::FullTextTarget::Column(column) => count_name(column),
@@ -2178,6 +2187,17 @@ fn invalidate_expression_name(expression: &mut Expression, target: &mut usize) -
                     .flat_map(|window| &mut window.order_by)
                     .any(|item| invalidate_expression_name(&mut item.expression, target))
         }
+        Expression::JsonConstructor(constructor) => match &mut constructor.values {
+            tsql_parser::JsonConstructorValues::Array(values) => values
+                .iter_mut()
+                .any(|value| invalidate_expression_name(value, target)),
+            tsql_parser::JsonConstructorValues::Object(pairs) => {
+                pairs.iter_mut().any(|(key, value)| {
+                    invalidate_expression_name(key, target)
+                        || invalidate_expression_name(value, target)
+                })
+            }
+        },
         Expression::FullTextPredicate(predicate) => {
             let target_invalid = match &mut predicate.target {
                 tsql_parser::FullTextTarget::Column(column) => take(column, target),

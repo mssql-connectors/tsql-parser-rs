@@ -1,9 +1,10 @@
 use tsql_api::EngineError;
 use tsql_model::{
     BinaryOperator, CaseWhen, CastExpression, DataType, Expression, FullTextPredicate,
-    FullTextPredicateKind, FullTextTarget, FunctionCall, InValues, Literal, LiteralKind, Name,
-    Span, SpecializedToken, SpecializedTokenKind, Token, TokenKind, UnaryOperator, WindowFrame,
-    WindowFrameBound, WindowFrameDirection, WindowFrameUnit, WindowSpecification,
+    FullTextPredicateKind, FullTextTarget, FunctionCall, InValues, JsonConstructor,
+    JsonConstructorValues, JsonNullClause, Literal, LiteralKind, Name, Span, SpecializedToken,
+    SpecializedTokenKind, Token, TokenKind, UnaryOperator, WindowFrame, WindowFrameBound,
+    WindowFrameDirection, WindowFrameUnit, WindowSpecification,
 };
 
 use super::validation::{
@@ -643,11 +644,20 @@ impl ParserState<'_> {
         })
     }
 
+    #[allow(clippy::too_many_lines)]
     pub(super) fn parse_function(
         &mut self,
         name: Name,
         context: FunctionContext,
     ) -> Result<Option<Expression>, EngineError> {
+        if context == FunctionContext::Scalar && name.parts.len() == 1 {
+            if name.parts[0].text.eq_ignore_ascii_case("JSON_ARRAY") {
+                return self.parse_json_constructor(name.span.start, false);
+            }
+            if name.parts[0].text.eq_ignore_ascii_case("JSON_OBJECT") {
+                return self.parse_json_constructor(name.span.start, true);
+            }
+        }
         if self.sql_server_version == tsql_model::SqlServerVersion::SqlServer2022 {
             if let Some(contract) = sql_server_2025_function(&name) {
                 return Err(EngineError::Unsupported(match contract.display_name {
@@ -743,6 +753,84 @@ impl ParserState<'_> {
             function.span.start = function.name.span.start;
         }
         Ok(Some(Expression::Function(function)))
+    }
+
+    fn parse_json_constructor(
+        &mut self,
+        start: usize,
+        object: bool,
+    ) -> Result<Option<Expression>, EngineError> {
+        self.advance();
+        let mut array = Vec::new();
+        let mut pairs = Vec::new();
+        if !(self.at_punctuation(")")
+            || self.at_word("NULL") && self.peek_keyword(1, "ON")
+            || self.at_word("ABSENT") && self.peek_keyword(1, "ON")
+            || self.at_word("RETURNING") && self.peek_keyword(1, "JSON"))
+        {
+            loop {
+                let Some(value) = self.parse_expression(0)? else {
+                    return Ok(None);
+                };
+                if object {
+                    if self.expect_punctuation(":").is_none() {
+                        return Ok(None);
+                    }
+                    let Some(right) = self.parse_expression(0)? else {
+                        return Ok(None);
+                    };
+                    pairs.push((value, right));
+                } else {
+                    array.push(value);
+                }
+                if self.take_punctuation(",").is_none() {
+                    break;
+                }
+            }
+        }
+        let null_clause = if (self.at_word("NULL") && self.peek_keyword(1, "ON"))
+            || (self.at_word("ABSENT") && self.peek_keyword(1, "ON"))
+        {
+            let absent = self.at_word("ABSENT");
+            self.advance();
+            if self.expect_keyword("ON").is_none() || self.expect_keyword("NULL").is_none() {
+                return Ok(None);
+            }
+            Some(if absent {
+                JsonNullClause::AbsentOnNull
+            } else {
+                JsonNullClause::NullOnNull
+            })
+        } else {
+            None
+        };
+        let returning_json = self.take_word("RETURNING").is_some();
+        if returning_json {
+            if self.take_word("JSON").is_none() {
+                self.expected_token("JSON", self.current().span);
+                return Ok(None);
+            }
+            if self.sql_server_version == tsql_model::SqlServerVersion::SqlServer2022 {
+                self.error(
+                    super::EXPECTED_TOKEN,
+                    "RETURNING JSON is unavailable in SQL Server 2022".to_owned(),
+                    self.previous_span(),
+                );
+            }
+        }
+        let Some(close) = self.expect_punctuation(")") else {
+            return Ok(None);
+        };
+        Ok(Some(Expression::JsonConstructor(JsonConstructor {
+            values: if object {
+                JsonConstructorValues::Object(pairs)
+            } else {
+                JsonConstructorValues::Array(array)
+            },
+            null_clause,
+            returning_json,
+            span: Span::new(start, close.span.end).expect("constructor tokens preserve order"),
+        })))
     }
 
     fn validate_function_children(&mut self, function: &FunctionCall, context: FunctionContext) {
