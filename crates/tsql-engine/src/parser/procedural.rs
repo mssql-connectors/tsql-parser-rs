@@ -446,7 +446,9 @@ impl ParserState<'_> {
             if matches!(
                 self.current().kind,
                 TokenKind::Number | TokenKind::Variable | TokenKind::Identifier
-            ) && !self.peek_punctuation(1, ":")
+            ) && !self.at_statement_starter()
+                && !self.is_go_separator()
+                && !self.peek_punctuation(1, ":")
             {
                 return self.recover_transaction(start, position);
             }
