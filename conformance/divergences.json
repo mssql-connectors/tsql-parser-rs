@@ -148,6 +148,54 @@
         "sqlserver": { "result": "rejected", "errors": [102] }
       },
       "reason": "AT linked_server is only valid on EXECUTE ('string') AT; after a procedure call it is a syntax error (SQL Server 102 near AT, ScriptDom 46010). The parser accepts it."
+    },
+    {
+      "id": "merge-matched-duplicate-action",
+      "sql": "MERGE dbo.t AS t USING dbo.s AS s ON t.id = s.id WHEN MATCHED AND s.v > 1 THEN UPDATE SET t.v = s.v WHEN MATCHED AND s.v > 2 THEN UPDATE SET t.v = s.v;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted", "offsets": [], "statements": ["Merge"] },
+        "scriptdom": { "result": "accepted", "offsets": [], "statements": 1 },
+        "sqlserver": { "result": "rejected", "errors": [10714] }
+      },
+      "reason": "Two WHEN MATCHED clauses with the same action (UPDATE or DELETE) are rejected by SQL Server with 10714 even under PARSEONLY, but ScriptDom has no such check and accepts them. The owner rule is to follow ScriptDom where the oracles disagree, so the parser accepts and keeps both clauses (PR 45, issue 28)."
+    },
+    {
+      "id": "merge-matched-three-clauses",
+      "sql": "MERGE dbo.t AS t USING dbo.s AS s ON t.id = s.id WHEN MATCHED AND s.v > 1 THEN UPDATE SET t.v = s.v WHEN MATCHED AND s.v > 2 THEN DELETE WHEN MATCHED THEN DELETE;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted", "offsets": [], "statements": ["Merge"] },
+        "scriptdom": { "result": "accepted", "offsets": [], "statements": 1 },
+        "sqlserver": { "result": "rejected", "errors": [10714] }
+      },
+      "reason": "A third WHEN MATCHED clause necessarily repeats an action; SQL Server rejects it with 10714 under PARSEONLY while ScriptDom accepts any number of clauses. The parser follows ScriptDom (PR 45, issue 28)."
+    },
+    {
+      "id": "merge-not-matched-by-source-duplicate-action",
+      "sql": "MERGE dbo.t AS t USING dbo.s AS s ON t.id = s.id WHEN NOT MATCHED BY SOURCE AND t.v > 1 THEN UPDATE SET t.v = 0 WHEN NOT MATCHED BY SOURCE THEN UPDATE SET t.v = 1;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted", "offsets": [], "statements": ["Merge"] },
+        "scriptdom": { "result": "accepted", "offsets": [], "statements": 1 },
+        "sqlserver": { "result": "rejected", "errors": [10714] }
+      },
+      "reason": "Two WHEN NOT MATCHED BY SOURCE clauses with the same action are rejected by SQL Server (10714) but accepted by ScriptDom; the parser follows ScriptDom (PR 45, issue 28)."
+    },
+    {
+      "id": "merge-duplicate-not-matched-by-target",
+      "sql": "MERGE dbo.t AS t USING dbo.s AS s ON t.id = s.id WHEN NOT MATCHED BY TARGET AND s.v > 1 THEN INSERT (id) VALUES (s.id) WHEN NOT MATCHED BY TARGET THEN INSERT (id) VALUES (s.id);",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted", "offsets": [], "statements": ["Merge"] },
+        "scriptdom": { "result": "accepted", "offsets": [], "statements": 1 },
+        "sqlserver": { "result": "rejected", "errors": [10714] }
+      },
+      "reason": "Only one INSERT action is allowed per MERGE: SQL Server rejects a second WHEN NOT MATCHED [BY TARGET] clause (10714, also when one is spelled without BY TARGET), but ScriptDom accepts it. The parser follows ScriptDom (PR 45, issue 28)."
     }
   ]
 }
