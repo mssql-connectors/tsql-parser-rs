@@ -3,12 +3,15 @@
 
 The oracles are a live SQL Server container and Microsoft SqlScriptDOM (run by
 tools/scriptdom-oracle). Nothing in the library or its normal tests depends on
-them. Each conformance fixture is sent to the server with SET PARSEONLY ON
-(batches split on GO by sqlcmd inside the container); the ScriptDom results come
-from a JSON report. The gate is parser vs ScriptDom accept/reject for the same
-dialect. SQL Server results are always recorded; ScriptDom/SQL Server splits and
-parser/SQL Server differences are reported but fail only through the gate (a
-parser/SQL Server disagreement where ScriptDom sides with the server fails).
+them. Each conformance fixture (and each inline entry of the divergence registry)
+is sent to the server with SET PARSEONLY ON; the ScriptDom results come from a
+JSON report. Every result is recorded.
+
+conformance/divergences.json is the reviewed registry of known divergences. The
+check is exact in both directions: a fixture whose parser, ScriptDom and SQL
+Server verdicts are not all equal must be listed, and a listed entry must match
+the observed facts exactly, so an entry that no longer holds (the divergence was
+fixed or changed) fails until it is updated or removed.
 
 Examples:
   python3 scripts/sqlserver_oracle.py wait --container NAME
@@ -28,19 +31,30 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import time
 from typing import Any
 
 
 ROOT = Path(__file__).resolve().parents[1]
 CORPUS = ROOT / "conformance" / "manifest.json"
-ALLOWLIST = Path(__file__).with_name("sqlserver_oracle_allowlist.json")
+REGISTRY = ROOT / "conformance" / "divergences.json"
 SQLCMD = "/opt/mssql-tools18/bin/sqlcmd"
 CATEGORIES = {
-    "client-only",
-    "recovery-only",
-    "requires-objects",
-    "parser-disagreement",
+    "recovery-contract",
+    "scriptdom-vs-sqlserver",
+    "intentional-parser-limitation",
+    "known-parser-gap",
+}
+DIALECTS = ["sqlserver-2022", "sqlserver-2025"]
+ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+TRACKING = "https://github.com/mssql-connectors/tsql-parser-rs/issues/"
+RESULTS = {"accepted", "rejected"}
+# Optional per-oracle facts besides "result".
+FACTS = {
+    "parser": {"offsets", "statements"},
+    "scriptdom": {"offsets", "statements"},
+    "sqlserver": {"errors"},
 }
 # Name-resolution and context-validation errors that SQL Server can raise while
 # PARSEONLY is on (undeclared variables, missing database or object, RETURN value
@@ -51,6 +65,10 @@ MESSAGE = re.compile(r"^Msg (\d+), Level \d+, State \d+", re.MULTILINE)
 UNDECLARED = re.compile(r'Must declare the scalar variable "(@[^"]+)"')
 GO_LINE = re.compile(r"^[ \t]*GO[ \t]*(\d+)?[ \t]*$", re.IGNORECASE | re.MULTILINE)
 MAX_DECLARE_ROUNDS = 5
+OBSERVATION = re.compile(
+    r"^(?P<kind>accepted|rejected)(?: (?P<codes>[A-Z_,]+))?(?: offsets=(?P<offsets>[0-9,]*))?"
+    r" statements=(?P<statements>\S*)$"
+)
 PARSER_COMMAND = "cargo run --quiet -p tsql-parser-cli --"
 
 
@@ -140,10 +158,21 @@ def parser_verdict(command: list[str], version: str, sql_path: Path) -> dict[str
     )
     if result.returncode != 0:
         raise HarnessError(f"parser failed for {sql_path}: {result.stderr.strip()}")
-    kind, _, codes = result.stdout.strip().partition(" ")
-    if kind not in {"accepted", "rejected", "unsupported"}:
+    line = result.stdout.strip()
+    if line == "unsupported":
+        # Not parsed at all for this dialect; counts as a rejection.
+        return {"result": "rejected", "codes": ["unsupported"], "offsets": [], "statements": []}
+    parsed = OBSERVATION.match(line)
+    if not parsed:
         raise HarnessError(f"unexpected parser output for {sql_path}: {result.stdout!r}")
-    return {"result": kind, "codes": [code for code in codes.split(",") if code]}
+    offsets = parsed["offsets"]
+    statements = parsed["statements"]
+    return {
+        "result": parsed["kind"],
+        "codes": [code for code in (parsed["codes"] or "").split(",") if code],
+        "offsets": [int(offset) for offset in offsets.split(",") if offset] if offsets else [],
+        "statements": [name for name in statements.split(",") if name],
+    }
 
 
 def load_fixtures() -> list[dict[str, Any]]:
@@ -159,29 +188,74 @@ def load_fixtures() -> list[dict[str, Any]]:
     return sorted(fixtures, key=lambda fixture: fixture["id"])
 
 
-def load_allowlist(fixture_ids: set[str]) -> dict[tuple[str, str], dict[str, Any]]:
-    entries = json.loads(ALLOWLIST.read_text(encoding="utf-8"))["entries"]
-    allowed: dict[tuple[str, str], dict[str, Any]] = {}
-    for entry in entries:
-        name = entry.get("fixture")
-        if name not in fixture_ids:
-            raise HarnessError(f"allowlist names unknown fixture {name!r}")
+def diverges(expected: dict[str, Any]) -> bool:
+    """True when the listed facts describe a real divergence between oracles."""
+    parser, dom, server = expected["parser"], expected["scriptdom"], expected["sqlserver"]
+    if len({parser["result"], dom["result"], server["result"]}) > 1:
+        return True
+    if "offsets" in parser and "offsets" in dom and parser["offsets"] != dom["offsets"]:
+        return True
+    return "statements" in parser and "statements" in dom and len(parser["statements"]) != dom["statements"]
+
+
+def validate_registry(registry: dict[str, Any], fixture_ids: set[str]) -> list[dict[str, Any]]:
+    """Check the registry's structure; the Rust test suite applies the same rules."""
+    if registry.get("schema_version") != 1 or not isinstance(registry.get("entries"), list):
+        raise HarnessError("divergence registry must have schema_version 1 and an entries list")
+    seen: set[str] = set()
+    subjects: set[tuple[str, str]] = set()
+    for entry in registry["entries"]:
+        name = entry.get("id")
+        where = f"divergence {name!r}"
+        if not isinstance(name, str) or not ID.match(name) or name in seen or name in fixture_ids:
+            raise HarnessError(f"{where}: id must be a unique kebab-case name that is not a fixture id")
+        seen.add(name)
+        allowed = {"id", "fixture", "sql", "dialects", "category", "expected", "reason", "tracking_issue"}
+        if set(entry) - allowed:
+            raise HarnessError(f"{where}: unknown keys {sorted(set(entry) - allowed)}")
+        if ("fixture" in entry) == ("sql" in entry):
+            raise HarnessError(f"{where}: give exactly one of fixture or sql")
+        if "fixture" in entry and entry["fixture"] not in fixture_ids:
+            raise HarnessError(f"{where}: unknown fixture {entry['fixture']!r}")
+        if "sql" in entry and not str(entry["sql"]).strip():
+            raise HarnessError(f"{where}: sql is empty")
+        dialects = entry.get("dialects")
+        if not dialects or len(set(dialects)) != len(dialects) or not set(dialects) <= set(DIALECTS):
+            raise HarnessError(f"{where}: dialects must be a unique, non-empty subset of {DIALECTS}")
+        for dialect in dialects:
+            subject = (entry.get("fixture", name), dialect)
+            if subject in subjects:
+                raise HarnessError(f"{where}: {subject[0]} is already listed for {dialect}")
+            subjects.add(subject)
         if entry.get("category") not in CATEGORIES:
-            raise HarnessError(f"{name}: category must be one of {sorted(CATEGORIES)}")
-        if len(str(entry.get("reason", "")).strip()) < 20:
-            raise HarnessError(f"{name}: allowlist entry needs a substantive reason")
-        if entry["category"] == "parser-disagreement" and not str(
-            entry.get("tracking", "")
-        ).startswith("https://github.com/"):
-            raise HarnessError(f"{name}: parser-disagreement needs a tracking issue URL")
-        versions = entry.get("versions")
-        if not versions or not set(versions) <= {"2022", "2025"}:
-            raise HarnessError(f"{name}: versions must be a subset of 2022, 2025")
-        for version in versions:
-            if (name, version) in allowed:
-                raise HarnessError(f"{name}/{version}: duplicate allowlist entry")
-            allowed[(name, version)] = entry
-    return allowed
+            raise HarnessError(f"{where}: category must be one of {sorted(CATEGORIES)}")
+        if len(str(entry.get("reason", "")).strip()) < 40:
+            raise HarnessError(f"{where}: needs a substantive reason")
+        if "tracking_issue" in entry and not str(entry["tracking_issue"]).startswith(TRACKING):
+            raise HarnessError(f"{where}: tracking_issue must be a {TRACKING}<n> URL")
+        expected = entry.get("expected")
+        if not isinstance(expected, dict) or set(expected) != set(FACTS):
+            raise HarnessError(f"{where}: expected must describe exactly parser, scriptdom and sqlserver")
+        for oracle, facts in expected.items():
+            if facts.get("result") not in RESULTS or set(facts) - FACTS[oracle] - {"result"}:
+                raise HarnessError(f"{where}: bad {oracle} facts {facts!r}")
+        if not diverges(expected):
+            raise HarnessError(f"{where}: expected facts do not describe a divergence")
+        parser, dom, server = expected["parser"], expected["scriptdom"], expected["sqlserver"]
+        category = entry["category"]
+        consistent = {
+            "recovery-contract": parser["result"] == dom["result"] == "rejected",
+            "scriptdom-vs-sqlserver": dom["result"] != server["result"],
+            "intentional-parser-limitation": parser["result"] != dom["result"],
+            "known-parser-gap": parser["result"] != dom["result"],
+        }[category]
+        if not consistent:
+            raise HarnessError(f"{where}: expected facts do not fit category {category}")
+    return registry["entries"]
+
+
+def load_registry(fixture_ids: set[str]) -> list[dict[str, Any]]:
+    return validate_registry(json.loads(REGISTRY.read_text(encoding="utf-8")), fixture_ids)
 
 
 def load_scriptdom(path: str, version: str) -> tuple[dict[str, dict[str, Any]], str]:
@@ -189,6 +263,7 @@ def load_scriptdom(path: str, version: str) -> tuple[dict[str, dict[str, Any]], 
     rows = {
         row["fixture"]: {
             "result": row["result"],
+            "statements": row["statements"],
             "errors": [[e["number"], e["offset"]] for e in row["errors"]],
         }
         for row in report["rows"]
@@ -197,91 +272,105 @@ def load_scriptdom(path: str, version: str) -> tuple[dict[str, dict[str, Any]], 
     return rows, report["scriptdom"]
 
 
+def observed_facts(parser: dict[str, Any], dom: dict[str, Any], server: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "parser": {
+            "result": parser["result"], "offsets": parser["offsets"], "statements": parser["statements"],
+        },
+        "scriptdom": {
+            "result": dom["result"], "offsets": [offset for _, offset in dom["errors"]],
+            "statements": dom["statements"],
+        },
+        "sqlserver": {"result": server["result"], "errors": server["parse_errors"]},
+    }
+
+
+def mismatches(expected: dict[str, Any], observed: dict[str, Any]) -> list[str]:
+    return [
+        f"{oracle}.{fact}: expected {value!r}, observed {observed[oracle][fact]!r}"
+        for oracle, facts in expected.items()
+        for fact, value in facts.items()
+        if observed[oracle][fact] != value
+    ]
+
+
 def compare(args: argparse.Namespace) -> int:
     version = args.version
+    dialect = f"sqlserver-{version}"
     banner = wait(args.container, args.attempts, args.delay)
     print(f"oracle: {banner}")
     scriptdom, scriptdom_version = load_scriptdom(args.scriptdom_report, version)
     print(f"oracle: ScriptDom {scriptdom_version}")
     fixtures = load_fixtures()
-    if {fixture["id"] for fixture in fixtures} != set(scriptdom):
-        raise HarnessError("ScriptDom report does not cover exactly the conformance fixtures")
-    allowed = load_allowlist({fixture["id"] for fixture in fixtures})
+    fixture_ids = {fixture["id"] for fixture in fixtures}
+    entries = load_registry(fixture_ids)
+    inline = {entry["id"]: entry for entry in entries if "sql" in entry}
+    if fixture_ids | set(inline) != set(scriptdom):
+        raise HarnessError("ScriptDom report does not cover exactly the fixtures and inline entries")
+    listed = {
+        entry.get("fixture", entry["id"]): entry for entry in entries if dialect in entry["dialects"]
+    }
     command = shlex.split(args.parser)
-    rows, failures, stale, allowlisted, oracle_splits = [], [], [], [], []
-    used: set[tuple[str, str]] = set()
-    for fixture in fixtures:
-        sql = fixture["sql_path"].read_text(encoding="utf-8")
-        server = server_verdict(args.container, sql)
-        parser = parser_verdict(command, version, fixture["sql_path"])
-        dom = scriptdom[fixture["id"]]
-        accepts = {
-            "parser": parser["result"] == "accepted",
-            "scriptdom": dom["result"] == "accepted",
-            "server": server["result"] == "accepted",
-        }
-        # Gate: the parser must agree with ScriptDom. A parser/server split
-        # where ScriptDom sides with the server therefore also fails.
-        agree = accepts["parser"] == accepts["scriptdom"]
-        row = {
-            "fixture": fixture["id"],
-            "fixture_dialect": fixture["dialect"],
-            "version": version,
-            "scriptdom": dom,
-            "server": server,
-            "parser": parser,
-            "agree": agree,
-            "parser_matches_server": accepts["parser"] == accepts["server"],
-            "scriptdom_matches_server": accepts["scriptdom"] == accepts["server"],
-        }
-        entry = allowed.get((fixture["id"], version))
-        if entry:
-            used.add((fixture["id"], version))
-            row["allowlist"] = {"category": entry["category"], "reason": entry["reason"]}
-            (stale if agree else allowlisted).append(row)
-        elif not agree:
-            failures.append(row)
-        if not row["scriptdom_matches_server"]:
-            oracle_splits.append(row)
-        rows.append(row)
-    unused = sorted(key for key in allowed if key[1] == version and key not in used)
+    subjects = [(fixture["id"], fixture["sql_path"], None) for fixture in fixtures]
+    subjects += [(name, None, entry["sql"]) for name, entry in sorted(inline.items())]
+    rows, unlisted, changed, known, checked = [], [], [], [], set()
+    with tempfile.TemporaryDirectory() as scratch:
+        for name, path, text in subjects:
+            if path is None:
+                path = Path(scratch) / f"{name}.sql"
+                path.write_text(text, encoding="utf-8")
+            if name in inline and dialect not in inline[name]["dialects"]:
+                continue
+            sql = path.read_text(encoding="utf-8")
+            server = server_verdict(args.container, sql)
+            parser = parser_verdict(command, version, path)
+            dom = scriptdom[name]
+            observed = observed_facts(parser, dom, server)
+            row = {"subject": name, "version": version, "observed": observed, "codes": parser["codes"]}
+            entry = listed.get(name)
+            if entry:
+                checked.add(name)
+                row["divergence"] = {"id": entry["id"], "category": entry["category"]}
+                problems = mismatches(entry["expected"], observed)
+                row["problems"] = problems
+                (changed if problems else known).append(row)
+            elif len({observed[oracle]["result"] for oracle in observed}) > 1:
+                unlisted.append(row)
+            rows.append(row)
     report = {
         "version": version, "server": banner, "scriptdom": scriptdom_version, "rows": rows,
     }
     if args.report:
         Path(args.report).parent.mkdir(parents=True, exist_ok=True)
         Path(args.report).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    for row in failures:
-        print(describe("DISAGREEMENT", row))
-    for row in allowlisted:
-        print(describe("allowlisted", row))
-    for row in stale:
-        print(describe("STALE-ALLOWLIST (now agrees; remove entry)", row))
-    for name, entry_version in unused:
-        print(f"STALE-ALLOWLIST {name}/{entry_version}: fixture not compared")
-    for row in oracle_splits:
-        print(describe("report-only ScriptDom/SQL Server split", row))
-    server_splits = sum(1 for row in rows if not row["parser_matches_server"])
+    for row in unlisted:
+        print(describe("UNLISTED DIVERGENCE (fix it or add a reviewed registry entry)", row))
+    for row in changed:
+        print(describe("CHANGED DIVERGENCE (update or remove the registry entry)", row))
+        for problem in row["problems"]:
+            print(f"    {problem}")
+    for row in known:
+        print(describe("known divergence", row))
     print(
-        f"{version}: {len(rows)} fixtures, {len(failures)} parser/ScriptDom disagreements, "
-        f"{len(allowlisted)} allowlisted, {len(stale) + len(unused)} stale allowlist entries; "
-        f"report-only: {len(oracle_splits)} ScriptDom/SQL Server splits, "
-        f"{server_splits} parser/SQL Server differences"
+        f"{version}: {len(rows)} subjects, {len(known)} known divergences, "
+        f"{len(unlisted)} unlisted, {len(changed)} changed or resolved"
     )
-    return 1 if failures or stale or unused else 0
+    return 1 if unlisted or changed else 0
 
 
 def describe(label: str, row: dict[str, Any]) -> str:
-    server, parser, dom = row["server"], row["parser"], row["scriptdom"]
-    text = (
-        f"{label}: {row['fixture']} [{row['version']}] "
-        f"scriptdom={dom['result']} errors(number,offset)={dom['errors']} | "
-        f"server={server['result']} parse_errors={server['parse_errors']} "
-        f"binding_errors={server['binding_errors']} | "
-        f"parser={parser['result']} codes={parser['codes']}"
-    )
-    if "allowlist" in row:
-        text += f" ({row['allowlist']['category']}: {row['allowlist']['reason']})"
+    observed = row["observed"]
+    text = f"{label}: {row['subject']} [{row['version']}]"
+    for oracle, facts in observed.items():
+        text += f" | {oracle}={facts['result']}"
+        if oracle == "scriptdom":
+            text += f" offsets={facts['offsets']}"
+        elif oracle == "sqlserver":
+            text += f" errors={facts['errors']}"
+        else:
+            text += f" codes={row['codes']} offsets={facts['offsets']}"
+    if "divergence" in row:
+        text += f" ({row['divergence']['category']})"
     return text
 
 

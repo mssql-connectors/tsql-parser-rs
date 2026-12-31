@@ -103,7 +103,8 @@ jobs:
         run: |
           dotnet restore --locked-mode tools/scriptdom-oracle
           dotnet run --no-restore -c Release --project tools/scriptdom-oracle -- \
-            conformance/manifest.json target/sqlserver-oracle/scriptdom.json
+            conformance/manifest.json target/sqlserver-oracle/scriptdom.json \
+            conformance/divergences.json
       - name: Start SQL Server ${{ matrix.version }}
         env:
           IMAGE: ${{ matrix.image }}

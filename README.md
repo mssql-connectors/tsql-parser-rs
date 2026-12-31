@@ -306,18 +306,23 @@ push and pull request for SQL Server 2022 and 2025 and uses two oracles:
   hide real ones (119), so the harness declares each reported variable as
   `sql_variant` in that batch and re-checks it.
 
-**Gate:** the job fails when the parser's accept/reject verdict for a dialect
-(`tsql-parser-cli observe`) differs from ScriptDom's. SQL Server results are
-always recorded. Cases where ScriptDom and SQL Server disagree, or where the
-parser and SQL Server differ, are reported but do not fail by themselves; a
-parser/SQL Server disagreement where ScriptDom sides with the server fails
-through the gate. A per-version JSON report with all three verdicts is uploaded.
-Reviewed exceptions live in `scripts/sqlserver_oracle_allowlist.json`
-(categories `client-only`, `recovery-only`, `requires-objects`,
-`parser-disagreement`; every entry needs a reason, and `parser-disagreement`
-also a tracking issue URL). Stale entries fail the job. Snapshots are never
-edited to satisfy an oracle. Both oracles are validation tools only; the library
-and `cargo test` never need them.
+**Divergence registry:** `conformance/divergences.json` (schema version 1) lists
+every known divergence. An entry names a `fixture` or inline `sql`, the
+`dialects` (`sqlserver-2022`, `sqlserver-2025`), a `category`
+(`recovery-contract`, `scriptdom-vs-sqlserver`, `intentional-parser-limitation`,
+`known-parser-gap`), an `expected` block with the `result` of the `parser`,
+`scriptdom` and `sqlserver` (plus optional `offsets` and `statements` for the
+parser and ScriptDom, `errors` for SQL Server), a `reason`, and an optional
+`tracking_issue`. The check is exact both ways: a fixture whose three verdicts
+differ must be listed, and a listed entry must match what the oracles observe,
+so fixing a divergence makes the job fail until the entry is removed. The normal
+`cargo test` suite (`crates/tsql-engine/tests/divergences.rs`) validates the
+registry and asserts the parser-side facts without any oracle. The owner chose to
+keep the parser's recovery contract (keep a recovered statement, report every
+nested WITH) rather than match ScriptDom's first-error behavior. A per-version
+JSON report with all three results is uploaded. Snapshots are never edited to
+satisfy an oracle. Both oracles are validation tools only; the library and
+`cargo test` never need them.
 
 Run it locally (nothing is published to the host; the dotnet SDK container runs
 as root, so it works on a copy of the repository):
@@ -330,7 +335,7 @@ cargo build -p tsql-parser-cli
 mkdir -p target/sqlserver-oracle
 docker run --rm -v "$PWD":/src:ro -v "$PWD/target/sqlserver-oracle":/out \
   mcr.microsoft.com/dotnet/sdk:8.0 bash -c 'cp -r /src /work && cd /work &&
-  dotnet run -c Release --project tools/scriptdom-oracle -- conformance/manifest.json /out/scriptdom.json'
+  dotnet run -c Release --project tools/scriptdom-oracle -- conformance/manifest.json /out/scriptdom.json conformance/divergences.json'
 python3 scripts/sqlserver_oracle.py wait --container sqlserver-oracle
 python3 scripts/sqlserver_oracle.py compare --container sqlserver-oracle \
   --version 2022 --parser target/debug/tsql-parser-cli \

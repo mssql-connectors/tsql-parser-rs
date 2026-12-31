@@ -17,8 +17,10 @@
 //! non-empty statement count; generation prints canonical SQL; verification
 //! prints each validated fixture followed by a corpus summary. `observe` takes
 //! `sqlserver-2022` or `sqlserver-2025` and a SQL file, and prints exactly one
-//! line for external validation tooling: `accepted`, `rejected <codes>` with
-//! comma-separated diagnostic codes, or `unsupported`. It exits 0 for any
+//! line for external validation tooling: `accepted statements=<kinds>`,
+//! `rejected <codes> offsets=<starts> statements=<kinds>` with comma-separated
+//! diagnostic codes, diagnostic start offsets, and non-empty top-level statement kinds,
+//! or `unsupported`. It exits 0 for any
 //! parser verdict and 1 for unreadable input.
 //!
 //! This binary has no library API. Library consumers should use `tsql-parser`,
@@ -264,14 +266,35 @@ fn observe_file(dialect: &str, path: &str) -> ExitCode {
     };
     let source = Source::new("cli", path, sql);
     match TsqlParser::default().parse(&source, &Dialect::sql_server(version)) {
-        Ok(output) if output.diagnostics.is_empty() => println!("accepted"),
         Ok(output) => {
-            let codes: Vec<String> = output
-                .diagnostics
+            let kinds: Vec<String> = output
+                .script
+                .batches
                 .iter()
-                .map(|diagnostic| diagnostic.code.clone())
+                .flat_map(|batch| &batch.statements)
+                .filter(|statement| !matches!(statement, tsql_parser::Statement::Empty { .. }))
+                .map(statement_kind)
                 .collect();
-            println!("rejected {}", codes.join(","));
+            let statements = format!("statements={}", kinds.join(","));
+            if output.diagnostics.is_empty() {
+                println!("accepted {statements}");
+            } else {
+                let codes: Vec<&str> = output
+                    .diagnostics
+                    .iter()
+                    .map(|diagnostic| diagnostic.code.as_str())
+                    .collect();
+                let offsets: Vec<String> = output
+                    .diagnostics
+                    .iter()
+                    .filter_map(|diagnostic| diagnostic.span.map(|span| span.start.to_string()))
+                    .collect();
+                println!(
+                    "rejected {} offsets={} {statements}",
+                    codes.join(","),
+                    offsets.join(",")
+                );
+            }
         }
         Err(EngineError::Unsupported(_)) => println!("unsupported"),
         Err(error) => {
@@ -280,6 +303,14 @@ fn observe_file(dialect: &str, path: &str) -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+/// Top-level statement variant name, such as `Select` or `Error`.
+fn statement_kind(statement: &tsql_parser::Statement) -> String {
+    format!("{statement:?}")
+        .chars()
+        .take_while(|character| character.is_alphanumeric() || *character == '_')
+        .collect()
 }
 
 fn generate_sql(sql: &str) -> ExitCode {

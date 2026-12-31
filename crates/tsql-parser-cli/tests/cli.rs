@@ -317,8 +317,14 @@ fn observe_reports_one_verdict_line_per_dialect() {
         text(&output.stdout)
     };
 
-    assert_eq!(run("sqlserver-2022", "SELECT 1;"), "accepted\n");
-    assert!(run("sqlserver-2025", "SELECT FROM;").starts_with("rejected "));
+    assert_eq!(
+        run("sqlserver-2022", "SELECT 1;"),
+        "accepted statements=Select\n"
+    );
+    let rejected = run("sqlserver-2025", "SELECT FROM;");
+    assert!(rejected.starts_with("rejected "), "{rejected}");
+    assert!(rejected.contains(" offsets="), "{rejected}");
+    assert!(rejected.contains(" statements="), "{rejected}");
     assert_eq!(
         run("sqlserver-2025", "CREATE ASSEMBLY app FROM 'app.dll';"),
         "unsupported\n"
