@@ -815,15 +815,29 @@ fn render_index(action: &str, index: &IndexDefinition) -> Result<String, EngineE
             tsql_model::IndexOperation::Set => "SET",
         });
     }
-    if index.operation == Some(tsql_model::IndexOperation::Set) {
-        output.push_str(&try_render!(render_set_index_options(action, index)));
+    if let Some(operation) = index.operation {
+        output.push_str(&try_render!(render_index_operation_options(
+            action, index, operation
+        )));
     } else {
         try_render!(render_with_options(&mut output, &index.options));
     }
     Ok(output)
 }
 
-fn render_set_index_options(action: &str, index: &IndexDefinition) -> Result<String, EngineError> {
+fn render_index_operation_options(
+    action: &str,
+    index: &IndexDefinition,
+    operation: tsql_model::IndexOperation,
+) -> Result<String, EngineError> {
+    let invalid = || EngineError::Unsupported("invalid ALTER INDEX operation");
+    let scope = tsql_model::IndexPartitionScope::of_options(&index.options);
+    let (partition, options) = match index.options.split_first() {
+        Some((first, rest)) if scope != tsql_model::IndexPartitionScope::Absent => {
+            (Some(first), rest)
+        }
+        _ => (None, index.options.as_slice()),
+    };
     if action != "ALTER"
         || index.table.is_none()
         || index.name.text.is_empty()
@@ -836,55 +850,285 @@ fn render_set_index_options(action: &str, index: &IndexDefinition) -> Result<Str
         || !index.include.is_empty()
         || index.predicate.is_some()
         || !index.drop_columns.is_empty()
-        || index.options.is_empty()
+        || (operation == tsql_model::IndexOperation::Set && options.is_empty())
+        || (!operation.takes_options() && !index.options.is_empty())
+        || (!operation.takes_partition() && partition.is_some())
     {
-        return Err(EngineError::Unsupported("invalid ALTER INDEX SET"));
+        return Err(invalid());
+    }
+    let mut output = String::new();
+    if let Some(partition) = partition {
+        let Some(value) = &partition.value else {
+            return Err(invalid());
+        };
+        if partition.preceded_by_comma
+            || partition.enabled.is_some()
+            || !partition.nested.is_empty()
+        {
+            return Err(invalid());
+        }
+        output.push_str(" PARTITION = ");
+        output.push_str(&try_render!(render_expression(value, 0)));
+    }
+    if options.is_empty() {
+        return Ok(output);
     }
     let mut rendered = Vec::new();
-    for (i, option) in index.options.iter().enumerate() {
-        if option.preceded_by_comma != (i != 0)
-            || !option.parenthesized
-            || option.enabled.is_some()
-            || !option.nested.is_empty()
-            || option.words.is_empty()
-        {
-            return Err(EngineError::Unsupported("invalid SET index option"));
-        }
-        let name = &option.words[0].text;
-        let value = match (
-            tsql_model::IndexSetOption::from_name(name),
-            option.value.as_ref(),
-        ) {
-            (
-                Some(tsql_model::IndexSetOption::Switch),
-                Some(tsql_model::Expression::Name(value)),
-            ) if option.words.len() == 1
-                && value.parts.len() == 1
-                && (value.parts[0].text.eq_ignore_ascii_case("ON")
-                    || value.parts[0].text.eq_ignore_ascii_case("OFF")) =>
-            {
-                value.parts[0].text.clone()
-            }
-            (
-                Some(tsql_model::IndexSetOption::CompressionDelay),
-                Some(tsql_model::Expression::Literal(value)),
-            ) if value.kind == tsql_model::LiteralKind::Number
-                && !value.text.is_empty()
-                && value.text.bytes().all(|byte| byte.is_ascii_digit())
-                && (option.words.len() == 1
-                    || (option.words.len() == 2
-                        && tsql_model::IndexSetOption::is_delay_unit(&option.words[1].text))) =>
-            {
-                match option.words.get(1) {
-                    Some(unit) => format!("{} {}", value.text, unit.text),
-                    None => value.text.clone(),
-                }
-            }
-            _ => return Err(EngineError::Unsupported("invalid SET index option")),
-        };
-        rendered.push(format!("{name} = {value}"));
+    for (i, option) in options.iter().enumerate() {
+        rendered.push(try_render!(render_index_option(
+            operation,
+            scope,
+            option,
+            i != 0
+        )));
     }
-    Ok(format!(" ({})", rendered.join(", ")))
+    output.push_str(if operation == tsql_model::IndexOperation::Set {
+        " ("
+    } else {
+        " WITH ("
+    });
+    output.push_str(&rendered.join(", "));
+    output.push(')');
+    Ok(output)
+}
+
+fn index_option_name_value(
+    value: Option<&tsql_model::Expression>,
+    allowed: &[&str],
+) -> Option<String> {
+    match value {
+        Some(tsql_model::Expression::Name(name))
+            if name.parts.len() == 1
+                && allowed
+                    .iter()
+                    .any(|word| name.parts[0].text.eq_ignore_ascii_case(word)) =>
+        {
+            Some(name.parts[0].text.clone())
+        }
+        _ => None,
+    }
+}
+
+// Renders an integer in `minimum..=maximum` followed by an allowed unit word, if any.
+fn index_option_integer(
+    kind: tsql_model::IndexOptionKind,
+    option: &DdlOption,
+    minimum: u32,
+    maximum: u32,
+) -> Option<String> {
+    let Some(tsql_model::Expression::Literal(value)) = option.value.as_ref() else {
+        return None;
+    };
+    let in_range = value.kind == tsql_model::LiteralKind::Number
+        && value.text.bytes().all(|byte| byte.is_ascii_digit())
+        && value
+            .text
+            .parse::<u32>()
+            .is_ok_and(|number| (minimum..=maximum).contains(&number));
+    match (in_range, option.words.as_slice()) {
+        (true, [_]) => Some(value.text.clone()),
+        (true, [_, unit]) if kind.is_unit_word(&unit.text) => {
+            Some(format!("{} {}", value.text, unit.text))
+        }
+        _ => None,
+    }
+}
+
+fn render_index_option(
+    operation: tsql_model::IndexOperation,
+    partition: tsql_model::IndexPartitionScope,
+    option: &DdlOption,
+    expect_comma: bool,
+) -> Result<String, EngineError> {
+    use tsql_model::IndexOptionKind as Kind;
+    let invalid = || EngineError::Unsupported("invalid ALTER INDEX option");
+    if option.preceded_by_comma != expect_comma
+        || !option.parenthesized
+        || option.enabled.is_some()
+        || option.words.is_empty()
+    {
+        return Err(invalid());
+    }
+    let name = &option.words[0].text;
+    let kind = Kind::lookup(operation, partition, name).ok_or_else(invalid)?;
+    let switch = &["ON", "OFF"];
+    let value = option.value.as_ref();
+    let (rendered, nested) = match kind {
+        Kind::WaitAtLowPriority => {
+            if option.words.len() != 1 || value.is_some() {
+                return Err(invalid());
+            }
+            let body = try_render!(render_wait_at_low_priority(&option.nested));
+            return Ok(format!("{name} ({body})"));
+        }
+        Kind::Switch => (index_option_name_value(value, switch), false),
+        Kind::IgnoreDupKey | Kind::Online | Kind::XmlCompression => {
+            (index_option_name_value(value, switch), true)
+        }
+        Kind::DataCompression => (
+            index_option_name_value(
+                value,
+                &["NONE", "ROW", "PAGE", "COLUMNSTORE", "COLUMNSTORE_ARCHIVE"],
+            ),
+            true,
+        ),
+        Kind::CompressionDelay | Kind::MaxDuration => (
+            index_option_integer(kind, option, 0, Kind::MAX_INTEGER),
+            false,
+        ),
+        Kind::FillFactor => (
+            index_option_integer(kind, option, 1, Kind::MAX_FILL_FACTOR),
+            false,
+        ),
+        Kind::MaxDop => (
+            index_option_integer(kind, option, 0, Kind::MAX_MAXDOP),
+            false,
+        ),
+    };
+    let Some(rendered) = rendered else {
+        return Err(invalid());
+    };
+    let units = matches!(kind, Kind::CompressionDelay | Kind::MaxDuration);
+    if (!units && option.words.len() != 1) || (!nested && !option.nested.is_empty()) {
+        return Err(invalid());
+    }
+    let mut output = format!("{name} = {rendered}");
+    if option.nested.is_empty() {
+        return Ok(output);
+    }
+    output.push_str(&render_index_option_suffix(
+        kind, partition, option, &rendered,
+    )?);
+    Ok(output)
+}
+
+fn render_index_option_suffix(
+    kind: tsql_model::IndexOptionKind,
+    partition: tsql_model::IndexPartitionScope,
+    option: &DdlOption,
+    rendered: &str,
+) -> Result<String, EngineError> {
+    use tsql_model::IndexOptionKind as Kind;
+    let invalid = || EngineError::Unsupported("invalid ALTER INDEX option");
+    let switch = &["ON", "OFF"];
+    let is_on = rendered.eq_ignore_ascii_case("ON");
+    let mut output = String::new();
+    match kind {
+        Kind::IgnoreDupKey if is_on => {
+            let [suppress] = option.nested.as_slice() else {
+                return Err(invalid());
+            };
+            let value = index_option_name_value(suppress.value.as_ref(), switch);
+            if suppress.preceded_by_comma
+                || !suppress.nested.is_empty()
+                || suppress.words.len() != 1
+                || !suppress.words[0]
+                    .text
+                    .eq_ignore_ascii_case("SUPPRESS_MESSAGES")
+            {
+                return Err(invalid());
+            }
+            let value = value.ok_or_else(invalid)?;
+            output.push_str(" (");
+            output.push_str(&suppress.words[0].text);
+            output.push_str(" = ");
+            output.push_str(&value);
+            output.push(')');
+        }
+        Kind::Online if is_on => {
+            let [wait] = option.nested.as_slice() else {
+                return Err(invalid());
+            };
+            if wait.preceded_by_comma
+                || wait.value.is_some()
+                || wait.words.len() != 1
+                || !wait.words[0]
+                    .text
+                    .eq_ignore_ascii_case("WAIT_AT_LOW_PRIORITY")
+            {
+                return Err(invalid());
+            }
+            let body = try_render!(render_wait_at_low_priority(&wait.nested));
+            output.push_str(" (");
+            output.push_str(&wait.words[0].text);
+            output.push_str(" (");
+            output.push_str(&body);
+            output.push_str("))");
+        }
+        Kind::DataCompression | Kind::XmlCompression
+            if partition != tsql_model::IndexPartitionScope::Absent =>
+        {
+            let ranges = try_render!(option
+                .nested
+                .iter()
+                .enumerate()
+                .map(|(i, range)| render_index_partition_range(range, i != 0))
+                .collect::<Result<Vec<_>, _>>());
+            output.push_str(" ON PARTITIONS (");
+            output.push_str(&ranges.join(", "));
+            output.push(')');
+        }
+        _ => return Err(invalid()),
+    }
+    Ok(output)
+}
+
+fn render_index_partition_range(
+    range: &DdlOption,
+    expect_comma: bool,
+) -> Result<String, EngineError> {
+    let invalid = || EngineError::Unsupported("invalid index partition range");
+    let Some(from) = &range.value else {
+        return Err(invalid());
+    };
+    if range.preceded_by_comma != expect_comma || !range.words.is_empty() || range.enabled.is_some()
+    {
+        return Err(invalid());
+    }
+    let mut output = try_render!(render_expression(from, 0));
+    match range.nested.as_slice() {
+        [] => {}
+        [to] if to.value.is_some()
+            && to.words.is_empty()
+            && to.nested.is_empty()
+            && !to.preceded_by_comma =>
+        {
+            output.push_str(" TO ");
+            output.push_str(&try_render!(render_expression(
+                to.value.as_ref().expect("checked above"),
+                0
+            )));
+        }
+        _ => return Err(invalid()),
+    }
+    Ok(output)
+}
+
+fn render_wait_at_low_priority(options: &[DdlOption]) -> Result<String, EngineError> {
+    use tsql_model::IndexOptionKind as Kind;
+    let invalid = || EngineError::Unsupported("invalid WAIT_AT_LOW_PRIORITY option");
+    let [duration, abort] = options else {
+        return Err(invalid());
+    };
+    if duration.preceded_by_comma
+        || !abort.preceded_by_comma
+        || !duration.nested.is_empty()
+        || !abort.nested.is_empty()
+        || duration.words.is_empty()
+        || !duration.words[0].text.eq_ignore_ascii_case("MAX_DURATION")
+        || abort.words.len() != 1
+        || !abort.words[0].text.eq_ignore_ascii_case("ABORT_AFTER_WAIT")
+    {
+        return Err(invalid());
+    }
+    let amount = index_option_integer(Kind::MaxDuration, duration, 0, Kind::MAX_INTEGER)
+        .ok_or_else(invalid)?;
+    let action = index_option_name_value(abort.value.as_ref(), &["NONE", "SELF", "BLOCKERS"])
+        .ok_or_else(invalid)?;
+    Ok(format!(
+        "{} = {amount}, {} = {action}",
+        duration.words[0].text, abort.words[0].text
+    ))
 }
 
 fn render_index_column(column: &IndexColumn) -> Result<String, EngineError> {

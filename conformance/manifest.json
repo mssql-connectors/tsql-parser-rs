@@ -59,6 +59,8 @@
     "fixtures/ddl-object-storage.json",
     "fixtures/ddl-alter-index-set.json",
     "fixtures/ddl-alter-index-set-malformed.json",
+    "fixtures/ddl-alter-index-maintenance.json",
+    "fixtures/ddl-alter-index-maintenance-malformed.json",
     "fixtures/ddl-view-synonym-type.json",
     "fixtures/ddl-programs.json",
     "fixtures/ddl-triggers.json",

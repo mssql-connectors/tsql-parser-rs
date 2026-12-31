@@ -319,6 +319,84 @@ fn alter_index_set_visitor_and_fingerprint_preserve_options() {
 }
 
 #[test]
+fn alter_index_maintenance_options_follow_the_operation_whitelist() {
+    let accepted = [
+        "ALTER INDEX ix ON dbo.t REBUILD WITH (PAD_INDEX = ON, FILLFACTOR = 80, MAXDOP = 4, IGNORE_DUP_KEY = ON (SUPPRESS_MESSAGES = OFF));",
+        "ALTER INDEX ix ON dbo.t REBUILD WITH (ONLINE = ON (WAIT_AT_LOW_PRIORITY (MAX_DURATION = 5 MINUTES, ABORT_AFTER_WAIT = BLOCKERS)), RESUMABLE = ON, MAX_DURATION = 30 MINUTES);",
+        "ALTER INDEX ix ON dbo.t REBUILD PARTITION = ALL WITH (DATA_COMPRESSION = PAGE ON PARTITIONS (1, 3 TO 5), XML_COMPRESSION = OFF);",
+        "ALTER INDEX ix ON dbo.t REBUILD PARTITION = 2 WITH (SORT_IN_TEMPDB = ON, DATA_COMPRESSION = ROW);",
+        "ALTER INDEX ix ON dbo.t REORGANIZE PARTITION = 3 WITH (LOB_COMPACTION = ON, COMPRESS_ALL_ROW_GROUPS = OFF);",
+        "ALTER INDEX ix ON dbo.t RESUME WITH (MAXDOP = 2, MAX_DURATION = 10 MINUTES, WAIT_AT_LOW_PRIORITY (MAX_DURATION = 1, ABORT_AFTER_WAIT = SELF));",
+        "ALTER INDEX ix ON dbo.t SET (IGNORE_DUP_KEY = ON (SUPPRESS_MESSAGES = ON));",
+        "ALTER INDEX ix ON dbo.t DISABLE;",
+    ];
+    let rejected = [
+        (
+            "ALTER INDEX ix ON dbo.t REBUILD WITH (COMPRESSION_DELAY = 10)",
+            "COMPRESSION_DELAY",
+        ),
+        (
+            "ALTER INDEX ix ON dbo.t REBUILD WITH (OPTIMIZE_FOR_SEQUENTIAL_KEY = ON)",
+            "OPTIMIZE_FOR_SEQUENTIAL_KEY",
+        ),
+        (
+            "ALTER INDEX ix ON dbo.t REBUILD WITH (LOB_COMPACTION = ON)",
+            "LOB_COMPACTION",
+        ),
+        (
+            "ALTER INDEX ix ON dbo.t REBUILD WITH (FILLFACTOR = 101)",
+            "101",
+        ),
+        (
+            "ALTER INDEX ix ON dbo.t REBUILD WITH (MAX_DURATION = 5 SECONDS)",
+            "SECONDS",
+        ),
+        (
+            "ALTER INDEX ix ON dbo.t REBUILD PARTITION = 2 WITH (FILLFACTOR = 80)",
+            "FILLFACTOR",
+        ),
+        (
+            "ALTER INDEX ix ON dbo.t REORGANIZE WITH (ONLINE = ON)",
+            "ONLINE",
+        ),
+        (
+            "ALTER INDEX ix ON dbo.t RESUME WITH (FILLFACTOR = 80)",
+            "FILLFACTOR",
+        ),
+        ("ALTER INDEX ix ON dbo.t PAUSE WITH (MAXDOP = 2)", "WITH"),
+    ];
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let dialect = Dialect::sql_server(version);
+        for sql in accepted {
+            let (script, diagnostics) = parse(sql, version).unwrap();
+            assert_eq!(diagnostics, [], "{sql}");
+            assert_eq!(
+                HandwrittenGenerator.generate(&script, &dialect).unwrap(),
+                sql
+            );
+        }
+        for (prefix, at) in rejected {
+            let sql = format!("{prefix}; SELECT 1;");
+            let (script, diagnostics) = parse(&sql, version).unwrap();
+            let start = prefix.rfind(at).unwrap();
+            assert!(
+                diagnostics
+                    .iter()
+                    .any(|d| d.span.is_some_and(|s| s.start == start)),
+                "{sql}: {diagnostics:?}"
+            );
+            assert!(script.batches[0]
+                .statements
+                .iter()
+                .any(|s| matches!(s, Statement::Select(_))));
+        }
+    }
+}
+
+#[test]
 fn table_definition_round_trips_constraints_and_temporal_options() {
     let sql = r"CREATE TABLE [sales].[Order] (
         id int IDENTITY(1,1) NOT NULL PRIMARY KEY,

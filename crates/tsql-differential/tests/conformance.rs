@@ -97,6 +97,8 @@ fn committed_corpus_loads_in_case_order() {
         case_ids,
         [
             "comment-leading",
+            "ddl-alter-index-maintenance",
+            "ddl-alter-index-maintenance-malformed",
             "ddl-alter-index-set",
             "ddl-alter-index-set-malformed",
             "ddl-malformed-recovery",
@@ -171,7 +173,7 @@ fn committed_corpus_loads_in_case_order() {
             "update-malformed-recovery",
         ]
     );
-    assert_eq!(loaded.verification_report().fixture_count, 73);
+    assert_eq!(loaded.verification_report().fixture_count, 75);
 }
 
 #[test]
