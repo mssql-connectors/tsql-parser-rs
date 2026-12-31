@@ -76,3 +76,66 @@ jobs:
             target/coverage/coverage.lcov
             target/coverage/coverage-summary.md
           if-no-files-found: error
+
+  sqlserver-oracle:
+    name: SQL Server ${{ matrix.version }} + ScriptDom oracle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Official images pinned by digest. Refresh deliberately in a reviewed
+          # change; the tag shown is only the human-readable label.
+          - version: "2022"
+            image: mcr.microsoft.com/mssql/server@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff # 2022-latest, 16.0.4335.5
+          - version: "2025"
+            image: mcr.microsoft.com/mssql/server@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901 # 2025-latest, 17.0.5075.4
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build parser CLI
+        run: cargo build --quiet -p tsql-parser-cli
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - name: Run SqlScriptDOM oracle
+        run: |
+          dotnet restore --locked-mode tools/scriptdom-oracle
+          dotnet run --no-restore -c Release --project tools/scriptdom-oracle -- \
+            conformance/manifest.json target/sqlserver-oracle/scriptdom.json \
+            conformance/divergences.json
+      - name: Start SQL Server ${{ matrix.version }}
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          # Per-run SA password; masked and never committed. No host port is published.
+          password="Aa1!$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          echo "::add-mask::${password}"
+          echo "MSSQL_SA_PASSWORD=${password}" >> "$GITHUB_ENV"
+          docker run --detach --name sqlserver-oracle \
+            --env ACCEPT_EULA=Y --env MSSQL_PID=Developer \
+            --env MSSQL_SA_PASSWORD="${password}" "$IMAGE"
+      - name: Wait for SQL Server readiness
+        run: python3 scripts/sqlserver_oracle.py wait --container sqlserver-oracle --attempts 45 --delay 4
+      - name: Compare parser with SQL Server ${{ matrix.version }}
+        run: >-
+          python3 scripts/sqlserver_oracle.py compare
+          --container sqlserver-oracle
+          --version ${{ matrix.version }}
+          --parser target/debug/tsql-parser-cli
+          --scriptdom-report target/sqlserver-oracle/scriptdom.json
+          --report target/sqlserver-oracle/report-${{ matrix.version }}.json
+      - name: Upload oracle report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sqlserver-oracle-${{ matrix.version }}
+          path: target/sqlserver-oracle
+          if-no-files-found: warn
+      - name: Show SQL Server log on failure
+        if: failure()
+        run: docker logs --tail 100 sqlserver-oracle
+      - name: Remove SQL Server container
+        if: always()
+        run: docker rm --force sqlserver-oracle

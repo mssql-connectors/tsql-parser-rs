@@ -1,0 +1,201 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "id": "recovery-nested-cte-reports-every-with",
+      "sql": "WITH outer_cte AS (WITH inner_cte AS (WITH leaf AS (SELECT 1 AS id) SELECT id FROM leaf) SELECT id FROM inner_cte) SELECT id FROM outer_cte;\nSELECT 901;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "recovery-contract",
+      "expected": {
+        "parser": { "result": "rejected", "offsets": [19, 38], "statements": ["Select", "Select"] },
+        "scriptdom": { "result": "rejected", "offsets": [19], "statements": 1 },
+        "sqlserver": { "result": "rejected" }
+      },
+      "reason": "All three reject a WITH clause inside a CTE body. ScriptDom stops at the first error and drops the statement; the parser keeps a recovered statement, reports every nested WITH, and keeps the following statement. The owner chose to keep this recovery contract rather than match ScriptDom (PR 49)."
+    },
+    {
+      "id": "recovery-insert-with-splits-selects",
+      "sql": "CREATE TABLE #t (id int);\nINSERT #t WITH c AS (SELECT 1 AS id) SELECT id FROM c;\nSELECT 901;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "recovery-contract",
+      "expected": {
+        "parser": {
+          "result": "rejected",
+          "offsets": [26, 36, 61],
+          "statements": ["Ddl", "Error", "Select", "Error", "Select", "Select"]
+        },
+        "scriptdom": { "result": "rejected", "offsets": [36], "statements": 2 },
+        "sqlserver": { "result": "rejected" }
+      },
+      "reason": "All three reject INSERT ... WITH (the CTE must precede INSERT). ScriptDom reports the first error and drops the rejected statement; the parser recovers with an Error statement plus split Select statements and reports each error. The owner chose to keep this recovery contract rather than match ScriptDom (PR 49)."
+    },
+    {
+      "id": "delete-where-current-of",
+      "fixture": "delete-current-of-unsupported",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "intentional-parser-limitation",
+      "expected": {
+        "parser": { "result": "rejected", "offsets": [28, 36], "statements": ["Delete", "Error"] },
+        "scriptdom": { "result": "accepted", "offsets": [], "statements": 1 },
+        "sqlserver": { "result": "accepted", "errors": [] }
+      },
+      "reason": "WHERE CURRENT OF cursor positioned DELETE is valid T-SQL accepted by ScriptDom and SQL Server, but the parser deliberately does not model cursor-positioned DML yet; the fixture records the rejection as expected."
+    },
+    {
+      "id": "window-frame-on-ranking-function",
+      "fixture": "query-window-functions",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [10752] }
+      },
+      "reason": "ROW_NUMBER() OVER (... ROWS BETWEEN ...) is syntactically valid, so ScriptDom accepts it, but the engine rejects a window frame on ranking functions with error 10752 (a semantic check PARSEONLY still runs). The parser sides with ScriptDom; the fixture SQL is invalid on a real server."
+    },
+    {
+      "id": "polybase-hadoop-external-objects",
+      "fixture": "specialized-external-objects",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected" }
+      },
+      "reason": "CREATE EXTERNAL DATA SOURCE ... TYPE = HADOOP is rejected by SQL Server 2022 and 2025 (error 102 near HADOOP) while ScriptDom accepts it. SQL Server 2022 also rejects EXTERNAL FILE FORMAT and EXTERNAL TABLE without PolyBase installed, so its error list differs and is not pinned."
+    },
+    {
+      "id": "alter-schema-transfer-and-create-schema-batch",
+      "fixture": "ddl-object-storage",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "known-parser-gap",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "rejected", "offsets": [43] },
+        "sqlserver": { "result": "rejected", "errors": [156] }
+      },
+      "reason": "The fixture is invalid T-SQL: CREATE SCHEMA must be alone in its batch (ALTER SCHEMA follows it in the same batch) and ALTER SCHEMA ... TRANSFER TABLE dbo.x is not a valid form (TRANSFER OBJECT::dbo.x is). The parser accepts both. It also wrongly rejects the valid TRANSFER OBJECT:: form."
+    },
+    {
+      "id": "insert-output-alias-assignment",
+      "fixture": "insert-output-into",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "known-parser-gap",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "rejected", "offsets": [31] },
+        "sqlserver": { "result": "rejected", "errors": [102] }
+      },
+      "reason": "The fixture uses OUTPUT event_id = inserted.id, but the alias = expression form is only valid in a SELECT list; OUTPUT needs inserted.id AS event_id. The parser accepts the invalid form."
+    },
+    {
+      "id": "merge-hint-after-alias",
+      "fixture": "merge-all-actions",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "known-parser-gap",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "rejected", "offsets": [109] },
+        "sqlserver": { "result": "rejected", "errors": [156, 319] }
+      },
+      "reason": "The fixture writes MERGE INTO t AS alias WITH (HOLDLOCK); the table hint must precede the alias (WITH (HOLDLOCK) AS alias). The parser accepts the invalid order and rejects the valid one."
+    },
+    {
+      "id": "update-target-alias",
+      "fixture": "update-assignments",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "known-parser-gap",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "rejected", "offsets": [103] },
+        "sqlserver": { "result": "rejected", "errors": [156, 319] }
+      },
+      "reason": "The fixture writes UPDATE dbo.t AS alias SET ...; an UPDATE target takes no alias (alias the table in FROM and update the alias). The parser accepts the invalid form."
+    },
+    {
+      "id": "insert-exec-positional-after-named",
+      "fixture": "insert-exec-source",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "known-parser-gap",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "rejected", "offsets": [58] },
+        "sqlserver": { "result": "rejected", "errors": [119] }
+      },
+      "reason": "EXEC with a positional parameter (@result OUTPUT) after a named one (@id = 1) is invalid: SQL Server reports error 119 and ScriptDom 46089. The parser accepts it. The harness declares the fixture's free variables so error 137 does not mask the 119."
+    },
+    {
+      "id": "execute-positional-after-named",
+      "fixture": "procedural-execute-parameters",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "known-parser-gap",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "rejected", "offsets": [80] },
+        "sqlserver": { "result": "rejected", "errors": [119] }
+      },
+      "reason": "EXECUTE with positional @answer OUTPUT after the named @id and @mode parameters is invalid (SQL Server error 119, ScriptDom 46089). The parser accepts it."
+    },
+    {
+      "id": "execute-procedure-at-linked-server",
+      "fixture": "procedural-execute-at",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "known-parser-gap",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "rejected", "offsets": [93] },
+        "sqlserver": { "result": "rejected", "errors": [102] }
+      },
+      "reason": "AT linked_server is only valid on EXECUTE ('string') AT; after a procedure call it is a syntax error (SQL Server 102 near AT, ScriptDom 46010). The parser accepts it."
+    },
+    {
+      "id": "securable-class-scoped-credential-and-external-language",
+      "sql": "GRANT CONTROL ON DATABASE SCOPED CREDENTIAL::c TO app;\nGRANT CONTROL ON EXTERNAL LANGUAGE::l TO app;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "rejected" },
+        "scriptdom": { "result": "rejected" },
+        "sqlserver": { "result": "accepted", "errors": [] }
+      },
+      "reason": "SQL Server 2022 and 2025 parse the DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE securable classes, but ScriptDom 180.154.0 (TSql160Parser and TSql170Parser) rejects them. The owner rule is that ScriptDom takes precedence, so the parser reports PARSER_INVALID_SECURABLE_CLASS for both."
+    },
+    {
+      "id": "permission-class-pairing-not-validated",
+      "sql": "GRANT SELECT ON TYPE::dbo.t TO app;\nGRANT CONTROL ON SERVER::s TO app;\nGRANT IMPERSONATE ON OBJECT::dbo.t TO app;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [102] }
+      },
+      "reason": "SQL Server 2022 and 2025 reject a permission that does not belong to the securable class (error 102 near the permission). ScriptDom 180.154.0 accepts the pairing, and so does the parser, which checks only the class name. Known parser gap: pairing is not validated, matching ScriptDom."
+    },
+    {
+      "id": "permission-target-four-part-name",
+      "sql": "GRANT CONTROL ON SCHEMA::a.b.c.d TO app;\nGRANT SELECT ON OBJECT::a.b.c.d TO app;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [117] }
+      },
+      "reason": "SQL Server 2022 and 2025 reject a four-part securable name (error 117, at most two prefixes). ScriptDom 180.154.0 accepts it, and so does the parser. Known parser gap: name part count is not validated, matching ScriptDom."
+    },
+    {
+      "id": "permission-column-list-on-entity-level-permission",
+      "sql": "GRANT CONTROL ON OBJECT::dbo.t(c1) TO app;\nGRANT DELETE (c1) ON dbo.t TO app;\nGRANT SELECT ON SCHEMA::dbo(c1) TO app;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [1020] }
+      },
+      "reason": "SQL Server 2022 and 2025 reject a column list on an entity-level permission such as CONTROL or DELETE, or on a non-object class such as SCHEMA (error 1020). ScriptDom 180.154.0 accepts them, and so does the parser. Known parser gap: column lists are accepted on any permission, matching ScriptDom; SELECT, UPDATE and REFERENCES column lists are valid in all three."
+    }
+  ]
+}

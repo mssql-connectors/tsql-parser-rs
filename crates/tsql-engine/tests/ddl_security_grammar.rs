@@ -589,72 +589,6 @@ fn comments_and_quoted_multipart_names_preserve_semantics() {
     assert_round_trip(sql, SqlServerVersion::SqlServer2025);
 }
 
-// Category: scriptdom-vs-sqlserver. SQL Server 2022 (16.0.4335.5) and 2025 (17.0.5075.4)
-// parse these classes under SET PARSEONLY ON, but Microsoft.SqlServer.TransactSql.ScriptDom
-// 180.154.0 (TSql160Parser and TSql170Parser) rejects them. The parser follows ScriptDom.
-#[test]
-fn divergence_scriptdom_vs_sqlserver_rejects_scoped_credential_and_external_language() {
-    for version in [
-        SqlServerVersion::SqlServer2022,
-        SqlServerVersion::SqlServer2025,
-    ] {
-        for (sql, class) in [
-            (
-                "GRANT CONTROL ON DATABASE SCOPED CREDENTIAL::c TO app;",
-                "DATABASE SCOPED CREDENTIAL",
-            ),
-            (
-                "GRANT CONTROL ON EXTERNAL LANGUAGE::l TO app;",
-                "EXTERNAL LANGUAGE",
-            ),
-        ] {
-            let (_, diagnostics) = parse(sql, version).expect("recovers");
-            assert_eq!(diagnostics.len(), 1, "{sql} {diagnostics:?}");
-            assert_eq!(diagnostics[0].code, "PARSER_INVALID_SECURABLE_CLASS");
-            let span = diagnostics[0].span.expect("span");
-            assert_eq!(&sql[span.start..span.end], class);
-        }
-    }
-}
-
-// Category: known-parser-gap. SQL Server rejects these at parse time, but ScriptDom 180.154.0
-// (TSql160Parser and TSql170Parser) and the parser accept them without diagnostics.
-#[test]
-fn known_parser_gaps_sqlserver_rejects_but_scriptdom_and_parser_accept() {
-    for version in [
-        SqlServerVersion::SqlServer2022,
-        SqlServerVersion::SqlServer2025,
-    ] {
-        for (sql, why) in [
-            // Msg 102/15151-class pairing errors: permission is not valid for the class.
-            (
-                "GRANT SELECT ON TYPE::dbo.t TO app;",
-                "class/permission pairing",
-            ),
-            (
-                "GRANT CONTROL ON SERVER::s TO app;",
-                "class/permission pairing",
-            ),
-            (
-                "GRANT IMPERSONATE ON OBJECT::dbo.t TO app;",
-                "class/permission pairing",
-            ),
-            // Msg 117: too many prefixes in a four-part name.
-            (
-                "GRANT CONTROL ON SCHEMA::a.b.c.d TO app;",
-                "Msg 117 four-part name",
-            ),
-            (
-                "GRANT SELECT ON OBJECT::a.b.c.d TO app;",
-                "Msg 117 four-part name",
-            ),
-        ] {
-            let (_, diagnostics) = parse(sql, version).expect("parses");
-            assert_eq!(diagnostics, [], "{sql} ({why})");
-        }
-    }
-}
-
 // Column lists on permission targets. SQL Server 2022 (16.0.4335.5) and 2025 (17.0.5075.4)
 // and ScriptDom 180.154.0 (TSql160Parser and TSql170Parser) all accept a column list on
 // SELECT, UPDATE and REFERENCES, both as `SELECT (c1) ON t` and as `SELECT ON OBJECT::t(c1)`,
@@ -709,31 +643,6 @@ fn column_lists_on_permissions_and_object_targets_match_references() {
                 .statements
                 .iter()
                 .any(|statement| matches!(statement, Statement::Select(_))));
-        }
-    }
-}
-
-// Category: known-parser-gap. SQL Server rejects a column list on a permission that is not
-// column-level (CONTROL, DELETE, INSERT) and on non-object classes such as SCHEMA with
-// Msg 1020 ("Sub-entity lists ... cannot be specified for entity-level permissions"), but
-// ScriptDom 180.154.0 (TSql160Parser and TSql170Parser) and the parser accept them.
-#[test]
-fn known_parser_gap_msg_1020_column_lists_on_entity_level_permissions() {
-    for version in [
-        SqlServerVersion::SqlServer2022,
-        SqlServerVersion::SqlServer2025,
-    ] {
-        for sql in [
-            "GRANT CONTROL (c1) ON dbo.t TO app;",
-            "GRANT DELETE (c1) ON dbo.t TO app;",
-            "GRANT INSERT ON OBJECT::dbo.t(c1) TO app;",
-            "GRANT CONTROL ON OBJECT::dbo.t(c1) TO app;",
-            "GRANT DELETE ON OBJECT::dbo.t(c1) TO app;",
-            "GRANT CONTROL ON dbo.t(c1) TO app;",
-            "GRANT SELECT ON SCHEMA::dbo(c1) TO app;",
-        ] {
-            let (_, diagnostics) = parse(sql, version).expect("parses");
-            assert_eq!(diagnostics, [], "{sql}");
         }
     }
 }
