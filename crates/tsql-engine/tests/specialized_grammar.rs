@@ -634,7 +634,7 @@ fn use_and_truncate_reject_malformed_and_unsupported_forms() {
             script.batches[0].statements[1],
             Statement::Select(_)
         ));
-        assert!(!diagnostics.is_empty());
+        assert_ne!(diagnostics.len(), 0);
     }
 }
 
