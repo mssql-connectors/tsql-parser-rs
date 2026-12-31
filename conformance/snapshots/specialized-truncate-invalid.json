@@ -1,0 +1,118 @@
+{
+  "manifest": {
+    "schema_version": 5,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 7,
+    "case_id": "specialized-truncate-invalid",
+    "dialect": "sqlserver-2025",
+    "expected_acceptance": "rejected",
+    "source_sha256": "2aa72182683dab4202d13894cecb9b8f2a4747cd42d85b30c9703fdc74cd1445",
+    "observation_sha256": "7320aaf25ae5479bd0d30e9eadfa87bcfe3ace7b3bfadaa9ff4ad82c6b6addca",
+    "corpus_revision": "2026.12.6",
+    "normalizer_revision": "public-neutral-normalizer-v7",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "error",
+              "code": "PARSER_RECOVERED_ERROR",
+              "message": "TRUNCATE requires TABLE followed by a table name",
+              "span": {
+                "start": 0,
+                "end": 23
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 24
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 24
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "TRUNCATE",
+        "start": 0,
+        "end": 8,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "rubbish",
+        "start": 9,
+        "end": 16,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 8,
+            "end": 9
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TABLE",
+        "start": 17,
+        "end": 22,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 16,
+            "end": 17
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 22,
+        "end": 23,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 24,
+        "end": 24,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 23,
+            "end": 24
+          }
+        ]
+      }
+    ],
+    "diagnostics": [
+      {
+        "severity": "Error",
+        "code": "PARSER_RECOVERED_ERROR",
+        "start": 0,
+        "end": 23
+      }
+    ]
+  }
+}

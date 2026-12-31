@@ -350,6 +350,66 @@
         "sqlserver": { "result": "rejected", "errors": [102] }
       },
       "reason": "ScriptDom accepts a PARTITION clause on RESUME, but both SQL Server versions reject it with error 102. The parser follows ScriptDom, per the owner rule that ScriptDom wins disagreements."
+    },
+    {
+      "id": "use-qualified-database-name",
+      "sql": "USE a.b;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "rejected", "offsets": [0], "statements": ["Error"] },
+        "scriptdom": { "result": "rejected", "offsets": [5], "statements": 0 },
+        "sqlserver": { "result": "accepted", "errors": [] }
+      },
+      "reason": "ScriptDom rejects USE a.b (a database name is one identifier) but SQL Server accepts the text at parse time. The parser follows ScriptDom and recovers an Error statement."
+    },
+    {
+      "id": "use-trailing-identifier",
+      "sql": "USE a b;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "rejected", "offsets": [0], "statements": ["Error"] },
+        "scriptdom": { "result": "rejected", "offsets": [6], "statements": 1 },
+        "sqlserver": { "result": "accepted", "errors": [] }
+      },
+      "reason": "ScriptDom rejects USE a b (one identifier only) but SQL Server accepts the text at parse time. The parser follows ScriptDom and recovers an Error statement."
+    },
+    {
+      "id": "truncate-four-part-table-name",
+      "sql": "TRUNCATE TABLE a.b.c.d;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "rejected", "offsets": [0], "statements": ["Error"] },
+        "scriptdom": { "result": "rejected", "offsets": [21], "statements": 0 },
+        "sqlserver": { "result": "accepted", "errors": [] }
+      },
+      "reason": "ScriptDom rejects a four-part TRUNCATE TABLE name but SQL Server accepts the text at parse time. The parser follows ScriptDom and recovers an Error statement."
+    },
+    {
+      "id": "truncate-partitions-column-reference",
+      "sql": "TRUNCATE TABLE t WITH (PARTITIONS (c));",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [128] }
+      },
+      "reason": "ScriptDom parses any scalar expression as a PARTITIONS number, so a column reference parses; SQL Server rejects it with error 128. The parser follows ScriptDom."
+    },
+    {
+      "id": "truncate-partitions-subquery",
+      "sql": "TRUNCATE TABLE t WITH (PARTITIONS ((SELECT 1)));",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [1046] }
+      },
+      "reason": "ScriptDom parses a scalar subquery as a PARTITIONS number; SQL Server rejects it with error 1046. The parser follows ScriptDom."
     }
   ]
 }

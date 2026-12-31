@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "case_id": "specialized-use-invalid",
+  "sql_file": "sql/specialized-use-invalid.sql",
+  "snapshot_file": "snapshots/specialized-use-invalid.json",
+  "provenance_classification": "hand_authored",
+  "dialect": "sqlserver-2025",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 7,
+  "corpus_revision": "2026.12.6",
+  "source_sha256": "9e8c5ed1e26e0b4a1790ce24e704a961c9e27cff652f7ced8bf2deb92bac6169",
+  "expected_acceptance": "rejected",
+  "review": {
+    "status": "approved",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "ip_review_id": "public-ip-review-v1",
+    "reviewers": [
+      "repository-review"
+    ]
+  }
+}

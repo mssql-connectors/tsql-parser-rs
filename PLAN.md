@@ -121,16 +121,16 @@ Status terms:
   denominator.
 - `unsupported`: explicit error/diagnostic; no fabricated AST.
 
-The committed corpus has 79 reviewed fixtures across SQL Server 2022 and 2025.
+The committed corpus has 82 reviewed fixtures across SQL Server 2022 and 2025.
 It covers the frozen framing cases, INSERT/VALUES/OUTPUT, UPDATE/DELETE/MERGE
 including invalid forms and recovery, 18 original procedural/EXEC/cursor fixtures,
 plus original query fixtures for operators, functions and
 casts, predicates and subqueries, windows, CTE/set operations, joins/APPLY,
 PIVOT/UNPIVOT, projections/grouping, query tails, malformed recovery, and
 original DDL/security tables, objects, programs, temporal/versioned storage,
-principals, permissions, and recovery cases, plus 10 specialized fixtures for
-bulk, backup/restore, external, database/session/system, types, JSON/XML,
-graph, and malformed recovery.
+principals, permissions, and recovery cases, plus 13 specialized fixtures for
+bulk, backup/restore, external, database/session/system, USE/TRUNCATE TABLE, types,
+JSON/XML, graph, and malformed recovery.
 
 The current parser-support profile is `parser-specialized-v1`, layered on
 `parser-ddl-security-v1`, `parser-procedural-v1`, `parser-query-dml-v1`, and
@@ -183,7 +183,7 @@ The current parser-support profile is `parser-specialized-v1`, layered on
 | Error handling/dynamic execution | implemented | implemented | `TRY/CATCH`, `THROW`, `RAISERROR`, stored/dynamic EXEC, return status, named/positional/OUTPUT parameters, and shared INSERT/EXEC |
 | Stored programs and triggers | implemented | implemented | create/alter/drop procedures/functions/triggers, parameters/defaults, query/procedural bodies and options; CLR shapes remain explicit unsupported |
 | Cursors | implemented | implemented | variable/named declaration, local/global and common options, OPEN/FETCH/CLOSE/DEALLOCATE; CURRENT OF remains explicit unsupported |
-| Bulk/import/export/utility | implemented | implemented | `BULK INSERT`, `OPENROWSET(BULK)`, database/log backup and restore, DBCC/KILL/CHECKPOINT/RECONFIGURE/SHUTDOWN/TRUNCATE, trigger controls, external objects, database/session commands, and 10 reviewed specialized fixtures |
+| Bulk/import/export/utility | implemented | implemented | `BULK INSERT`, `OPENROWSET(BULK)`, database/log backup and restore, DBCC/KILL/CHECKPOINT/RECONFIGURE/SHUTDOWN/TRUNCATE, trigger controls, external objects, database/session commands, and 13 reviewed specialized fixtures |
 | Type-version features | implemented | implemented | compound/max/precision/scale types, XML schema collections, spatial/hierarchy/geography, temporal/history, graph NODE/EDGE/CONNECTION/MATCH, JSON/XML rowsets; native JSON/vector gated to 2025 |
 | Query generation/round trip | implemented | implemented | every query AST variant, precedence, semantics, idempotence and visitor equality |
 | Fuzz/performance | experimental | experimental | 500-iteration deterministic malformed-recovery smoke with a fixed five-second budget; nightly randomized fuzz and RSS accounting tracked in #11 |
@@ -293,7 +293,7 @@ commands and durable result summaries:
 | `cargo test --workspace --all-targets --all-features` | 225 passed, zero failed/ignored |
 | `cargo test --workspace --doc --all-features` | 5 passed, zero failed/ignored |
 | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps` | Pass |
-| `cargo run --quiet -p tsql-parser-cli -- verify conformance/manifest.json` | 79 original reviewed fixtures verified, no snapshots changed |
+| `cargo run --quiet -p tsql-parser-cli -- verify conformance/manifest.json` | 82 original reviewed fixtures verified, no snapshots changed |
 | `python scripts/fuzz.py --seed 322323232 --iterations 500 --max-runtime-ms 5000 --timeout-seconds 90 --reproduction-dir target/fuzz-smoke` | Pass: 500 iterations, 2023 mutations, max input 4096 bytes, elapsed 118 ms (not a benchmark) |
 | `cargo run --quiet -p tsql-parser-cli -- parse 'WITH outer_cte AS (WITH inner_cte AS (SELECT 1 AS id) SELECT id FROM inner_cte) SELECT id FROM outer_cte;'` | Manual after-fix check: exit 1, expected nested-CTE diagnostic; before fix exit 0 |
 | `cargo run --quiet -p tsql-parser-cli -- generate 'WITH first_cte AS (SELECT 1 AS id), second_cte AS (SELECT id FROM first_cte) SELECT id FROM second_cte;'` | Exit 0, generated same sequential CTE SQL |

@@ -46,15 +46,15 @@ use tsql_model::{
     ExecuteStatement, Expression, FromSource, FunctionCall, GoSeparator, GotoStatement, Identifier,
     IfStatement, InValues, IndexDefinition, InsertSource, InsertStatement, InsertValueRow,
     JoinCondition, LabelStatement, Literal, MergeAction, MergeStatement, MergeWhenClause, Name,
-    OffsetFetch, OrderByItem, OutputClause, OutputTarget, PeriodDefinition, Permission,
-    PermissionStatement, PermissionTarget, PrincipalDefinition, PrintStatement, ProcedureParameter,
-    ProgramDefinition, QueryOption, RaiserrorStatement, ReturnStatement, SchemaDefinition, Script,
-    SelectItem, SelectStatement, SequenceDefinition, SetOperand, SetStatement, Source,
-    SpecializedStatement, SpecializedToken, Statement, SynonymDefinition, TableConstraint,
-    TableDefinition, TableElement, TableOperation, ThrowStatement, Token, TopClause,
-    TransactionStatement, TriggerDefinition, TryCatchStatement, TypeDefinition, UpdateStatement,
-    ViewDefinition, WaitForStatement, WhileStatement, WindowFrame, WindowFrameBound,
-    WindowSpecification, WithClause,
+    OffsetFetch, OrderByItem, OutputClause, OutputTarget, PartitionRange, PeriodDefinition,
+    Permission, PermissionStatement, PermissionTarget, PrincipalDefinition, PrintStatement,
+    ProcedureParameter, ProgramDefinition, QueryOption, RaiserrorStatement, ReturnStatement,
+    SchemaDefinition, Script, SelectItem, SelectStatement, SequenceDefinition, SetOperand,
+    SetStatement, Source, SpecializedBody, SpecializedStatement, SpecializedToken, Statement,
+    SynonymDefinition, TableConstraint, TableDefinition, TableElement, TableOperation,
+    ThrowStatement, Token, TopClause, TransactionStatement, TriggerDefinition, TryCatchStatement,
+    TypeDefinition, UpdateStatement, ViewDefinition, WaitForStatement, WhileStatement, WindowFrame,
+    WindowFrameBound, WindowSpecification, WithClause,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -282,6 +282,8 @@ pub trait AstVisitor {
     fn visit_specialized_statement(&mut self, _statement: &SpecializedStatement) {}
     /// Called for a token retained in a specialized statement.
     fn visit_specialized_token(&mut self, _token: &SpecializedToken) {}
+    /// Called for each partition range of `TRUNCATE TABLE ... WITH (PARTITIONS ...)`.
+    fn visit_partition_range(&mut self, _range: &PartitionRange) {}
 
     /// Called before traversing a DML target.
     fn visit_dml_target(&mut self, _target: &DmlTarget) {}
@@ -507,8 +509,23 @@ fn walk_statement(visitor: &mut dyn AstVisitor, statement: &Statement) {
         Statement::Permission(statement) => walk_permission_statement(visitor, statement),
         Statement::Specialized(statement) => {
             visitor.visit_specialized_statement(statement);
-            for token in &statement.tokens {
-                visitor.visit_specialized_token(token);
+            match &statement.body {
+                SpecializedBody::Tokens { tokens, .. } => {
+                    for token in tokens {
+                        visitor.visit_specialized_token(token);
+                    }
+                }
+                SpecializedBody::Use { database } => visitor.visit_identifier(database),
+                SpecializedBody::TruncateTable { table, partitions } => {
+                    walk_name(visitor, table);
+                    for range in partitions {
+                        visitor.visit_partition_range(range);
+                        walk_expression(visitor, &range.from);
+                        if let Some(to) = &range.to {
+                            walk_expression(visitor, to);
+                        }
+                    }
+                }
             }
         }
     }

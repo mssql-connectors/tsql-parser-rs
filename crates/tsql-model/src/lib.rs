@@ -1491,11 +1491,48 @@ pub enum SpecializedKind {
     Utility,
 }
 
-/// Typed utility statement retaining its recognized specialized tokens.
+/// Typed utility statement; the body is either opaque tokens or a typed command.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SpecializedStatement {
-    pub kind: SpecializedKind,
-    pub tokens: Vec<SpecializedToken>,
+    pub body: SpecializedBody,
+    pub span: Span,
+}
+
+impl SpecializedStatement {
+    /// Family of the statement; typed commands imply their own family.
+    #[must_use]
+    pub fn kind(&self) -> SpecializedKind {
+        match &self.body {
+            SpecializedBody::Tokens { kind, .. } => *kind,
+            SpecializedBody::Use { .. } => SpecializedKind::Database,
+            SpecializedBody::TruncateTable { .. } => SpecializedKind::Utility,
+        }
+    }
+}
+
+/// Mutually exclusive payload of a specialized statement, so a typed command
+/// can never also carry opaque tokens or a conflicting family.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum SpecializedBody {
+    /// Statement family without a dedicated grammar, retained as opaque tokens.
+    Tokens {
+        kind: SpecializedKind,
+        tokens: Vec<SpecializedToken>,
+    },
+    /// `USE database`: switches the current database context.
+    Use { database: Identifier },
+    /// `TRUNCATE TABLE name [WITH (PARTITIONS (range, ...))]`.
+    TruncateTable {
+        table: Name,
+        partitions: Vec<PartitionRange>,
+    },
+}
+
+/// One partition number or `from TO to` range in `TRUNCATE TABLE ... WITH (PARTITIONS ...)`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PartitionRange {
+    pub from: Expression,
+    pub to: Option<Expression>,
     pub span: Span,
 }
 

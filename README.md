@@ -80,9 +80,18 @@ positional and named arguments, DEFAULT, and OUTPUT. INSERT/EXEC reuses the same
 AST and parser path. Specialized commands use span-owning token containers with
 command-family validation, not complete command grammars;
 malformed recognized commands recover to `Error` statements with ordered
-diagnostics. CLR/assembly DDL and Azure/Fabric/Synapse-only extensions remain
-explicitly unsupported. Native `JSON` and `VECTOR` column types are accepted only
-in the SQL Server 2025 profile.
+diagnostics. `USE` and `TRUNCATE TABLE` have grammar-aware typed command nodes;
+`TRUNCATE TABLE ... WITH (PARTITIONS (number [TO number], ...))` is parsed into
+typed partition ranges (matching ScriptDom and SQL Server). A
+`SpecializedStatement` holds a mutually exclusive `SpecializedBody`
+(`Tokens`, `Use`, or `TruncateTable`) and derives its `kind()` from it, so a
+typed command can never also carry opaque tokens or a conflicting family.
+CLR/assembly DDL and
+Azure/Fabric/Synapse-only extensions remain explicitly unsupported. Native
+`JSON` and `VECTOR` column types are accepted only in the SQL Server 2025
+profile. Specialized object names accept nonreserved words even when the lexer
+classifies them as keywords (for example `TIME` and `OFFSET`); reserved words
+must be delimited.
 
 `JSON_ARRAY` and `JSON_OBJECT` use typed constructor expressions in both
 profiles. Their optional null clauses preserve omission separately from an
@@ -319,9 +328,9 @@ only public CI inputs; no external implementation, source tree, service, tool,
 credential, or runtime is required by this harness. The separate CI-only SQL
 Server oracle job (below) reads the same SQL files but is not part of the
 library, its tests, or this corpus verification. The current corpus contains
-79 reviewed fixtures, including 18 original procedural fixtures, 12 focused
+82 reviewed fixtures, including 18 original procedural fixtures, 12 focused
 DDL/security fixtures, 4 `ALTER INDEX` option fixtures (accepted and malformed,
-for `SET` and for `REBUILD`/`REORGANIZE`/`RESUME`), and 10 specialized-syntax
+for `SET` and for `REBUILD`/`REORGANIZE`/`RESUME`), and 13 specialized-syntax
 fixtures split across SQL Server 2022 and 2025 profiles. Ten reviewed cases
 independently exercise
 standalone, dynamic, linked-server, parameter, return-status, INSERT/EXEC, and
