@@ -70,7 +70,7 @@ impl ParserState<'_> {
         }
 
         self.expression_depth += 1;
-        let result = if self.expression_depth % EXPRESSION_STACK_SEGMENT == 0 {
+        let result = if self.expression_depth & (EXPRESSION_STACK_SEGMENT - 1) == 0 {
             self.parse_expression_on_new_stack(minimum_precedence)
         } else {
             self.parse_expression_inner(minimum_precedence)

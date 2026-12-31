@@ -25,7 +25,7 @@ pub(super) const INVALID_FULL_TEXT_OPERAND: &str = "PARSER_INVALID_FULL_TEXT_OPE
 /// and 1015 (parentheses) levels, and `ScriptDom` has no semantic limit. This is
 /// a resource ceiling several times above both, not a language rule.
 pub(super) const MAX_EXPRESSION_NESTING: usize = 4096;
-/// Nested expression levels parsed per stack segment.
+/// Nested expression levels parsed per stack segment; must be a power of two.
 pub(super) const EXPRESSION_STACK_SEGMENT: usize = 8;
 /// Stack bytes for each segment, several times the measured debug-build frames.
 pub(super) const EXPRESSION_STACK_BYTES: usize = 4 * 1024 * 1024;
