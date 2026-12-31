@@ -135,6 +135,38 @@ fn corpus_verification_executes_the_concrete_pipeline() {
 }
 
 #[test]
+fn inventory_verification_and_report_use_committed_evidence() {
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let inventory = repository.join("inventory/manifest.json");
+    let corpus = repository.join("conformance/manifest.json");
+    let output = cli()
+        .args([
+            "inventory",
+            inventory.to_str().expect("UTF-8 inventory path"),
+            corpus.to_str().expect("UTF-8 corpus path"),
+        ])
+        .output()
+        .expect("run inventory verifier");
+
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert!(text(&output.stdout).contains("84 entries"));
+
+    let report = cli()
+        .args([
+            "inventory-report",
+            inventory.to_str().expect("UTF-8 inventory path"),
+            corpus.to_str().expect("UTF-8 corpus path"),
+        ])
+        .output()
+        .expect("run inventory reporter");
+    assert!(report.status.success(), "{}", text(&report.stderr));
+    let stdout = text(&report.stdout);
+    assert!(stdout.contains("## SQL Server 2022"));
+    assert!(stdout.contains("`service-broker`"));
+    assert!(stdout.contains("Unsupported"));
+}
+
+#[test]
 fn cli_parses_and_generates_specialized_scripts() {
     let sql = "USE sales;\nGO\nBACKUP DATABASE sales TO DISK = 'sales.bak' WITH COMPRESSION;";
     let parsed = cli().args(["parse", sql]).output().expect("run parser");
@@ -263,4 +295,52 @@ fn concrete_subject_errors_are_reported_per_fixture() {
         "stderr was {}",
         text(&output.stderr)
     );
+}
+
+#[test]
+fn observe_reports_one_verdict_line_per_dialect() {
+    let directory = std::env::temp_dir().join(format!(
+        "tsql-observe-{}-{}",
+        std::process::id(),
+        NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::create_dir_all(&directory).expect("create temp directory");
+    let sql = directory.join("observe.sql");
+    let run = |dialect: &str, source: &str| {
+        fs::write(&sql, source).expect("write SQL");
+        let output = cli()
+            .args(["observe", dialect])
+            .arg(&sql)
+            .output()
+            .expect("run CLI");
+        assert!(output.status.success());
+        text(&output.stdout)
+    };
+
+    assert_eq!(
+        run("sqlserver-2022", "SELECT 1;"),
+        "accepted statements=Select\n"
+    );
+    let rejected = run("sqlserver-2025", "SELECT FROM;");
+    assert!(rejected.starts_with("rejected "), "{rejected}");
+    assert!(rejected.contains(" offsets="), "{rejected}");
+    assert!(rejected.contains(" statements="), "{rejected}");
+    assert_eq!(
+        run("sqlserver-2025", "CREATE ASSEMBLY app FROM 'app.dll';"),
+        "unsupported\n"
+    );
+
+    let bad_dialect = cli()
+        .args(["observe", "sqlserver-2019"])
+        .arg(&sql)
+        .output()
+        .expect("run CLI");
+    assert_eq!(bad_dialect.status.code(), Some(2));
+    let missing = cli()
+        .args(["observe", "sqlserver-2022"])
+        .arg(directory.join("missing.sql"))
+        .output()
+        .expect("run CLI");
+    assert_eq!(missing.status.code(), Some(1));
+    let _ = fs::remove_dir_all(&directory);
 }
