@@ -349,6 +349,9 @@ pub trait AstVisitor {
     /// Called before traversing a function call.
     fn visit_function_call(&mut self, _function: &FunctionCall) {}
 
+    /// Called before traversing a JSON constructor.
+    fn visit_json_constructor(&mut self, _constructor: &tsql_model::JsonConstructor) {}
+
     /// Called before traversing a data type.
     fn visit_data_type(&mut self, _data_type: &DataType) {}
 
@@ -1293,6 +1296,22 @@ fn walk_expression(visitor: &mut dyn AstVisitor, expression: &Expression) {
             walk_expression(visitor, expression);
         }
         Expression::Function(function) => walk_function(visitor, function),
+        Expression::JsonConstructor(constructor) => {
+            visitor.visit_json_constructor(constructor);
+            match &constructor.values {
+                tsql_model::JsonConstructorValues::Array(values) => {
+                    for value in values {
+                        walk_expression(visitor, value);
+                    }
+                }
+                tsql_model::JsonConstructorValues::Object(pairs) => {
+                    for (key, value) in pairs {
+                        walk_expression(visitor, key);
+                        walk_expression(visitor, value);
+                    }
+                }
+            }
+        }
         Expression::FullTextPredicate(predicate) => {
             match &predicate.target {
                 tsql_model::FullTextTarget::Column(column) => walk_name(visitor, column),

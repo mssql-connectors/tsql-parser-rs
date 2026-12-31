@@ -63,6 +63,17 @@ fn validate_expression_features(script: &Script, dialect: &Dialect) -> Result<()
     }
 
     impl AstVisitor for Validator {
+        fn visit_json_constructor(&mut self, constructor: &tsql_model::JsonConstructor) {
+            if self.error.is_none()
+                && constructor.returning_json
+                && self.version == tsql_model::SqlServerVersion::SqlServer2022
+            {
+                self.error = Some(EngineError::Unsupported(
+                    "RETURNING JSON in SQL Server 2022",
+                ));
+            }
+        }
+
         fn visit_data_type(&mut self, data_type: &tsql_model::DataType) {
             if self.version == tsql_model::SqlServerVersion::SqlServer2022
                 && data_type.name.parts.last().is_some_and(|part| {
@@ -2377,6 +2388,50 @@ fn render_expression_validated(
             100,
             render_function_validated(function, FunctionContext::Scalar)?,
         ),
+        Expression::JsonConstructor(constructor) => {
+            let (name, values) = match &constructor.values {
+                tsql_model::JsonConstructorValues::Array(values) => (
+                    "JSON_ARRAY",
+                    values
+                        .iter()
+                        .map(|value| {
+                            render_expression_validated(value, 0, ExpressionContext::Scalar)
+                        })
+                        .collect::<Result<Vec<_>, _>>()?,
+                ),
+                tsql_model::JsonConstructorValues::Object(pairs) => (
+                    "JSON_OBJECT",
+                    pairs
+                        .iter()
+                        .map(|(key, value)| {
+                            Ok(format!(
+                                "{}: {}",
+                                render_expression_validated(key, 0, ExpressionContext::Scalar)?,
+                                render_expression_validated(value, 0, ExpressionContext::Scalar)?
+                            ))
+                        })
+                        .collect::<Result<Vec<_>, EngineError>>()?,
+                ),
+            };
+            let mut output = format!("{name}({}", values.join(", "));
+            if let Some(clause) = constructor.null_clause {
+                if !values.is_empty() {
+                    output.push(' ');
+                }
+                output.push_str(match clause {
+                    tsql_model::JsonNullClause::NullOnNull => "NULL ON NULL",
+                    tsql_model::JsonNullClause::AbsentOnNull => "ABSENT ON NULL",
+                });
+            }
+            if constructor.returning_json {
+                if !values.is_empty() || constructor.null_clause.is_some() {
+                    output.push(' ');
+                }
+                output.push_str("RETURNING JSON");
+            }
+            output.push(')');
+            (100, output)
+        }
         Expression::FullTextPredicate(predicate) => {
             let mut output = match predicate.kind {
                 tsql_model::FullTextPredicateKind::Contains => "CONTAINS(".to_owned(),
