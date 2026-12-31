@@ -83,6 +83,13 @@
     "fixtures/vector-search-malformed-negative-top-n.json",
     "fixtures/vector-search-malformed-missing-argument.json",
     "fixtures/vector-search-malformed-metric.json",
-    "fixtures/vector-search-malformed-subquery-similar-to.json"
+    "fixtures/vector-search-malformed-subquery-similar-to.json",
+    "fixtures/vector-search-table-variable.json",
+    "fixtures/vector-search-table-function.json",
+    "fixtures/vector-search-table-hint.json",
+    "fixtures/vector-search-table-empty-name-part.json",
+    "fixtures/vector-search-ai-generate-embeddings.json",
+    "fixtures/vector-search-malformed-table-hint-after-alias.json",
+    "fixtures/vector-search-malformed-ai-generate-embeddings.json"
   ]
 }

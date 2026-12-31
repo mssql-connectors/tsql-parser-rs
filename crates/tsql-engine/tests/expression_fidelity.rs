@@ -4,7 +4,7 @@ use tsql_engine::{HandwrittenGenerator, HandwrittenParser};
 use tsql_lexer::TsqlLexer;
 use tsql_model::{
     BinaryOperator, Dialect, Expression, FromSource, LiteralKind, SelectStatement, Source, Span,
-    SqlServerVersion, Statement, WindowFrameUnit,
+    SqlServerVersion, Statement, VectorSearchTable, WindowFrameUnit,
 };
 
 fn parse(
@@ -1042,6 +1042,7 @@ fn window_groups_and_vector_search_are_explicit_unsupported_forms() {
     assert_ne!(diagnostics.len(), 0);
 }
 
+#[allow(clippy::too_many_lines)]
 #[test]
 fn vector_search_supports_legacy_and_approximate_select_syntax() {
     let approximate_sql = "SELECT TOP (10) WITH APPROXIMATE t.id, r.distance \
@@ -1063,7 +1064,11 @@ fn vector_search_supports_legacy_and_approximate_select_syntax() {
     else {
         panic!("expected typed VECTOR_SEARCH source");
     };
-    assert_eq!(table.parts.last().unwrap().text, "sessions");
+    let VectorSearchTable::Named { name, hints } = table else {
+        panic!("expected a named VECTOR_SEARCH table");
+    };
+    assert_eq!(name.parts.last().unwrap().text, "sessions");
+    assert_eq!(hints.len(), 0);
     assert_eq!(
         source_alias.as_ref().map(|alias| alias.name.text.as_str()),
         Some("t")
@@ -1610,7 +1615,10 @@ fn vector_search_manual_profile_and_table_name_validation() {
         let FromSource::VectorSearch { table, .. } = &mut select.from[0] else {
             panic!("expected VECTOR_SEARCH");
         };
-        table.parts = parts;
+        let VectorSearchTable::Named { name, .. } = table else {
+            panic!("expected a named VECTOR_SEARCH table");
+        };
+        name.parts = parts;
         assert!(matches!(
             HandwrittenGenerator.generate(
                 &malformed,
@@ -1619,6 +1627,85 @@ fn vector_search_manual_profile_and_table_name_validation() {
             Err(EngineError::InvalidInput(_))
         ));
     }
+}
+
+fn has_diagnostics(sql: &str, version: SqlServerVersion) -> bool {
+    parse(sql, version).is_ok_and(|(_, diagnostics)| !diagnostics.is_empty())
+}
+
+#[test]
+fn vector_search_table_accepts_variables_functions_hints_and_empty_name_parts() {
+    let prefix = "SELECT * FROM VECTOR_SEARCH(TABLE = ";
+    let suffix = ", COLUMN = v, SIMILAR_TO = @q, METRIC = 'cosine') AS r";
+    for table in [
+        "@tv",
+        "@tv AS t",
+        "@@x t",
+        "dbo.f(1) AS t",
+        "dbo.f()",
+        "dbo.items WITH (NOLOCK)",
+        "dbo.items WITH (NOLOCK, READUNCOMMITTED) AS t",
+        "dbo.items WITH (NOLOCK) t",
+        ".items",
+        "..items AS t",
+        "s..items",
+        "...items",
+    ] {
+        let text = round_trip(
+            &format!("{prefix}{table}{suffix}"),
+            SqlServerVersion::SqlServer2025,
+        );
+        assert!(text.contains("VECTOR_SEARCH(TABLE ="), "{text}");
+    }
+    for table in [
+        "dbo.items AS t WITH (NOLOCK)",
+        "@tv WITH (NOLOCK)",
+        "dbo.f(1) WITH (NOLOCK)",
+        "dbo.items WITH (FORCE_ANN_ONLY)",
+        "s..",
+        "a.b.c.d.e",
+        "(SELECT 1) AS t",
+    ] {
+        let sql = format!("{prefix}{table}{suffix}");
+        assert!(
+            has_diagnostics(&sql, SqlServerVersion::SqlServer2025),
+            "{sql}"
+        );
+    }
+}
+
+#[test]
+fn ai_generate_embeddings_requires_use_model_on_2025_and_is_generic_on_2022() {
+    let v2025 = SqlServerVersion::SqlServer2025;
+    for sql in [
+        "SELECT AI_GENERATE_EMBEDDINGS(N'x' USE MODEL m)",
+        "SELECT ai_generate_embeddings(c + 1 USE MODEL [my model] PARAMETERS (N'{}')) AS e",
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = AI_GENERATE_EMBEDDINGS(@text USE MODEL m), METRIC = 'dot')",
+    ] {
+        assert!(round_trip(sql, v2025).contains(" USE MODEL "), "{sql}");
+    }
+    for sql in [
+        "SELECT AI_GENERATE_EMBEDDINGS(N'x')",
+        "SELECT AI_GENERATE_EMBEDDINGS(N'x', N'y' USE MODEL m)",
+        "SELECT AI_GENERATE_EMBEDDINGS(N'x' USE MODEL dbo.m)",
+        "SELECT AI_GENERATE_EMBEDDINGS(N'x' USE MODEL @m)",
+        "SELECT AI_GENERATE_EMBEDDINGS(N'x' USE MODEL m PARAMETERS ())",
+        "SELECT AI_GENERATE_EMBEDDINGS(N'x' USE MODEL m PARAMETERS (1, 2))",
+        "SELECT dbo.AI_GENERATE_EMBEDDINGS(N'x' USE MODEL m)",
+        "SELECT AI_GENERATE_EMBEDDINGS(N'x' USE MODEL m) OVER (ORDER BY 1)",
+    ] {
+        assert!(has_diagnostics(sql, v2025), "{sql}");
+    }
+    let v2022 = SqlServerVersion::SqlServer2022;
+    assert!(!has_diagnostics(
+        "SELECT AI_GENERATE_EMBEDDINGS(N'x', 1)",
+        v2022
+    ));
+    assert!(has_diagnostics(
+        "SELECT AI_GENERATE_EMBEDDINGS(N'x' USE MODEL m)",
+        v2022
+    ));
 }
 
 #[test]

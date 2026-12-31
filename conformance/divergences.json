@@ -198,40 +198,64 @@
       "reason": "ScriptDom accepts a one-to-four-part column name for COLUMN (COLUMN = t.embedding); SQL Server 2025 build 17.0.5075.4 accepts only a single identifier and rejects the dotted name with error 102. The parser follows ScriptDom."
     },
     {
-      "id": "vector-search-table-variable",
-      "sql": "SELECT * FROM VECTOR_SEARCH(TABLE = @tv AS t, COLUMN = embedding, SIMILAR_TO = @qv, METRIC = 'cosine') AS r;",
+      "id": "vector-search-table-argument-variable",
+      "fixture": "vector-search-table-variable",
       "dialects": ["sqlserver-2025"],
-      "category": "known-parser-gap",
+      "category": "scriptdom-vs-sqlserver",
       "expected": {
-        "parser": { "result": "rejected" },
+        "parser": { "result": "accepted" },
         "scriptdom": { "result": "accepted" },
         "sqlserver": { "result": "rejected", "errors": [102] }
       },
-      "reason": "ScriptDom accepts a table variable as the VECTOR_SEARCH TABLE argument; SQL Server 2025 rejects it with error 102. The typed model keeps TABLE as a one-to-four-part Name, so the parser rejects the variable. Modelling a variable or function source for VECTOR_SEARCH TABLE would need a model change."
+      "reason": "ScriptDom 180.154.0 accepts a table variable as the VECTOR_SEARCH TABLE argument; SQL Server 2025 build 17.0.5075.4 rejects it with error 102. The parser follows ScriptDom."
     },
     {
-      "id": "vector-search-table-function",
-      "sql": "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.f(1) AS t, COLUMN = embedding, SIMILAR_TO = @qv, METRIC = 'cosine') AS r;",
+      "id": "vector-search-table-argument-function",
+      "fixture": "vector-search-table-function",
       "dialects": ["sqlserver-2025"],
-      "category": "known-parser-gap",
+      "category": "scriptdom-vs-sqlserver",
       "expected": {
-        "parser": { "result": "rejected" },
+        "parser": { "result": "accepted" },
         "scriptdom": { "result": "accepted" },
         "sqlserver": { "result": "rejected", "errors": [102] }
       },
-      "reason": "ScriptDom accepts a table-valued function call as the VECTOR_SEARCH TABLE argument; SQL Server 2025 rejects it with error 102. The typed model keeps TABLE as a one-to-four-part Name, so the parser rejects the call."
+      "reason": "ScriptDom accepts a table-valued function call as the VECTOR_SEARCH TABLE argument; SQL Server 2025 build 17.0.5075.4 rejects it with error 102. The parser follows ScriptDom."
     },
     {
-      "id": "vector-search-table-hint",
-      "sql": "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.items WITH (NOLOCK) AS t, COLUMN = embedding, SIMILAR_TO = @qv, METRIC = 'cosine') AS r;",
+      "id": "vector-search-table-argument-hint",
+      "fixture": "vector-search-table-hint",
       "dialects": ["sqlserver-2025"],
-      "category": "known-parser-gap",
+      "category": "scriptdom-vs-sqlserver",
       "expected": {
-        "parser": { "result": "rejected" },
+        "parser": { "result": "accepted" },
         "scriptdom": { "result": "accepted" },
         "sqlserver": { "result": "rejected", "errors": [156, 319] }
       },
-      "reason": "ScriptDom accepts table hints between the VECTOR_SEARCH TABLE name and its alias; SQL Server 2025 rejects them with errors 156 and 319. The typed model has no hint list on the TABLE argument, so the parser rejects them."
+      "reason": "ScriptDom accepts table hints between the VECTOR_SEARCH TABLE name and its alias; SQL Server 2025 build 17.0.5075.4 rejects them with errors 156 and 319. The parser follows ScriptDom."
+    },
+    {
+      "id": "vector-search-table-argument-empty-name-part",
+      "fixture": "vector-search-table-empty-name-part",
+      "dialects": ["sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [102] }
+      },
+      "reason": "ScriptDom accepts empty parts in the TABLE object name (..items, s..items); SQL Server 2025 build 17.0.5075.4 rejects it with error 102. The parser follows ScriptDom."
+    },
+    {
+      "id": "vector-search-similar-to-ai-generate-embeddings",
+      "fixture": "vector-search-ai-generate-embeddings",
+      "dialects": ["sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [102] }
+      },
+      "reason": "ScriptDom accepts AI_GENERATE_EMBEDDINGS(input USE MODEL model [PARAMETERS (...)]) as SIMILAR_TO; SQL Server 2025 build 17.0.5075.4 rejects it with error 102. The parser follows ScriptDom."
     }
   ]
 }

@@ -6,7 +6,7 @@
     "expected_acceptance": "accepted",
     "generated_at_utc": "2026-12-06T00:00:00Z",
     "normalizer_revision": "public-neutral-normalizer-v7",
-    "observation_sha256": "93d05c6dacf13b2ada4935cff7c273a1fa5b26fb1433aa7d702f6cc26606819d",
+    "observation_sha256": "7fc9393ffa78cc591d2c3c2b5293352bbe8d4cc5162f89d21c1c2a28983d21e1",
     "profile_id": "public-neutral-v1",
     "profile_version": 7,
     "review": {
@@ -93,25 +93,29 @@
                     "start": 29
                   },
                   "table": {
-                    "parts": [
-                      {
-                        "span": {
-                          "end": 54,
-                          "start": 51
+                    "hints": [],
+                    "kind": "named",
+                    "name": {
+                      "parts": [
+                        {
+                          "span": {
+                            "end": 54,
+                            "start": 51
+                          },
+                          "text": "dbo"
                         },
-                        "text": "dbo"
-                      },
-                      {
-                        "span": {
-                          "end": 60,
-                          "start": 55
-                        },
-                        "text": "items"
+                        {
+                          "span": {
+                            "end": 60,
+                            "start": 55
+                          },
+                          "text": "items"
+                        }
+                      ],
+                      "span": {
+                        "end": 60,
+                        "start": 51
                       }
-                    ],
-                    "span": {
-                      "end": 60,
-                      "start": 51
                     }
                   },
                   "top_n": {
@@ -284,25 +288,29 @@
                     "start": 176
                   },
                   "table": {
-                    "parts": [
-                      {
-                        "span": {
-                          "end": 201,
-                          "start": 198
+                    "hints": [],
+                    "kind": "named",
+                    "name": {
+                      "parts": [
+                        {
+                          "span": {
+                            "end": 201,
+                            "start": 198
+                          },
+                          "text": "dbo"
                         },
-                        "text": "dbo"
-                      },
-                      {
-                        "span": {
-                          "end": 207,
-                          "start": 202
-                        },
-                        "text": "items"
+                        {
+                          "span": {
+                            "end": 207,
+                            "start": 202
+                          },
+                          "text": "items"
+                        }
+                      ],
+                      "span": {
+                        "end": 207,
+                        "start": 198
                       }
-                    ],
-                    "span": {
-                      "end": 207,
-                      "start": 198
                     }
                   },
                   "top_n": {
@@ -418,25 +426,29 @@
                     "start": 299
                   },
                   "table": {
-                    "parts": [
-                      {
-                        "span": {
-                          "end": 324,
-                          "start": 321
+                    "hints": [],
+                    "kind": "named",
+                    "name": {
+                      "parts": [
+                        {
+                          "span": {
+                            "end": 324,
+                            "start": 321
+                          },
+                          "text": "dbo"
                         },
-                        "text": "dbo"
-                      },
-                      {
-                        "span": {
-                          "end": 330,
-                          "start": 325
-                        },
-                        "text": "items"
+                        {
+                          "span": {
+                            "end": 330,
+                            "start": 325
+                          },
+                          "text": "items"
+                        }
+                      ],
+                      "span": {
+                        "end": 330,
+                        "start": 321
                       }
-                    ],
-                    "span": {
-                      "end": 330,
-                      "start": 321
                     }
                   },
                   "top_n": {
@@ -557,25 +569,29 @@
                     "start": 425
                   },
                   "table": {
-                    "parts": [
-                      {
-                        "span": {
-                          "end": 450,
-                          "start": 447
+                    "hints": [],
+                    "kind": "named",
+                    "name": {
+                      "parts": [
+                        {
+                          "span": {
+                            "end": 450,
+                            "start": 447
+                          },
+                          "text": "dbo"
                         },
-                        "text": "dbo"
-                      },
-                      {
-                        "span": {
-                          "end": 456,
-                          "start": 451
-                        },
-                        "text": "items"
+                        {
+                          "span": {
+                            "end": 456,
+                            "start": 451
+                          },
+                          "text": "items"
+                        }
+                      ],
+                      "span": {
+                        "end": 456,
+                        "start": 447
                       }
-                    ],
-                    "span": {
-                      "end": 456,
-                      "start": 447
                     }
                   },
                   "top_n": {

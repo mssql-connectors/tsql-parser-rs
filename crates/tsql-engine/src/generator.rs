@@ -10,13 +10,14 @@ use tsql_model::{
     SelectModifier, SelectStatement, SequenceDefinition, SetOperator, SpecializedStatement,
     SpecializedToken, Statement, TableConstraint, TableConstraintKind, TableDefinition,
     TableElement, TableOperation, TransactionAction, TriggerDefinition, TypeDefinition,
-    UnaryOperator, UpdateStatement, VectorSearchMetric, ViewDefinition, WaitForKind,
-    WindowFrameBound, WindowFrameDirection, WindowFrameUnit, WindowSpecification, WithClause,
+    UnaryOperator, UpdateStatement, VectorSearchMetric, VectorSearchTable, ViewDefinition,
+    WaitForKind, WindowFrameBound, WindowFrameDirection, WindowFrameUnit, WindowSpecification,
+    WithClause,
 };
 
 use crate::parser::validation::{
-    expression_context_error, valid_vector_search_similar_to, valid_vector_search_top_n,
-    ExpressionContext, FunctionContext,
+    expression_context_error, valid_vector_search_similar_to, valid_vector_search_table,
+    valid_vector_search_top_n, ExpressionContext, FunctionContext,
 };
 
 macro_rules! try_render {
@@ -109,6 +110,14 @@ fn validate_expression_features(script: &Script, dialect: &Dialect) -> Result<()
                 ));
                 return;
             }
+            if self.version == tsql_model::SqlServerVersion::SqlServer2022
+                && crate::parser::validation::ai_generate_embeddings_form(function).is_some()
+            {
+                self.error = Some(EngineError::Unsupported(
+                    "AI_GENERATE_EMBEDDINGS USE MODEL in SQL Server 2022",
+                ));
+                return;
+            }
             if self.version == tsql_model::SqlServerVersion::SqlServer2022 {
                 if let Some(contract) =
                     crate::parser::validation::sql_server_2025_function(&function.name)
@@ -150,8 +159,7 @@ fn validate_expression_features(script: &Script, dialect: &Dialect) -> Result<()
                     if self.version == tsql_model::SqlServerVersion::SqlServer2022 {
                         self.error =
                             Some(EngineError::Unsupported("VECTOR_SEARCH in SQL Server 2022"));
-                    } else if !(1..=4).contains(&table.parts.len())
-                        || table.parts.iter().any(|part| part.text.is_empty())
+                    } else if !valid_vector_search_table(table)
                         || !(1..=4).contains(&column.parts.len())
                         || column.parts.iter().any(|part| part.text.is_empty())
                         || !valid_vector_search_similar_to(similar_to)
@@ -2186,7 +2194,26 @@ fn render_from_source(source: &FromSource) -> Result<String, EngineError> {
             alias,
             ..
         } => {
-            let mut output = format!("VECTOR_SEARCH(TABLE = {}", render_name(table)?);
+            let mut output = String::from("VECTOR_SEARCH(TABLE = ");
+            match table {
+                VectorSearchTable::Named { name, hints } => {
+                    output.push_str(&render_name(name)?);
+                    if !hints.is_empty() {
+                        output.push_str(" WITH (");
+                        for (index, hint) in hints.iter().enumerate() {
+                            if index != 0 {
+                                output.push_str(", ");
+                            }
+                            output.push_str(&render_query_option(hint)?);
+                        }
+                        output.push(')');
+                    }
+                }
+                VectorSearchTable::Variable { text, .. } => output.push_str(text),
+                VectorSearchTable::Function(function) => {
+                    output.push_str(&render_function(function, FunctionContext::Table)?);
+                }
+            }
             if let Some(source_alias) = source_alias {
                 output.push(' ');
                 output.push_str(&render_alias(source_alias)?);
@@ -2863,6 +2890,21 @@ fn render_function_validated(
     }
     let mut output = render_name(&function.name)?;
     output.push('(');
+    if let Some(has_parameters) = crate::parser::validation::ai_generate_embeddings_form(function) {
+        let render = |index: usize| {
+            render_expression_validated(&function.arguments[index], 0, ExpressionContext::Scalar)
+        };
+        output.push_str(&render(0)?);
+        output.push_str(" USE MODEL ");
+        output.push_str(&render(1)?);
+        if has_parameters {
+            output.push_str(" PARAMETERS (");
+            output.push_str(&render(2)?);
+            output.push(')');
+        }
+        output.push(')');
+        return Ok(output);
+    }
     if function.distinct {
         output.push_str("DISTINCT ");
     } else if function.all {

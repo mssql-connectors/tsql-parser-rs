@@ -35,7 +35,7 @@ use tsql_api::{EngineError, LexOutput, ParseOutput};
 use tsql_model::{
     Assignment, Batch, DeleteStatement, Dialect, DmlTarget, ExecuteSource, Expression, FromSource,
     GoSeparator, Identifier, InValues, InsertSource, InsertStatement, Name, OrderByItem,
-    SelectItem, SelectStatement, Source, Span, Statement, UpdateStatement,
+    SelectItem, SelectStatement, Source, Span, Statement, UpdateStatement, VectorSearchTable,
 };
 
 pub use corpus::{
@@ -258,7 +258,7 @@ pub enum FromSourceFingerprint {
         span: SpanFingerprint,
     },
     VectorSearch {
-        table: NameFingerprint,
+        table: VectorSearchTableFingerprint,
         source_alias: Option<AliasFingerprint>,
         column: NameFingerprint,
         similar_to: ExpressionFingerprint,
@@ -297,6 +297,41 @@ pub enum FromSourceFingerprint {
         columns: Vec<IdentifierFingerprint>,
         span: SpanFingerprint,
     },
+}
+
+/// Normalized `TABLE` argument of a `VECTOR_SEARCH` source.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum VectorSearchTableFingerprint {
+    Named {
+        name: NameFingerprint,
+        hints: Vec<QueryOptionFingerprint>,
+    },
+    Variable {
+        text: String,
+        span: SpanFingerprint,
+    },
+    Function {
+        function: Box<FunctionFingerprint>,
+    },
+}
+
+impl From<&VectorSearchTable> for VectorSearchTableFingerprint {
+    fn from(table: &VectorSearchTable) -> Self {
+        match table {
+            VectorSearchTable::Named { name, hints } => Self::Named {
+                name: name.into(),
+                hints: hints.iter().map(QueryOptionFingerprint::from).collect(),
+            },
+            VectorSearchTable::Variable { text, span } => Self::Variable {
+                text: text.clone(),
+                span: (*span).into(),
+            },
+            VectorSearchTable::Function(function) => Self::Function {
+                function: Box::new(function.as_ref().into()),
+            },
+        }
+    }
 }
 
 /// Normalized join predicate.

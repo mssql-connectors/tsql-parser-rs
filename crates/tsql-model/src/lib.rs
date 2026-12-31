@@ -1676,7 +1676,7 @@ pub enum FromSource {
         span: Span,
     },
     VectorSearch {
-        table: Name,
+        table: VectorSearchTable,
         source_alias: Option<Alias>,
         column: Name,
         similar_to: Expression,
@@ -1733,6 +1733,18 @@ impl FromSource {
             | Self::Values { span, .. } => *span,
         }
     }
+}
+
+/// `TABLE` argument of a `VECTOR_SEARCH` table source.
+///
+/// A named table keeps its one-to-four-part name, in which interior or leading
+/// parts may be empty (`db..items`), plus optional table hints written before the
+/// alias. A variable or table-valued function takes no hints.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum VectorSearchTable {
+    Named { name: Name, hints: Vec<QueryOption> },
+    Variable { text: String, span: Span },
+    Function(Box<FunctionCall>),
 }
 
 /// Distance metric selected by a `VECTOR_SEARCH` table source.

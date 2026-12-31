@@ -22,8 +22,11 @@ with a Pratt parser for the following reviewed, bounded profile:
   `OFFSET`/`FETCH`, `FOR`, and `OPTION`. `SELECT TOP ... WITH APPROXIMATE`,
   `VECTOR_SEARCH`, and its `WITH (FORCE_ANN_ONLY)` hint are version-gated SQL
   Server 2025 syntax; 2022 rejects them (ScriptDom TSql160 and SQL Server 2022
-  agree). Operands follow ScriptDom 180.154.0: `COLUMN` is a one-to-four-part
-  name, `SIMILAR_TO` is any scalar expression except a bare subquery, and
+  agree). Operands follow ScriptDom 180.154.0: `TABLE` is a one-to-four-part
+  name (empty parts such as `..items` allowed, optional hints before the alias),
+  a variable, or a function call; `COLUMN` is a one-to-four-part
+  name; `SIMILAR_TO` is any scalar expression except a bare subquery (including
+  `AI_GENERATE_EMBEDDINGS(x USE MODEL m [PARAMETERS (p)])`); and
   `TOP_N` is an unsigned integer literal up to 2147483647 (zero allowed), a
   variable, or a column reference. SQL Server 2025 build 17.0.5075.4 is
   stricter in several places; each difference is recorded in
@@ -282,7 +285,7 @@ only public CI inputs; no external implementation, source tree, service, tool,
 credential, or runtime is required by this harness. The separate CI-only SQL
 Server oracle job (below) reads the same SQL files but is not part of the
 library, its tests, or this corpus verification. The current corpus contains
-81 reviewed fixtures, including 18 original procedural fixtures, 9 focused
+88 reviewed fixtures, including 18 original procedural fixtures, 9 focused
 DDL/security fixtures, and 10 specialized-syntax fixtures split across SQL
 Server 2022 and 2025 profiles. Ten reviewed cases independently exercise
 standalone, dynamic, linked-server, parameter, return-status, INSERT/EXEC, and

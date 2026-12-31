@@ -6,7 +6,7 @@
     "expected_acceptance": "accepted",
     "generated_at_utc": "2026-12-06T00:00:00Z",
     "normalizer_revision": "public-neutral-normalizer-v7",
-    "observation_sha256": "8295aa90219079cabea64499583098460d8f4cfe96356d687f41033d5ac725dc",
+    "observation_sha256": "56e2b85ded687dc59b7bb354fa2bc44674507347645f8921b6dc614fcfc4498b",
     "profile_id": "public-neutral-v1",
     "profile_version": 7,
     "review": {
@@ -100,25 +100,29 @@
                     "start": 14
                   },
                   "table": {
-                    "parts": [
-                      {
-                        "span": {
-                          "end": 39,
-                          "start": 36
+                    "hints": [],
+                    "kind": "named",
+                    "name": {
+                      "parts": [
+                        {
+                          "span": {
+                            "end": 39,
+                            "start": 36
+                          },
+                          "text": "dbo"
                         },
-                        "text": "dbo"
-                      },
-                      {
-                        "span": {
-                          "end": 45,
-                          "start": 40
-                        },
-                        "text": "items"
+                        {
+                          "span": {
+                            "end": 45,
+                            "start": 40
+                          },
+                          "text": "items"
+                        }
+                      ],
+                      "span": {
+                        "end": 45,
+                        "start": 36
                       }
-                    ],
-                    "span": {
-                      "end": 45,
-                      "start": 36
                     }
                   },
                   "top_n": {

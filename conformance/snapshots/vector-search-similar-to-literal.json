@@ -6,7 +6,7 @@
     "expected_acceptance": "accepted",
     "generated_at_utc": "2026-12-06T00:00:00Z",
     "normalizer_revision": "public-neutral-normalizer-v7",
-    "observation_sha256": "52ccbde1db1de71104d72b989220d4e5ca3e9b3eb89f141016aee0b3cfec7f9a",
+    "observation_sha256": "58ad312d2b91d221bdcdb360049f4c2e22c47951619cc95d9abbf06c5c8c4f19",
     "profile_id": "public-neutral-v1",
     "profile_version": 7,
     "review": {
@@ -94,25 +94,29 @@
                     "start": 14
                   },
                   "table": {
-                    "parts": [
-                      {
-                        "span": {
-                          "end": 39,
-                          "start": 36
+                    "hints": [],
+                    "kind": "named",
+                    "name": {
+                      "parts": [
+                        {
+                          "span": {
+                            "end": 39,
+                            "start": 36
+                          },
+                          "text": "dbo"
                         },
-                        "text": "dbo"
-                      },
-                      {
-                        "span": {
-                          "end": 45,
-                          "start": 40
-                        },
-                        "text": "items"
+                        {
+                          "span": {
+                            "end": 45,
+                            "start": 40
+                          },
+                          "text": "items"
+                        }
+                      ],
+                      "span": {
+                        "end": 45,
+                        "start": 36
                       }
-                    ],
-                    "span": {
-                      "end": 45,
-                      "start": 36
                     }
                   },
                   "top_n": {
@@ -230,25 +234,29 @@
                     "start": 146
                   },
                   "table": {
-                    "parts": [
-                      {
-                        "span": {
-                          "end": 171,
-                          "start": 168
+                    "hints": [],
+                    "kind": "named",
+                    "name": {
+                      "parts": [
+                        {
+                          "span": {
+                            "end": 171,
+                            "start": 168
+                          },
+                          "text": "dbo"
                         },
-                        "text": "dbo"
-                      },
-                      {
-                        "span": {
-                          "end": 177,
-                          "start": 172
-                        },
-                        "text": "items"
+                        {
+                          "span": {
+                            "end": 177,
+                            "start": 172
+                          },
+                          "text": "items"
+                        }
+                      ],
+                      "span": {
+                        "end": 177,
+                        "start": 168
                       }
-                    ],
-                    "span": {
-                      "end": 177,
-                      "start": 168
                     }
                   },
                   "top_n": {

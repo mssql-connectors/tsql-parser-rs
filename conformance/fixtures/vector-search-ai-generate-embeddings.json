@@ -1,0 +1,22 @@
+{
+  "case_id": "vector-search-ai-generate-embeddings",
+  "corpus_revision": "2026.12.6",
+  "dialect": "sqlserver-2025",
+  "expected_acceptance": "accepted",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 7,
+  "provenance_classification": "hand_authored",
+  "review": {
+    "ip_review_id": "public-ip-review-v1",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "reviewers": [
+      "repository-review"
+    ],
+    "status": "approved"
+  },
+  "schema_version": 1,
+  "snapshot_file": "snapshots/vector-search-ai-generate-embeddings.json",
+  "source_sha256": "c4193f60d48d3997a2bffca317dc622b482231a89e494edb22ce32298ce19bcf",
+  "sql_file": "sql/vector-search-ai-generate-embeddings.sql"
+}

@@ -3,7 +3,8 @@ use tsql_model::{
     Alias, ApplyType, CommonTableExpression, Expression, ForClause, ForMode, FromSource,
     Identifier, JoinCondition, JoinType, Literal, LiteralKind, Name, OffsetFetch, OrderByItem,
     PivotOperator, QueryOption, SelectItem, SelectModifier, SelectStatement, SetOperand,
-    SetOperator, SortDirection, Span, TokenKind, TopClause, VectorSearchMetric, WithClause,
+    SetOperator, SortDirection, Span, TokenKind, TopClause, VectorSearchMetric, VectorSearchTable,
+    WithClause,
 };
 
 use super::validation::FunctionContext;
@@ -506,20 +507,7 @@ impl ParserState<'_> {
         let start = self.advance().span.start;
         let _ = self.expect_punctuation("(");
         self.expect_vector_search_parameter("TABLE");
-        let table = self
-            .parse_name("VECTOR_SEARCH TABLE object")
-            .unwrap_or_else(|| Name {
-                parts: Vec::new(),
-                span: self.current().span,
-            });
-        if !valid_multipart_name(&table) {
-            self.error(
-                super::INVALID_VECTOR_SEARCH_OPERAND,
-                "TABLE must be a one-to-four-part object name".to_owned(),
-                table.span,
-            );
-        }
-        let source_alias = self.parse_vector_search_alias();
+        let (table, source_alias) = self.parse_vector_search_table()?;
         let _ = self.expect_punctuation(",");
 
         self.expect_vector_search_parameter("COLUMN");
@@ -658,6 +646,75 @@ impl ParserState<'_> {
             alias,
             span,
         })
+    }
+
+    /// Parses the `TABLE` argument: an object name with optional hints, a
+    /// variable, or a table-valued function, followed by an optional alias.
+    fn parse_vector_search_table(
+        &mut self,
+    ) -> Result<(VectorSearchTable, Option<Alias>), EngineError> {
+        if self.current().kind == TokenKind::Variable && self.current().text.starts_with('@') {
+            let token = self.advance();
+            let alias = self.parse_vector_search_alias();
+            return Ok((
+                VectorSearchTable::Variable {
+                    text: token.text,
+                    span: token.span,
+                },
+                alias,
+            ));
+        }
+        let name = self.parse_vector_search_table_name();
+        if !super::validation::valid_vector_search_table_name(&name) {
+            self.error(
+                super::INVALID_VECTOR_SEARCH_OPERAND,
+                "TABLE must be a one-to-four-part object name".to_owned(),
+                name.span,
+            );
+        }
+        if self.at_punctuation("(") {
+            let Some(Expression::Function(function)) =
+                self.parse_function(name, FunctionContext::Table)?
+            else {
+                unreachable!("parse_function returns a function")
+            };
+            let alias = self.parse_vector_search_alias();
+            return Ok((VectorSearchTable::Function(Box::new(function)), alias));
+        }
+        let hints = self.parse_table_hints()?;
+        let alias = self.parse_vector_search_alias();
+        Ok((VectorSearchTable::Named { name, hints }, alias))
+    }
+
+    /// Like `parse_name`, but leading and interior parts may be empty
+    /// (`.items`, `db..items`), which `ScriptDom` accepts for `TABLE`.
+    fn parse_vector_search_table_name(&mut self) -> Name {
+        let start = self.current().span.start;
+        let mut parts = Vec::new();
+        loop {
+            if self.current().kind == TokenKind::Identifier {
+                if let Some(part) = self.take_identifier() {
+                    parts.push(part);
+                }
+            } else if self.at_punctuation(".") {
+                let at = self.current().span.start;
+                parts.push(Identifier {
+                    text: String::new(),
+                    span: Span::empty(at),
+                });
+            } else {
+                self.expected_token("VECTOR_SEARCH TABLE object", self.current().span);
+                break;
+            }
+            if self.take_punctuation(".").is_none() {
+                break;
+            }
+        }
+        let end = self.previous_span().end.max(start);
+        Name {
+            parts,
+            span: Span::new(start, end).expect("name tokens preserve order"),
+        }
     }
 
     fn expect_vector_search_parameter(&mut self, parameter: &str) {

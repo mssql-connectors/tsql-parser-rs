@@ -1,8 +1,77 @@
 use tsql_api::EngineError;
 use tsql_model::{
     BinaryOperator, Expression, FunctionCall, LiteralKind, Name, Source, Span, Token, TokenKind,
-    UnaryOperator,
+    UnaryOperator, VectorSearchTable,
 };
+
+/// A `TABLE` object name has one to four parts and ends in a real identifier;
+/// leading and interior parts may be empty (`db..items`), as in `ScriptDom`.
+pub(crate) fn valid_vector_search_table_name(name: &Name) -> bool {
+    (1..=4).contains(&name.parts.len())
+        && name.parts.last().is_some_and(|part| !part.text.is_empty())
+}
+
+pub(crate) fn valid_vector_search_table(table: &VectorSearchTable) -> bool {
+    match table {
+        VectorSearchTable::Named { name, .. } => valid_vector_search_table_name(name),
+        VectorSearchTable::Variable { text, .. } => text.starts_with('@'),
+        VectorSearchTable::Function(function) => {
+            (1..=4).contains(&function.name.parts.len())
+                && function
+                    .name
+                    .parts
+                    .last()
+                    .is_some_and(|part| !part.text.is_empty())
+        }
+    }
+}
+
+pub(crate) fn is_ai_generate_embeddings(name: &Name) -> bool {
+    name.parts.len() == 1
+        && name.parts[0]
+            .text
+            .eq_ignore_ascii_case("AI_GENERATE_EMBEDDINGS")
+}
+
+/// `AI_GENERATE_EMBEDDINGS(input USE MODEL model [PARAMETERS (parameters)])` is
+/// stored as a function whose arguments are `[input, model, parameters?]` and
+/// whose specialized tokens are the `USE MODEL [PARAMETERS]` keywords. Returns
+/// `Some(has_parameters)` for that form and `None` for an ordinary call.
+pub(crate) fn ai_generate_embeddings_form(function: &FunctionCall) -> Option<bool> {
+    (is_ai_generate_embeddings(&function.name) && !function.specialized_tokens.is_empty())
+        .then_some(function.specialized_tokens.len() == 3)
+}
+
+/// Checks the shape of an `AI_GENERATE_EMBEDDINGS ... USE MODEL` call.
+pub(crate) fn ai_generate_embeddings_error(function: &FunctionCall) -> Option<String> {
+    let has_parameters = ai_generate_embeddings_form(function)?;
+    let words: Vec<&str> = function
+        .specialized_tokens
+        .iter()
+        .map(|token| token.text.as_str())
+        .collect();
+    let model_is_name = matches!(
+        function.arguments.get(1),
+        Some(Expression::Name(name)) if name.parts.len() == 1 && !name.parts[0].text.is_empty()
+    );
+    let shape_is_valid = words.len() <= 3
+        && words
+            .first()
+            .is_some_and(|word| word.eq_ignore_ascii_case("USE"))
+        && words
+            .get(1)
+            .is_some_and(|word| word.eq_ignore_ascii_case("MODEL"))
+        && (!has_parameters || words[2].eq_ignore_ascii_case("PARAMETERS"))
+        && function.arguments.len() == 2 + usize::from(has_parameters)
+        && model_is_name
+        && !function.all
+        && !function.distinct
+        && function.over.is_none();
+    (!shape_is_valid).then(|| {
+        "AI_GENERATE_EMBEDDINGS requires `input USE MODEL model [PARAMETERS (parameters)]`"
+            .to_owned()
+    })
+}
 
 /// `SIMILAR_TO` takes any scalar expression except a bare scalar subquery or a
 /// wildcard; a parenthesized subquery is accepted, matching `ScriptDom`.
@@ -139,6 +208,9 @@ pub(crate) fn function_contract_error(
             || function.name.parts[0].text.eq_ignore_ascii_case("FREETEXT"))
     {
         return Some("full-text predicates require typed full-text syntax".to_owned());
+    }
+    if let Some(message) = ai_generate_embeddings_error(function) {
+        return Some(message);
     }
     let contract = sql_server_2025_function(&function.name)?;
     if context.is_some_and(|context| context != contract.context()) {

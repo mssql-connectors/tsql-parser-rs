@@ -84,6 +84,7 @@ fn expect_error_contains(result: Result<Corpus, EngineError>, needle: &str) {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn committed_corpus_loads_in_case_order() {
     let corpus = TempCorpus::copy_committed();
     let loaded = Corpus::load(corpus.manifest()).expect("committed corpus should be valid");
@@ -167,19 +168,26 @@ fn committed_corpus_loads_in_case_order() {
             "update-assignments",
             "update-comments-trivia",
             "update-malformed-recovery",
+            "vector-search-ai-generate-embeddings",
             "vector-search-approximate-top",
             "vector-search-force-ann-only",
             "vector-search-legacy-top-n",
+            "vector-search-malformed-ai-generate-embeddings",
             "vector-search-malformed-metric",
             "vector-search-malformed-missing-argument",
             "vector-search-malformed-negative-top-n",
             "vector-search-malformed-subquery-similar-to",
+            "vector-search-malformed-table-hint-after-alias",
             "vector-search-qualified-column",
             "vector-search-similar-to-function",
             "vector-search-similar-to-literal",
+            "vector-search-table-empty-name-part",
+            "vector-search-table-function",
+            "vector-search-table-hint",
+            "vector-search-table-variable",
         ]
     );
-    assert_eq!(loaded.verification_report().fixture_count, 81);
+    assert_eq!(loaded.verification_report().fixture_count, 88);
 }
 
 #[test]

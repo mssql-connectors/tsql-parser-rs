@@ -121,7 +121,7 @@ Status terms:
   denominator.
 - `unsupported`: explicit error/diagnostic; no fabricated AST.
 
-The committed corpus has 81 reviewed fixtures across SQL Server 2022 and 2025.
+The committed corpus has 88 reviewed fixtures across SQL Server 2022 and 2025.
 It covers the frozen framing cases, INSERT/VALUES/OUTPUT, UPDATE/DELETE/MERGE
 including invalid forms and recovery, 18 original procedural/EXEC/cursor fixtures,
 plus original query fixtures for operators, functions and
@@ -293,7 +293,7 @@ commands and durable result summaries:
 | `cargo test --workspace --all-targets --all-features` | 225 passed, zero failed/ignored |
 | `cargo test --workspace --doc --all-features` | 5 passed, zero failed/ignored |
 | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps` | Pass |
-| `cargo run --quiet -p tsql-parser-cli -- verify conformance/manifest.json` | 81 original reviewed fixtures verified, no snapshots changed |
+| `cargo run --quiet -p tsql-parser-cli -- verify conformance/manifest.json` | 88 original reviewed fixtures verified, no snapshots changed |
 | `python scripts/fuzz.py --seed 322323232 --iterations 500 --max-runtime-ms 5000 --timeout-seconds 90 --reproduction-dir target/fuzz-smoke` | Pass: 500 iterations, 2023 mutations, max input 4096 bytes, elapsed 118 ms (not a benchmark) |
 | `cargo run --quiet -p tsql-parser-cli -- parse 'WITH outer_cte AS (WITH inner_cte AS (SELECT 1 AS id) SELECT id FROM inner_cte) SELECT id FROM outer_cte;'` | Manual after-fix check: exit 1, expected nested-CTE diagnostic; before fix exit 0 |
 | `cargo run --quiet -p tsql-parser-cli -- generate 'WITH first_cte AS (SELECT 1 AS id), second_cte AS (SELECT id FROM first_cte) SELECT id FROM second_cte;'` | Exit 0, generated same sequential CTE SQL |

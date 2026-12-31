@@ -53,8 +53,8 @@ use tsql_model::{
     SpecializedStatement, SpecializedToken, Statement, SynonymDefinition, TableConstraint,
     TableDefinition, TableElement, TableOperation, ThrowStatement, Token, TopClause,
     TransactionStatement, TriggerDefinition, TryCatchStatement, TypeDefinition, UpdateStatement,
-    ViewDefinition, WaitForStatement, WhileStatement, WindowFrame, WindowFrameBound,
-    WindowSpecification, WithClause,
+    VectorSearchTable, ViewDefinition, WaitForStatement, WhileStatement, WindowFrame,
+    WindowFrameBound, WindowSpecification, WithClause,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1268,7 +1268,16 @@ fn walk_vector_search_source(visitor: &mut dyn AstVisitor, source: &FromSource) 
     else {
         unreachable!("only vector-search sources use this traversal helper");
     };
-    walk_name(visitor, table);
+    match table {
+        VectorSearchTable::Named { name, hints } => {
+            walk_name(visitor, name);
+            for hint in hints {
+                walk_query_option(visitor, hint);
+            }
+        }
+        VectorSearchTable::Variable { .. } => {}
+        VectorSearchTable::Function(function) => walk_function(visitor, function),
+    }
     if let Some(source_alias) = source_alias {
         walk_alias(visitor, source_alias);
     }
