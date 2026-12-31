@@ -148,6 +148,30 @@
         "sqlserver": { "result": "rejected", "errors": [102] }
       },
       "reason": "AT linked_server is only valid on EXECUTE ('string') AT; after a procedure call it is a syntax error (SQL Server 102 near AT, ScriptDom 46010). The parser accepts it."
+    },
+    {
+      "id": "alter-index-rebuild-compression-delay",
+      "sql": "ALTER INDEX ix ON dbo.t REBUILD WITH (COMPRESSION_DELAY = 10);",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "known-parser-gap",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "rejected", "offsets": [38] },
+        "sqlserver": { "result": "rejected", "errors": [155] }
+      },
+      "reason": "COMPRESSION_DELAY is an ALTER INDEX ... SET option, not a REBUILD option: SQL Server and ScriptDom reject it inside REBUILD WITH (...). The parser reuses its generic index-option list for REBUILD and accepts it. SET options are validated by the shared IndexSetOption list; REBUILD options are not yet restricted to the documented set."
+    },
+    {
+      "id": "alter-index-rebuild-sequential-key",
+      "sql": "ALTER INDEX ix ON dbo.t REBUILD WITH (OPTIMIZE_FOR_SEQUENTIAL_KEY = ON);",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "known-parser-gap",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "rejected", "offsets": [38] },
+        "sqlserver": { "result": "rejected", "errors": [155] }
+      },
+      "reason": "OPTIMIZE_FOR_SEQUENTIAL_KEY is an ALTER INDEX ... SET option, not a REBUILD option: SQL Server and ScriptDom reject it inside REBUILD WITH (...). The parser reuses its generic index-option list for REBUILD and accepts it."
     }
   ]
 }

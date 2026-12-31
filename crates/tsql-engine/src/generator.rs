@@ -851,46 +851,38 @@ fn render_set_index_options(action: &str, index: &IndexDefinition) -> Result<Str
             return Err(EngineError::Unsupported("invalid SET index option"));
         }
         let name = &option.words[0].text;
-        let value = match option.value.as_ref() {
-            Some(tsql_model::Expression::Name(value))
-                if option.words.len() == 1
-                    && value.parts.len() == 1
-                    && (value.parts[0].text.eq_ignore_ascii_case("ON")
-                        || value.parts[0].text.eq_ignore_ascii_case("OFF"))
-                    && [
-                        "ALLOW_ROW_LOCKS",
-                        "ALLOW_PAGE_LOCKS",
-                        "OPTIMIZE_FOR_SEQUENTIAL_KEY",
-                        "IGNORE_DUP_KEY",
-                        "STATISTICS_NORECOMPUTE",
-                    ]
-                    .iter()
-                    .any(|word| name.eq_ignore_ascii_case(word)) =>
+        let value = match (
+            tsql_model::IndexSetOption::from_name(name),
+            option.value.as_ref(),
+        ) {
+            (
+                Some(tsql_model::IndexSetOption::Switch),
+                Some(tsql_model::Expression::Name(value)),
+            ) if option.words.len() == 1
+                && value.parts.len() == 1
+                && (value.parts[0].text.eq_ignore_ascii_case("ON")
+                    || value.parts[0].text.eq_ignore_ascii_case("OFF")) =>
             {
-                value.parts[0].text.to_ascii_uppercase()
+                value.parts[0].text.clone()
             }
-            Some(tsql_model::Expression::Literal(value))
-                if name.eq_ignore_ascii_case("COMPRESSION_DELAY")
-                    && value.kind == tsql_model::LiteralKind::Number
-                    && !value.text.is_empty()
-                    && value.text.bytes().all(|byte| byte.is_ascii_digit())
-                    && (option.words.len() == 1
-                        || (option.words.len() == 2
-                            && option.words[1].text.eq_ignore_ascii_case("MINUTES"))) =>
+            (
+                Some(tsql_model::IndexSetOption::CompressionDelay),
+                Some(tsql_model::Expression::Literal(value)),
+            ) if value.kind == tsql_model::LiteralKind::Number
+                && !value.text.is_empty()
+                && value.text.bytes().all(|byte| byte.is_ascii_digit())
+                && (option.words.len() == 1
+                    || (option.words.len() == 2
+                        && tsql_model::IndexSetOption::is_delay_unit(&option.words[1].text))) =>
             {
-                format!(
-                    "{}{}",
-                    value.text,
-                    if option.words.len() == 2 {
-                        " MINUTES"
-                    } else {
-                        ""
-                    }
-                )
+                match option.words.get(1) {
+                    Some(unit) => format!("{} {}", value.text, unit.text),
+                    None => value.text.clone(),
+                }
             }
             _ => return Err(EngineError::Unsupported("invalid SET index option")),
         };
-        rendered.push(format!("{} = {value}", name.to_ascii_uppercase()));
+        rendered.push(format!("{name} = {value}"));
     }
     Ok(format!(" ({})", rendered.join(", ")))
 }

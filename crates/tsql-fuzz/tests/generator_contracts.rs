@@ -620,6 +620,14 @@ fn corpus_boolean_ast_variants_generate_canonically() {
                         }
                         variants_for_statement.push(script);
                     }
+                    // ALTER INDEX SET renders only its exact typed shape, so flipping
+                    // unique/clustered or appending options makes an invalid AST.
+                    Statement::Ddl(ddl)
+                        if matches!(
+                            &ddl.object,
+                            DdlObject::Index(index)
+                                if index.operation == Some(tsql_model::IndexOperation::Set)
+                        ) => {}
                     Statement::Ddl(_ddl) => {
                         let mut script = parsed.script.clone();
                         let Statement::Ddl(ddl) =

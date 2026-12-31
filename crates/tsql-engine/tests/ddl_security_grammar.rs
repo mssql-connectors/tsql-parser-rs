@@ -147,10 +147,26 @@ fn alter_index_set_options_have_typed_values_and_source_spans() {
         }
         assert_eq!(index.options[6].words[1].text, "minutes");
         assert_eq!(
-            HandwrittenGenerator.generate(&script, &Dialect::sql_server(version)).unwrap(),
-            "ALTER INDEX [ALL] ON [dbo].[t] SET (ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = OFF, OPTIMIZE_FOR_SEQUENTIAL_KEY = ON, IGNORE_DUP_KEY = OFF, STATISTICS_NORECOMPUTE = ON, COMPRESSION_DELAY = 0, COMPRESSION_DELAY = 17 MINUTES);"
+            HandwrittenGenerator
+                .generate(&script, &Dialect::sql_server(version))
+                .unwrap(),
+            sql
         );
     }
+}
+
+#[test]
+fn alter_index_set_accepts_singular_minute_unit() {
+    let sql = "ALTER INDEX ix ON dbo.t SET (COMPRESSION_DELAY = 1 minute);";
+    let version = SqlServerVersion::SqlServer2022;
+    let (script, diagnostics) = parse(sql, version).unwrap();
+    assert_eq!(diagnostics, []);
+    assert_eq!(
+        HandwrittenGenerator
+            .generate(&script, &Dialect::sql_server(version))
+            .unwrap(),
+        sql
+    );
 }
 
 #[test]
@@ -170,6 +186,10 @@ fn alter_index_set_rejects_malformed_and_preserves_boundaries() {
             "ALTER INDEX ix ON dbo.t SET (ALLOW_ROW_LOCKS = ON,, ALLOW_PAGE_LOCKS = OFF)",
             "ALTER INDEX ix ON dbo.t SET (COMPRESSION_DELAY = -1)",
             "ALTER INDEX ix ON dbo.t SET (COMPRESSION_DELAY = 1.5)",
+            "ALTER INDEX ix ON dbo.t SET (COMPRESSION_DELAY = 15 HOURS)",
+            "ALTER INDEX ix ON dbo.t REBUILD SET (ALLOW_ROW_LOCKS = ON)",
+            "CREATE INDEX ix ON dbo.t (c) SET (ALLOW_ROW_LOCKS = ON)",
+            "ALTER INDEX ix ON dbo.t SET (ALLOW_ROW_LOCKS = ON) SET (ALLOW_PAGE_LOCKS = ON)",
             "ALTER INDEX ix ON dbo.t SET WITH (ALLOW_ROW_LOCKS = ON)",
             "ALTER INDEX ix ON dbo.t SET INCLUDE (c) (ALLOW_ROW_LOCKS = ON)",
             "ALTER INDEX ix ON dbo.t SET (ALLOW_ROW_LOCKS = ON",

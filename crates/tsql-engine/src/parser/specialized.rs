@@ -149,7 +149,10 @@ impl ParserState<'_> {
                 tokens.len() >= 3 && (words("CREATE") || words("ALTER") || words("DROP"))
             }
             SpecializedKind::Session => {
-                tokens.len() >= 2 && words("SET") && (words("ON") || words("OFF") || words("="))
+                tokens.len() >= 2
+                    && tokens[1].text != "("
+                    && words("SET")
+                    && (words("ON") || words("OFF") || words("="))
             }
             SpecializedKind::System => tokens.len() >= 2,
             SpecializedKind::Utility => {

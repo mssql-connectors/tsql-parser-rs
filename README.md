@@ -40,8 +40,10 @@ with a Pratt parser for the following reviewed, bounded profile:
   temporal columns, schema transfer, index/filter/include/rebuild options,
   SQL Server 2022/2025 `ALTER INDEX ... SET (...)` options, and query/procedural
   object bodies. `ALTER INDEX` requires an operation. SET accepts the five
-  documented ON/OFF options and `COMPRESSION_DELAY` with an optional `MINUTES`
-  unit; numeric bounds and schema/index-type applicability are not checked.
+  documented ON/OFF options and `COMPRESSION_DELAY` with an optional
+  `MINUTE`/`MINUTES` unit; numeric bounds and schema/index-type applicability
+  are not checked. SET cannot be combined with REBUILD, WITH, INCLUDE, or WHERE
+  in one statement, matching ScriptDom and SQL Server.
 - Principals and security objects (roles, application roles, users, logins,
   certificates, symmetric/asymmetric keys), role membership, and
   `GRANT`/`DENY`/`REVOKE` permissions with object classes, column permissions,
@@ -274,9 +276,10 @@ only public CI inputs; no external implementation, source tree, service, tool,
 credential, or runtime is required by this harness. The separate CI-only SQL
 Server oracle job (below) reads the same SQL files but is not part of the
 library, its tests, or this corpus verification. The current corpus contains
-71 reviewed fixtures, including 18 original procedural fixtures, 9 focused
-DDL/security fixtures, and 10 specialized-syntax fixtures split across SQL
-Server 2022 and 2025 profiles. Ten reviewed cases independently exercise
+73 reviewed fixtures, including 18 original procedural fixtures, 9 focused
+DDL/security fixtures, 2 `ALTER INDEX ... SET` fixtures (accepted and
+malformed), and 10 specialized-syntax fixtures split across SQL Server 2022 and
+2025 profiles. Ten reviewed cases independently exercise
 standalone, dynamic, linked-server, parameter, return-status, INSERT/EXEC, and
 malformed EXECUTE forms. Corpus files are forced to
 LF by `.gitattributes` so byte spans and hashes are stable across checkouts.

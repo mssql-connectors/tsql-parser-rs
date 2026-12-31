@@ -1070,7 +1070,7 @@ pub enum TableConstraintKind {
 ///
 /// For [`IndexOperation::Set`], each option has a single name in `words`,
 /// an `ON`/`OFF` name or decimal number in `value`, and no nested options.
-/// For `COMPRESSION_DELAY`, an optional `MINUTES` token is the second word.
+/// For `COMPRESSION_DELAY`, an optional `MINUTE`/`MINUTES` token is the second word.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IndexDefinition {
     pub name: Identifier,
@@ -1242,6 +1242,45 @@ pub struct DdlOption {
     pub parenthesized: bool,
     pub nested: Vec<DdlOption>,
     pub span: Span,
+}
+
+/// Option accepted by `ALTER INDEX ... SET (...)`.
+///
+/// This is the single list of SET options shared by the parser and generator.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IndexSetOption {
+    /// `ALLOW_ROW_LOCKS`, `ALLOW_PAGE_LOCKS`, `OPTIMIZE_FOR_SEQUENTIAL_KEY`,
+    /// `IGNORE_DUP_KEY`, or `STATISTICS_NORECOMPUTE`, each `ON` or `OFF`.
+    Switch,
+    /// `COMPRESSION_DELAY`, a decimal number with an optional `MINUTE`/`MINUTES`.
+    CompressionDelay,
+}
+
+impl IndexSetOption {
+    /// Classifies an option name case-insensitively; `None` is not a SET option.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        const SWITCHES: [&str; 5] = [
+            "ALLOW_ROW_LOCKS",
+            "ALLOW_PAGE_LOCKS",
+            "OPTIMIZE_FOR_SEQUENTIAL_KEY",
+            "IGNORE_DUP_KEY",
+            "STATISTICS_NORECOMPUTE",
+        ];
+        if name.eq_ignore_ascii_case("COMPRESSION_DELAY") {
+            Some(Self::CompressionDelay)
+        } else if SWITCHES.iter().any(|word| name.eq_ignore_ascii_case(word)) {
+            Some(Self::Switch)
+        } else {
+            None
+        }
+    }
+
+    /// Returns true for the optional `COMPRESSION_DELAY` unit word.
+    #[must_use]
+    pub fn is_delay_unit(word: &str) -> bool {
+        word.eq_ignore_ascii_case("MINUTE") || word.eq_ignore_ascii_case("MINUTES")
+    }
 }
 
 /// Permission operation.

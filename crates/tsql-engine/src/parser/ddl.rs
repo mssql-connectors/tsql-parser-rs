@@ -935,17 +935,9 @@ impl ParserState<'_> {
                 }
                 break;
             };
-            let is_delay = name.text.eq_ignore_ascii_case("COMPRESSION_DELAY");
-            let is_switch = [
-                "ALLOW_ROW_LOCKS",
-                "ALLOW_PAGE_LOCKS",
-                "OPTIMIZE_FOR_SEQUENTIAL_KEY",
-                "IGNORE_DUP_KEY",
-                "STATISTICS_NORECOMPUTE",
-            ]
-            .iter()
-            .any(|word| name.text.eq_ignore_ascii_case(word));
-            if !is_delay && !is_switch {
+            let kind = tsql_model::IndexSetOption::from_name(&name.text);
+            let is_delay = kind == Some(tsql_model::IndexSetOption::CompressionDelay);
+            if kind.is_none() {
                 self.expected_token("known SET index option", name.span);
             }
             if self.take_operator("=").is_none() {
@@ -986,13 +978,18 @@ impl ParserState<'_> {
                 None
             };
             let mut words = vec![name];
-            if is_delay {
-                if let Some(token) = self.take_word("MINUTES") {
-                    words.push(Identifier {
-                        text: token.text,
-                        span: token.span,
-                    });
-                }
+            if is_delay
+                && tsql_model::IndexSetOption::is_delay_unit(&self.current().text)
+                && matches!(
+                    self.current().kind,
+                    tsql_model::TokenKind::Keyword | tsql_model::TokenKind::Identifier
+                )
+            {
+                let token = self.advance();
+                words.push(Identifier {
+                    text: token.text,
+                    span: token.span,
+                });
             }
             options.push(DdlOption {
                 words,
