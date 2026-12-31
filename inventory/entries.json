@@ -4738,7 +4738,9 @@
         "crates/tsql-engine/src/parser/procedural.rs"
       ],
       "fixture_ids": [
-        "procedural-transactions"
+        "procedural-transactions",
+        "procedural-transactions-forms",
+        "procedural-transactions-malformed"
       ],
       "test_ids": [
         "crates/tsql-engine/tests/procedural_grammar.rs::parses_transaction_waitfor_and_cursor_lifecycle"
@@ -4754,43 +4756,43 @@
   {
     "id": "transactions-advanced",
     "family": "execution-cursors-transactions",
-    "title": "Delayed durability, implicit, and isolation transaction variants",
+    "title": "Distributed, marked, delayed durability, implicit, and isolation transaction variants",
     "status": "unsupported-gap",
-    "rationale": "Distributed and marked transactions are typed; delayed durability, implicit, and isolation transaction variants are not represented and recover with a diagnostic.",
+    "rationale": "Distributed, marked, and delayed-durability transactions are typed and oracle-checked; SET TRANSACTION ISOLATION LEVEL is not yet supported and recovers with a diagnostic.",
     "assessments": [
       {
         "profile": "sql-server-2022",
         "applicability": "applicable",
         "status": "unsupported-gap",
-        "rationale": "Distributed and marked transactions are typed; delayed durability, implicit, and isolation transaction variants are not represented and recover with a diagnostic.",
+        "rationale": "Distributed, marked, and delayed-durability transactions are typed and oracle-checked; SET TRANSACTION ISOLATION LEVEL is not yet supported and recovers with a diagnostic.",
         "test_status": "passing"
       },
       {
         "profile": "sql-server-2025",
         "applicability": "applicable",
         "status": "unsupported-gap",
-        "rationale": "Distributed and marked transactions are typed; delayed durability, implicit, and isolation transaction variants are not represented and recover with a diagnostic.",
+        "rationale": "Distributed, marked, and delayed-durability transactions are typed and oracle-checked; SET TRANSACTION ISOLATION LEVEL is not yet supported and recovers with a diagnostic.",
         "test_status": "passing"
       },
       {
         "profile": "azure-sql",
         "applicability": "platform-specific",
         "status": "out-of-scope",
-        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Distributed and marked transactions are typed; delayed durability, implicit, and isolation transaction variants are not represented and recover with a diagnostic.",
+        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Distributed, marked, and delayed-durability transactions are typed and oracle-checked; SET TRANSACTION ISOLATION LEVEL is not yet supported and recovers with a diagnostic.",
         "test_status": "untested"
       },
       {
         "profile": "azure-synapse",
         "applicability": "platform-specific",
         "status": "out-of-scope",
-        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Distributed and marked transactions are typed; delayed durability, implicit, and isolation transaction variants are not represented and recover with a diagnostic.",
+        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Distributed, marked, and delayed-durability transactions are typed and oracle-checked; SET TRANSACTION ISOLATION LEVEL is not yet supported and recovers with a diagnostic.",
         "test_status": "untested"
       },
       {
         "profile": "microsoft-fabric",
         "applicability": "platform-specific",
         "status": "out-of-scope",
-        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Distributed and marked transactions are typed; delayed durability, implicit, and isolation transaction variants are not represented and recover with a diagnostic.",
+        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Distributed, marked, and delayed-durability transactions are typed and oracle-checked; SET TRANSACTION ISOLATION LEVEL is not yet supported and recovers with a diagnostic.",
         "test_status": "untested"
       }
     ],
@@ -4812,13 +4814,16 @@
       "parser_paths": [
         "crates/tsql-engine/src/parser/procedural.rs"
       ],
-      "fixture_ids": [],
-      "test_ids": [
-        "crates/tsql-engine/tests/procedural_grammar.rs::session_set_support_and_waitfor_receive_are_explicit"
+      "fixture_ids": [
+        "procedural-transactions-forms",
+        "procedural-transactions-malformed"
       ],
-      "original_sql": "COMMIT TRAN WITH (DELAYED_DURABILITY = ON);",
-      "expected_semantics": "Unrepresented transaction modifiers must recover with an explicit diagnostic until typed.",
-      "expected_diagnostic": "statement syntax is malformed or outside the current support profile",
+      "test_ids": [
+        "crates/tsql-engine/tests/procedural_grammar.rs::commit_delayed_durability_is_typed_and_round_trips"
+      ],
+      "original_sql": "SET TRANSACTION ISOLATION LEVEL SNAPSHOT;",
+      "expected_semantics": "Isolation-level SET must recover with an explicit diagnostic until typed; distributed, marked, and delayed-durability forms are accepted.",
+      "expected_diagnostic": "specialized statement syntax is malformed",
       "observed_result": "recovered",
       "test_status": "passing"
     },

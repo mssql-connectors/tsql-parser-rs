@@ -63,8 +63,8 @@ nodes, while unsupported statement families fail explicitly. Transactions suppor
 `BEGIN [DISTRIBUTED] TRAN[SACTION] [name | @var] [WITH MARK [string | @var]]`,
 and `COMMIT`/`ROLLBACK`/`SAVE` with an optional name (required for `SAVE`). Names
 follow `ScriptDom`: any non-reserved word, and `ENABLE`/`DISABLE TRIGGER` or
-`THROW` on the next statement ends a bare transaction statement. Runtime transaction semantics are not
-validated. Other transaction modifiers, WAITFOR/RECEIVE, and cursor `CURRENT OF`
+`THROW` on the next statement ends a bare transaction statement. `COMMIT [TRAN[SACTION] [name | @var]] WITH (DELAYED_DURABILITY = ON | OFF)` is typed. Runtime transaction semantics are not
+validated. Isolation-level SET, WAITFOR/RECEIVE, and cursor `CURRENT OF`
 DML targets remain outside this tranche. Standalone EXEC supports
 stored procedure names, dynamic strings/variables, optional return status,
 positional and named arguments, DEFAULT, and OUTPUT. INSERT/EXEC reuses the same
@@ -274,7 +274,7 @@ only public CI inputs; no external implementation, source tree, service, tool,
 credential, or runtime is required by this harness. The separate CI-only SQL
 Server oracle job (below) reads the same SQL files but is not part of the
 library, its tests, or this corpus verification. The current corpus contains
-71 reviewed fixtures, including 18 original procedural fixtures, 9 focused
+73 reviewed fixtures, including 20 original procedural fixtures, 9 focused
 DDL/security fixtures, and 10 specialized-syntax fixtures split across SQL
 Server 2022 and 2025 profiles. Ten reviewed cases independently exercise
 standalone, dynamic, linked-server, parameter, return-status, INSERT/EXEC, and

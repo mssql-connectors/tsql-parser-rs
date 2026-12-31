@@ -2,16 +2,16 @@ use tsql_api::{walk_script, AstVisitor, EngineError, Generator};
 use tsql_model::{
     Alias, Assignment, AssignmentOperator, Batch, BinaryOperator, ColumnDefinition, CursorAction,
     CursorOption, CursorStatement, CursorType, DdlAction, DdlObject, DdlOption, DdlStatement,
-    Declaration, DeleteStatement, Dialect, DmlTarget, ExecuteSource, ExecuteTarget, Expression,
-    FetchDirection, ForMode, FromSource, FunctionCall, InValues, IndexColumn, IndexDefinition,
-    InsertSource, InsertStatement, JoinCondition, JoinType, Literal, MergeAction, MergeMatchType,
-    MergeStatement, Name, OutputClause, PermissionStatement, PivotOperator, PrincipalKind,
-    ProcedureParameter, ProgramDefinition, ProgramKind, ProgramReturn, QueryOption, Script,
-    SelectModifier, SelectStatement, SequenceDefinition, SetOperator, SpecializedStatement,
-    SpecializedToken, Statement, TableConstraint, TableConstraintKind, TableDefinition,
-    TableElement, TableOperation, TransactionAction, TriggerDefinition, TypeDefinition,
-    UnaryOperator, UpdateStatement, ViewDefinition, WaitForKind, WindowFrameBound,
-    WindowFrameDirection, WindowFrameUnit, WindowSpecification, WithClause,
+    Declaration, DelayedDurability, DeleteStatement, Dialect, DmlTarget, ExecuteSource,
+    ExecuteTarget, Expression, FetchDirection, ForMode, FromSource, FunctionCall, InValues,
+    IndexColumn, IndexDefinition, InsertSource, InsertStatement, JoinCondition, JoinType, Literal,
+    MergeAction, MergeMatchType, MergeStatement, Name, OutputClause, PermissionStatement,
+    PivotOperator, PrincipalKind, ProcedureParameter, ProgramDefinition, ProgramKind,
+    ProgramReturn, QueryOption, Script, SelectModifier, SelectStatement, SequenceDefinition,
+    SetOperator, SpecializedStatement, SpecializedToken, Statement, TableConstraint,
+    TableConstraintKind, TableDefinition, TableElement, TableOperation, TransactionAction,
+    TriggerDefinition, TypeDefinition, UnaryOperator, UpdateStatement, ViewDefinition, WaitForKind,
+    WindowFrameBound, WindowFrameDirection, WindowFrameUnit, WindowSpecification, WithClause,
 };
 
 use crate::parser::validation::{expression_context_error, ExpressionContext, FunctionContext};
@@ -298,6 +298,8 @@ fn render_statement(statement: &Statement) -> Result<String, EngineError> {
         Statement::Transaction(statement) => {
             if ((statement.distributed || statement.mark.is_some())
                 && statement.action != TransactionAction::Begin)
+                || (statement.delayed_durability.is_some()
+                    && statement.action != TransactionAction::Commit)
                 || (statement.action == TransactionAction::Save && statement.name.is_none())
                 || statement
                     .mark
@@ -338,6 +340,15 @@ fn render_statement(statement: &Statement) -> Result<String, EngineError> {
                     output.push(' ');
                     output.push_str(&render_expression(description, 0)?);
                 }
+            }
+            if let Some(mode) = statement.delayed_durability {
+                output.push_str(" WITH (DELAYED_DURABILITY = ");
+                output.push_str(if mode == DelayedDurability::On {
+                    "ON"
+                } else {
+                    "OFF"
+                });
+                output.push(')');
             }
             Ok(output)
         }

@@ -3,8 +3,8 @@ use tsql_differential::StatementFingerprint;
 use tsql_engine::{HandwrittenGenerator, HandwrittenParser};
 use tsql_lexer::TsqlLexer;
 use tsql_model::{
-    CursorAction, CursorStatement, Declaration, Dialect, ExecuteTarget, FetchDirection, Source,
-    SqlServerVersion, Statement, TransactionAction,
+    CursorAction, CursorStatement, Declaration, DelayedDurability, Dialect, ExecuteTarget,
+    FetchDirection, Source, SqlServerVersion, Statement, TransactionAction,
 };
 
 fn parse(
@@ -863,5 +863,50 @@ fn reviewed_batch_corpus_has_independent_framing_expectations() {
             script.batches[1].statements[0],
             Statement::Print(_)
         ));
+    }
+}
+
+#[test]
+fn commit_delayed_durability_is_typed_and_round_trips() {
+    for (sql, expected) in [
+        (
+            "COMMIT TRAN WITH (DELAYED_DURABILITY = ON);",
+            DelayedDurability::On,
+        ),
+        (
+            "COMMIT TRANSACTION t1 WITH (DELAYED_DURABILITY = OFF);",
+            DelayedDurability::Off,
+        ),
+        (
+            "commit tran @t with(delayed_durability=on)",
+            DelayedDurability::On,
+        ),
+        (
+            "COMMIT WITH (DELAYED_DURABILITY = OFF);",
+            DelayedDurability::Off,
+        ),
+    ] {
+        let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2022);
+        assert_eq!(diagnostics, [], "{sql}");
+        let Statement::Transaction(transaction) = &script.batches[0].statements[0] else {
+            panic!("{sql}: expected transaction");
+        };
+        assert_eq!(transaction.delayed_durability, Some(expected), "{sql}");
+        assert_round_trip(sql);
+    }
+    for sql in [
+        "COMMIT TRAN WITH (DELAYED_DURABILITY = MAYBE);",
+        "COMMIT TRAN WITH (DELAYED_DURABILITY = 1);",
+        "COMMIT TRAN WITH (DELAYED_DURABILITY = ON, X = 1);",
+        "COMMIT TRAN WITH DELAYED_DURABILITY = ON;",
+        "COMMIT TRAN WITH ();",
+        "COMMIT TRAN WITH (DELAYED_DURABILITY = ON) WITH (DELAYED_DURABILITY = OFF);",
+        "ROLLBACK WORK WITH (DELAYED_DURABILITY = ON);",
+        "ROLLBACK TRAN WITH (DELAYED_DURABILITY = ON);",
+        "SAVE TRAN sp WITH (DELAYED_DURABILITY = ON);",
+        "BEGIN TRAN WITH (DELAYED_DURABILITY = ON);",
+    ] {
+        let (_, diagnostics) = parse(sql, SqlServerVersion::SqlServer2022);
+        assert!(!diagnostics.is_empty(), "{sql} must be rejected");
     }
 }

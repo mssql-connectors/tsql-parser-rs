@@ -580,6 +580,9 @@ fn corpus_boolean_ast_variants_generate_canonically() {
                             TransactionAction::Begin => TransactionAction::Commit,
                             _ => TransactionAction::Begin,
                         };
+                        transaction.distributed = false;
+                        transaction.mark = None;
+                        transaction.delayed_durability = None;
                         transaction.name = transaction.name.take().or_else(|| {
                             Some(Identifier {
                                 text: "work".to_owned(),

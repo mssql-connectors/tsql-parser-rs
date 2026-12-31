@@ -1177,6 +1177,8 @@ pub enum StatementFingerprint {
         distributed: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mark: Option<TransactionMarkFingerprint>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        delayed_durability: Option<String>,
         span: SpanFingerprint,
     },
     WaitFor {
@@ -1433,6 +1435,7 @@ impl From<&Statement> for StatementFingerprint {
                         description: mark.description.as_ref().map(ExpressionFingerprint::from),
                         span: mark.span.into(),
                     }),
+                delayed_durability: statement.delayed_durability.map(|mode| format!("{mode:?}")),
                 span: statement.span.into(),
             },
             Statement::WaitFor(statement) => Self::WaitFor {

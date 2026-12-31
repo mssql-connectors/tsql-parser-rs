@@ -138,6 +138,8 @@ fn committed_corpus_loads_in_case_order() {
             "procedural-malformed-recovery",
             "procedural-nesting-comments",
             "procedural-transactions",
+            "procedural-transactions-forms",
+            "procedural-transactions-malformed",
             "procedural-try-catch",
             "procedural-variables",
             "procedural-waitfor-goto",
@@ -169,7 +171,7 @@ fn committed_corpus_loads_in_case_order() {
             "update-malformed-recovery",
         ]
     );
-    assert_eq!(loaded.verification_report().fixture_count, 71);
+    assert_eq!(loaded.verification_report().fixture_count, 73);
 }
 
 #[test]
