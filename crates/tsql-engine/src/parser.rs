@@ -25,14 +25,13 @@ pub(super) const INVALID_FULL_TEXT_OPERAND: &str = "PARSER_INVALID_FULL_TEXT_OPE
 /// and 1015 (parentheses) levels, and `ScriptDom` has no semantic limit. This is
 /// a resource ceiling several times above both, not a language rule.
 pub(super) const MAX_EXPRESSION_NESTING: usize = 4096;
-/// Nested expression levels parsed per stack segment; must be a power of two.
-pub(super) const EXPRESSION_STACK_SEGMENT: usize = 8;
-/// Stack bytes for each segment, several times the measured debug-build frames.
-pub(super) const EXPRESSION_STACK_BYTES: usize = 4 * 1024 * 1024;
-/// Expressions shorter than this many tokens are validated on the caller's stack.
-pub(super) const INLINE_VALIDATION_TOKENS: usize = 128;
-pub(super) const VALIDATION_STACK_BYTES_PER_TOKEN: usize = 4096;
-
+/// Maximum nested subqueries (scalar, `EXISTS`, `IN`).
+///
+/// SQL Server accepts at most 168 nested scalar subqueries and `ScriptDom`
+/// overflows its own 8 MiB stack near 1884. Subquery trees are traversed by
+/// visitors that cannot move across threads, so this ceiling keeps those
+/// traversals within a 2 MiB stack.
+pub(super) const MAX_SUBQUERY_NESTING: usize = 1024;
 #[derive(Clone, Copy, Debug, Default)]
 /// Handwritten Pratt-style parser for the workspace's declared T-SQL profile.
 ///
@@ -94,6 +93,7 @@ pub(super) struct ParserState<'a> {
     pub(super) position: usize,
     pub(super) diagnostics: Vec<Diagnostic>,
     expression_depth: usize,
+    subquery_depth: usize,
 }
 
 impl<'a> ParserState<'a> {
@@ -120,6 +120,7 @@ impl<'a> ParserState<'a> {
             position: 0,
             diagnostics,
             expression_depth: 0,
+            subquery_depth: 0,
         }
     }
 

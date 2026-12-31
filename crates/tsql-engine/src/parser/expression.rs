@@ -11,51 +11,7 @@ use super::validation::{
     expression_context_error, function_children_context_error, function_contract_error,
     sql_server_2025_function, ExpressionContext, FunctionContext,
 };
-use super::{
-    ParserState, EXPECTED_EXPRESSION, EXPRESSION_STACK_BYTES, EXPRESSION_STACK_SEGMENT,
-    INLINE_VALIDATION_TOKENS, MAX_EXPRESSION_NESTING, VALIDATION_STACK_BYTES_PER_TOKEN,
-};
-
-// Validation recurses once per AST level and an AST level consumes at least one
-// token, so a stack proportional to the token count always suffices.
-fn run_with_stack_for_tokens<T: Send>(
-    tokens: usize,
-    work: impl FnOnce() -> T + Send,
-) -> Result<T, EngineError> {
-    if tokens < INLINE_VALIDATION_TOKENS {
-        return Ok(work());
-    }
-    let stack = tokens
-        .saturating_mul(VALIDATION_STACK_BYTES_PER_TOKEN)
-        .max(EXPRESSION_STACK_BYTES);
-    std::thread::scope(|scope| {
-        match std::thread::Builder::new()
-            .name("tsql-expression-validation".to_owned())
-            .stack_size(stack)
-            .spawn_scoped(scope, move || {
-                let result = work();
-                #[cfg(test)]
-                let visits = super::validation::context_validation_visits();
-                #[cfg(not(test))]
-                let visits = 0;
-                (result, visits)
-            }) {
-            Ok(worker) => {
-                let (result, visits) = worker
-                    .join()
-                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-                #[cfg(test)]
-                super::validation::add_context_validation_visits(visits);
-                #[cfg(not(test))]
-                let _ = visits;
-                Ok(result)
-            }
-            Err(error) => Err(EngineError::InvalidInput(format!(
-                "cannot allocate validation stack for large expression: {error}"
-            ))),
-        }
-    })
-}
+use super::{ParserState, EXPECTED_EXPRESSION, MAX_EXPRESSION_NESTING};
 
 impl ParserState<'_> {
     pub(super) fn parse_expression(
@@ -70,35 +26,11 @@ impl ParserState<'_> {
         }
 
         self.expression_depth += 1;
-        let result = if self.expression_depth & (EXPRESSION_STACK_SEGMENT - 1) == 0 {
-            self.parse_expression_on_new_stack(minimum_precedence)
-        } else {
-            self.parse_expression_inner(minimum_precedence)
-        };
+        let result =
+            tsql_model::stack::try_guarded(|| self.parse_expression_inner(minimum_precedence))
+                .unwrap_or_else(|error| Err(EngineError::InvalidInput(error.to_string())));
         self.expression_depth -= 1;
         result
-    }
-
-    // Continue on a fresh stack so nesting depth is bounded by the explicit
-    // limit rather than by the caller's thread stack size.
-    fn parse_expression_on_new_stack(
-        &mut self,
-        minimum_precedence: u8,
-    ) -> Result<Option<Expression>, EngineError> {
-        std::thread::scope(|scope| {
-            let worker = std::thread::Builder::new()
-                .name("tsql-expression-parser".to_owned())
-                .stack_size(EXPRESSION_STACK_BYTES)
-                .spawn_scoped(scope, || self.parse_expression_inner(minimum_precedence));
-            match worker {
-                Ok(worker) => worker
-                    .join()
-                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
-                Err(error) => Err(EngineError::InvalidInput(format!(
-                    "cannot allocate parser stack for nested expression: {error}"
-                ))),
-            }
-        })
     }
 
     fn parse_expression_inner(
@@ -162,14 +94,9 @@ impl ParserState<'_> {
         minimum_precedence: u8,
         context: ExpressionContext,
     ) -> Result<Option<Expression>, EngineError> {
-        let first_token = self.position;
         let expression = self.parse_expression(minimum_precedence)?;
         if let Some(expression) = &expression {
-            let tokens = self.position.saturating_sub(first_token);
-            let error = run_with_stack_for_tokens(tokens, || {
-                expression_context_error(expression, context)
-            })?;
-            if let Some(error) = error {
+            if let Some(error) = expression_context_error(expression, context) {
                 self.error(error.code, error.message, expression.span());
             }
         }
@@ -840,7 +767,7 @@ impl ParserState<'_> {
             function.over = Some(Box::new(self.parse_window_specification()?));
             function.span.end = function.over.as_ref().expect("OVER parsed").span.end;
         }
-        self.validate_function_children(&function, context)?;
+        self.validate_function_children(&function, context);
         if function.span.start > function.name.span.start {
             function.span.start = function.name.span.start;
         }
@@ -925,28 +852,15 @@ impl ParserState<'_> {
         })))
     }
 
-    fn validate_function_children(
-        &mut self,
-        function: &FunctionCall,
-        context: FunctionContext,
-    ) -> Result<(), EngineError> {
+    fn validate_function_children(&mut self, function: &FunctionCall, context: FunctionContext) {
         if let Some(message) = function_contract_error(function, Some(context)) {
             self.error(super::EXPECTED_TOKEN, message, function.span);
         }
         if context == FunctionContext::Table {
-            let tokens = self
-                .tokens
-                .partition_point(|token| token.span.start < function.span.end)
-                - self
-                    .tokens
-                    .partition_point(|token| token.span.start < function.span.start);
-            let error =
-                run_with_stack_for_tokens(tokens, || function_children_context_error(function))?;
-            if let Some(error) = error {
+            if let Some(error) = function_children_context_error(function) {
                 self.error(error.code, error.message, function.span);
             }
         }
-        Ok(())
     }
 
     fn parse_window_specification(&mut self) -> Result<WindowSpecification, EngineError> {

@@ -313,6 +313,19 @@ fn parses_unary_parenthesized_and_logical_expressions() {
 }
 
 #[test]
+fn subquery_nesting_is_bounded_with_an_explicit_error() {
+    let nested =
+        |depth: usize| format!("SELECT {}1{}", "(SELECT ".repeat(depth), ")".repeat(depth));
+    let output = parse_text(&nested(super::MAX_SUBQUERY_NESTING));
+    assert_eq!(output.diagnostics, []);
+    assert!(matches!(
+        parse_text_result(&nested(super::MAX_SUBQUERY_NESTING + 1)),
+        Err(EngineError::InvalidInput(message))
+            if message.starts_with("subquery nesting limit exceeded (maximum depth 1024) at byte ")
+    ));
+}
+
+#[test]
 fn recursive_expression_nesting_is_bounded_only_by_the_resource_ceiling() {
     for depth in [
         super::MAX_EXPRESSION_NESTING - 1,
