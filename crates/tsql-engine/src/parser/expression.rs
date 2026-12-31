@@ -248,7 +248,7 @@ impl ParserState<'_> {
         }
 
         self.expected_expression(token.span);
-        if !Self::starts_clause(&token) && token.text != "," && token.text != ";" {
+        if !Self::starts_clause(&token) && !matches!(token.text.as_str(), "," | ";" | ")") {
             self.advance();
         }
         Ok(None)
@@ -1169,7 +1169,7 @@ impl ParserState<'_> {
         }
     }
 
-    fn starts_clause(token: &Token) -> bool {
+    pub(super) fn starts_clause(token: &Token) -> bool {
         [
             "FROM",
             "WHERE",

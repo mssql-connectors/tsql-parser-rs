@@ -156,6 +156,164 @@
         "sqlserver": { "result": "rejected", "errors": [191] }
       },
       "reason": "84 nested EXISTS predicates: SQL Server 2022 and 2025 reject more than 83 levels (error 191). ScriptDom accepts 2,735 levels on its default stack; the parser follows ScriptDom up to its resource ceiling."
+    },
+    {
+      "id": "offset-top-same-scope",
+      "sql": "SELECT TOP 1 x FROM t ORDER BY x OFFSET 0 ROWS;",
+      "dialects": [
+        "sqlserver-2022",
+        "sqlserver-2025"
+      ],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": {
+          "result": "accepted"
+        },
+        "scriptdom": {
+          "result": "accepted"
+        },
+        "sqlserver": {
+          "result": "rejected",
+          "errors": [
+            10741
+          ]
+        }
+      },
+      "reason": "TOP with OFFSET in the same query scope is accepted by ScriptDom but rejected by SQL Server with error 10741 (a semantic check that PARSEONLY still runs). The owner rule is to follow ScriptDom when the oracles disagree, so the parser accepts it; a TOP in a set operand with an outer ORDER BY ... OFFSET is valid on all three and is not listed."
+    },
+    {
+      "id": "offset-missing-count-reads-rows-as-name",
+      "sql": "SELECT x FROM t ORDER BY x OFFSET ROWS;",
+      "dialects": [
+        "sqlserver-2022",
+        "sqlserver-2025"
+      ],
+      "category": "recovery-contract",
+      "expected": {
+        "parser": {
+          "result": "rejected",
+          "offsets": [
+            34
+          ],
+          "statements": [
+            "Select"
+          ]
+        },
+        "scriptdom": {
+          "result": "rejected",
+          "offsets": [
+            38
+          ],
+          "statements": 0
+        },
+        "sqlserver": {
+          "result": "rejected",
+          "errors": [
+            102
+          ]
+        }
+      },
+      "reason": "All three reject OFFSET ROWS with no count. ScriptDom reads ROWS as a column name and reports the missing ROW or ROWS at the semicolon; the lexer reserves ROWS, so the parser reports the expected count at ROWS and keeps the recovered Select. The owner chose to keep the recovery contract."
+    },
+    {
+      "id": "fetch-missing-count-reads-rows-as-name",
+      "sql": "SELECT x FROM t ORDER BY x OFFSET 1 ROWS FETCH NEXT ROWS ONLY;",
+      "dialects": [
+        "sqlserver-2022",
+        "sqlserver-2025"
+      ],
+      "category": "recovery-contract",
+      "expected": {
+        "parser": {
+          "result": "rejected",
+          "offsets": [
+            52
+          ],
+          "statements": [
+            "Select"
+          ]
+        },
+        "scriptdom": {
+          "result": "rejected",
+          "offsets": [
+            61
+          ],
+          "statements": 0
+        },
+        "sqlserver": {
+          "result": "rejected",
+          "errors": [
+            102
+          ]
+        }
+      },
+      "reason": "All three reject FETCH NEXT ROWS ONLY with no count. ScriptDom reads ROWS as a column name and fails at ONLY; the lexer reserves ROWS, so the parser reports the missing count at ROWS and keeps the recovered Select. The owner chose to keep the recovery contract."
+    },
+    {
+      "id": "fetch-without-offset-2022",
+      "sql": "SELECT x FROM t ORDER BY x FETCH NEXT 5 ROWS ONLY;",
+      "dialects": [
+        "sqlserver-2022"
+      ],
+      "category": "recovery-contract",
+      "expected": {
+        "parser": {
+          "result": "rejected",
+          "offsets": [
+            27
+          ],
+          "statements": [
+            "Select",
+            "Error"
+          ]
+        },
+        "scriptdom": {
+          "result": "rejected",
+          "offsets": [
+            33
+          ],
+          "statements": 1
+        },
+        "sqlserver": {
+          "result": "rejected",
+          "errors": [
+            153
+          ]
+        }
+      },
+      "reason": "All three reject FETCH without OFFSET. ScriptDom starts a cursor FETCH statement at FETCH and fails at NEXT; the parser reports FETCH itself and keeps the Select plus an Error statement."
+    },
+    {
+      "id": "fetch-without-offset-2025",
+      "sql": "SELECT x FROM t ORDER BY x FETCH NEXT 5 ROWS ONLY;",
+      "dialects": [
+        "sqlserver-2025"
+      ],
+      "category": "intentional-parser-limitation",
+      "expected": {
+        "parser": {
+          "result": "rejected",
+          "offsets": [
+            27
+          ],
+          "statements": [
+            "Select",
+            "Error"
+          ]
+        },
+        "scriptdom": {
+          "result": "accepted",
+          "offsets": [],
+          "statements": 1
+        },
+        "sqlserver": {
+          "result": "rejected",
+          "errors": [
+            153
+          ]
+        }
+      },
+      "reason": "ScriptDom 180.154.0 TSql170 accepts FETCH without OFFSET, but SQL Server 2025 rejects it (error 153) and the Select AST requires an OFFSET count, so the parser rejects it with the server and the 2022 ScriptDom parser. Revisit when the pinned ScriptDom matches the server."
     }
   ]
 }

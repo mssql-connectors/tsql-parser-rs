@@ -185,13 +185,14 @@ impl ParserState<'_> {
 
         let (order_by, offset_fetch, for_clause, option) = if include_query_tail {
             let mut order_by = Vec::new();
-            if self.take_keyword("ORDER").is_some() {
+            let has_order_by = self.take_keyword("ORDER").is_some();
+            if has_order_by {
                 let _ = self.expect_keyword("BY");
                 self.parse_order_by_list(&mut order_by)?;
             }
             (
                 order_by,
-                self.parse_offset_fetch()?,
+                self.parse_offset_fetch(has_order_by)?,
                 self.parse_for_clause()?,
                 if include_option {
                     self.parse_option_clause()?
@@ -721,19 +722,29 @@ impl ParserState<'_> {
         Ok(())
     }
 
-    fn parse_offset_fetch(&mut self) -> Result<Option<OffsetFetch>, EngineError> {
+    fn parse_offset_fetch(
+        &mut self,
+        has_order_by: bool,
+    ) -> Result<Option<OffsetFetch>, EngineError> {
         let Some(offset_token) = self.take_keyword("OFFSET") else {
             return Ok(None);
         };
-        let offset = self.parse_scalar_expression(0)?.unwrap_or_else(|| {
-            Expression::Literal(Literal {
-                kind: LiteralKind::Number,
-                text: "0".to_owned(),
-                span: self.current().span,
-            })
-        });
-        if self.take_keyword("ROWS").is_none() {
-            let _ = self.expect_keyword("ROW");
+        if !has_order_by {
+            self.expected_token("ORDER BY before OFFSET", offset_token.span);
+        }
+        // ScriptDom reports a missing count at OFFSET itself and treats ROW/ROWS as a
+        // column name, so recovery stays local: the shared expression recovery only
+        // runs when a count can start, and one malformed count reports one error.
+        let before = self.diagnostics.len();
+        let offset = if self.at_count_boundary() {
+            self.expected_expression(offset_token.span);
+            None
+        } else {
+            self.parse_scalar_expression(0)?
+        };
+        let clean = self.diagnostics.len() == before;
+        if self.take_keyword("ROWS").is_none() && self.take_keyword("ROW").is_none() && clean {
+            self.expected_token("ROW", self.current().span);
         }
         let mut fetch_rows = false;
         let fetch = if self.take_keyword("FETCH").is_some() {
@@ -743,16 +754,21 @@ impl ParserState<'_> {
                 let _ = self.expect_keyword("NEXT");
                 false
             };
-            let expression = self.parse_scalar_expression(0)?;
+            let before = self.diagnostics.len();
+            let expression = if self.at_count_boundary() {
+                self.expected_expression(self.previous_span());
+                None
+            } else {
+                self.parse_scalar_expression(0)?
+            };
+            let clean = self.diagnostics.len() == before;
             if self.take_keyword("ROWS").is_some() {
                 fetch_rows = true;
-            } else {
-                let _ = self.expect_keyword("ROW");
+            } else if self.take_keyword("ROW").is_none() && clean {
+                self.expected_token("ROW", self.current().span);
             }
-            if self.take_keyword("ONLY").is_some() {
-                // `ONLY` is currently the only supported fetch terminator.
-            } else {
-                let _ = self.expect_keyword("ONLY");
+            if self.take_keyword("ONLY").is_none() && clean {
+                self.expected_token("ONLY", self.current().span);
             }
             Some((expression, first))
         } else {
@@ -761,7 +777,7 @@ impl ParserState<'_> {
         let end = self.previous_span().end;
         let first = fetch.as_ref().is_some_and(|value| value.1);
         let fetch = fetch.and_then(|value| value.0);
-        Ok(Some(OffsetFetch {
+        Ok(offset.map(|offset| OffsetFetch {
             offset,
             fetch,
             first,
@@ -769,6 +785,14 @@ impl ParserState<'_> {
             span: Span::new(offset_token.span.start, end)
                 .expect("OFFSET/FETCH tokens preserve order"),
         }))
+    }
+
+    fn at_count_boundary(&self) -> bool {
+        let token = self.current();
+        token.kind == TokenKind::Eof
+            || self.is_go_separator()
+            || matches!(token.text.as_str(), ";" | "," | ")")
+            || Self::starts_clause(token)
     }
 
     fn parse_for_clause(&mut self) -> Result<Option<ForClause>, EngineError> {
