@@ -20,9 +20,18 @@ pub(super) const UNCONSUMED_INPUT: &str = "PARSER_UNCONSUMED_INPUT";
 pub(super) const INVALID_EXPRESSION_CONTEXT: &str = "PARSER_INVALID_EXPRESSION_CONTEXT";
 pub(super) const INVALID_FULL_TEXT_OPERAND: &str = "PARSER_INVALID_FULL_TEXT_OPERAND";
 /// Maximum recursive expression parses beyond the initial expression.
-// Scalar subqueries retain SELECT parser frames in addition to expression frames.
-// Keep the shared budget safe on the default Rust test-thread stack in debug builds.
-pub(super) const MAX_EXPRESSION_NESTING: usize = 16;
+///
+/// Live SQL Server 2022 and 2025 reject nesting between roughly 83 (`EXISTS`)
+/// and 1015 (parentheses) levels, and `ScriptDom` has no semantic limit. This is
+/// a resource ceiling several times above both, not a language rule.
+pub(super) const MAX_EXPRESSION_NESTING: usize = 4096;
+/// Nested expression levels parsed per stack segment.
+pub(super) const EXPRESSION_STACK_SEGMENT: usize = 8;
+/// Stack bytes for each segment, several times the measured debug-build frames.
+pub(super) const EXPRESSION_STACK_BYTES: usize = 4 * 1024 * 1024;
+/// Expressions shorter than this many tokens are validated on the caller's stack.
+pub(super) const INLINE_VALIDATION_TOKENS: usize = 128;
+pub(super) const VALIDATION_STACK_BYTES_PER_TOKEN: usize = 4096;
 
 #[derive(Clone, Copy, Debug, Default)]
 /// Handwritten Pratt-style parser for the workspace's declared T-SQL profile.

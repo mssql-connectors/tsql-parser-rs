@@ -130,13 +130,23 @@ errors and explicit unsupported behavior return `EngineError`. Inspect
 half-open UTF-8 byte offsets, while lexer tokens retain exact spelling and all
 leading whitespace/comments.
 
-Expression parsing allows up to 16 recursive expression parses beyond the
-initial call. Deeper expressions return `EngineError::InvalidInput` with the
-current byte position instead of producing a partial AST. This shared budget
-includes expressions inside scalar subqueries, whose SELECT parser frames use
-more stack than parentheses or function calls. The former limit of 64 was unsafe
-on ordinary Rust test threads in debug builds. Child-process regression tests
-exercise the limit without increasing the test-thread stack size.
+Expression nesting is not limited to SQL Server's thresholds. Live SQL Server
+2022 and 2025 reject parentheses beyond 1015 levels, function calls beyond 1013,
+`CAST` beyond 1011, `NOT` beyond 1006, scalar subqueries beyond 168 and
+`EXISTS` beyond 83 (error 191), `CASE` (including `IIF`, `CHOOSE`, `COALESCE`)
+beyond 10 (error 125), and operator chains beyond about 27,000 (error 8631).
+Microsoft `ScriptDom` enforces none of these, so the parser follows it: it
+accepts up to 4096 recursive expression parses beyond the initial call and
+longer operator chains. Deeper input returns `EngineError::InvalidInput` with the
+current byte position instead of a partial AST. The ceiling is a resource guard
+above every SQL Server threshold, not a language rule. Nested expression parsing
+continues on scoped threads with their own stacks every eight levels, and
+validation of long expressions runs on a stack sized to the token count, so
+parsing does not depend on the caller's stack size. The AST itself is still
+dropped, cloned, compared, walked and generated recursively; on a default 2 MiB
+debug-build thread, dropping a 20,000-operator chain is safe but about 27,000 is
+not, and generating about 1,000 nested parentheses overflows. Child-process
+regression tests parse at and beyond the SQL Server limits on a default stack.
 
 For source-preserving lexical access, call `TsqlLexer::lex`; for a custom
 pipeline, use `TsqlParser::with_plugins` or `with_stages`. The

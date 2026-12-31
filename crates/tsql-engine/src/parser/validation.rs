@@ -221,6 +221,11 @@ pub(crate) fn context_validation_visits() -> usize {
     CONTEXT_VALIDATION_VISITS.with(Cell::get)
 }
 
+#[cfg(test)]
+pub(crate) fn add_context_validation_visits(count: usize) {
+    CONTEXT_VALIDATION_VISITS.with(|visits| visits.set(visits.get().saturating_add(count)));
+}
+
 pub(crate) fn function_argument_context(name: &Name, index: usize) -> ExpressionContext {
     if index == 0 && name.parts.len() == 1 && name.parts[0].text.eq_ignore_ascii_case("IIF") {
         ExpressionContext::Predicate

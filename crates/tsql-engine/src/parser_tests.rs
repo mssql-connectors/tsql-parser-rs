@@ -9,7 +9,7 @@ use super::{HandwrittenParser, ParserState};
 
 #[test]
 fn nested_function_context_validation_is_linear_during_parsing() {
-    for depth in [4, 8, 16] {
+    for depth in [8, 16, 32] {
         let sql = format!("SELECT {}1{}", "ABS(".repeat(depth), ")".repeat(depth));
         assert_single_validation_boundary(&sql);
     }
@@ -33,7 +33,7 @@ fn nested_function_context_validation_is_linear_during_parsing() {
 
 #[test]
 fn composite_child_context_validation_matches_ast_node_count() {
-    for depth in [2, 4, 8] {
+    for depth in [8, 16, 32] {
         let casts = format!(
             "SELECT {}1{}",
             "CAST(".repeat(depth),
@@ -65,7 +65,7 @@ fn composite_child_context_validation_matches_ast_node_count() {
 
 #[test]
 fn postfix_window_and_type_children_use_the_enclosing_validation_boundary() {
-    for depth in [2, 4, 8] {
+    for depth in [8, 16, 32] {
         let postfix = format!(
             "SELECT {} COLLATE Latin1_General_CI_AS AT TIME ZONE 'UTC'",
             nested_abs("stamp", depth)
@@ -313,14 +313,14 @@ fn parses_unary_parenthesized_and_logical_expressions() {
 }
 
 #[test]
-fn recursive_expression_nesting_is_bounded() {
+fn recursive_expression_nesting_is_bounded_only_by_the_resource_ceiling() {
     for depth in [
         super::MAX_EXPRESSION_NESTING - 1,
         super::MAX_EXPRESSION_NESTING,
     ] {
         let sql = format!("SELECT {}1{}", "(".repeat(depth), ")".repeat(depth));
         let output = parse_text(&sql);
-        assert_eq!(output.diagnostics, [], "{sql}");
+        assert_eq!(output.diagnostics, [], "{depth}");
         let expression = &select(&output).items[0].expression;
         assert_eq!(
             expression.span(),
@@ -333,7 +333,7 @@ fn recursive_expression_nesting_is_bounded() {
             actual_depth += 1;
             nested = expression;
         }
-        assert_eq!(actual_depth, depth, "{sql}");
+        assert_eq!(actual_depth, depth);
     }
 
     for sql in [
@@ -342,19 +342,36 @@ fn recursive_expression_nesting_is_bounded() {
             "(".repeat(super::MAX_EXPRESSION_NESTING + 1),
             ")".repeat(super::MAX_EXPRESSION_NESTING + 1)
         ),
-        format!("SELECT {}1 +", "(".repeat(128)),
+        format!(
+            "SELECT {}1 +",
+            "(".repeat(super::MAX_EXPRESSION_NESTING * 2)
+        ),
     ] {
         let first = parse_text_result(&sql);
         let second = parse_text_result(&sql);
-        assert_eq!(first, second, "{sql}");
+        assert_eq!(first, second);
         assert!(
             matches!(
                 first,
                 Err(EngineError::InvalidInput(message))
                     if message.starts_with("expression nesting limit exceeded")
             ),
-            "{sql}"
+            "{}",
+            &sql[..32]
         );
+    }
+}
+
+#[test]
+fn case_nesting_is_not_limited_to_sql_server_level_ten() {
+    // SQL Server rejects level 11 (error 125) but ScriptDom accepts it.
+    for depth in [10, 11, 64] {
+        let sql = format!(
+            "SELECT {}1{}",
+            "CASE WHEN 1 = 1 THEN ".repeat(depth),
+            " END".repeat(depth)
+        );
+        assert_eq!(parse_text(&sql).diagnostics, [], "{depth}");
     }
 }
 
