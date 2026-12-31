@@ -121,9 +121,9 @@ Status terms:
   denominator.
 - `unsupported`: explicit error/diagnostic; no fabricated AST.
 
-The committed corpus has 71 reviewed fixtures across SQL Server 2022 and 2025.
+The committed corpus has 73 reviewed fixtures across SQL Server 2022 and 2025.
 It covers the frozen framing cases, INSERT/VALUES/OUTPUT, UPDATE/DELETE/MERGE
-including invalid forms and recovery, 18 original procedural/EXEC/cursor fixtures,
+including invalid forms and recovery, 20 original procedural/EXEC/cursor fixtures,
 plus original query fixtures for operators, functions and
 casts, predicates and subqueries, windows, CTE/set operations, joins/APPLY,
 PIVOT/UNPIVOT, projections/grouping, query tails, malformed recovery, and

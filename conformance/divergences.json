@@ -30,6 +30,22 @@
       "reason": "All three reject INSERT ... WITH (the CTE must precede INSERT). ScriptDom reports the first error and drops the rejected statement; the parser recovers with an Error statement plus split Select statements and reports each error. The owner chose to keep this recovery contract rather than match ScriptDom (PR 49)."
     },
     {
+      "id": "conversation-timer-malformed-recovery-per-batch",
+      "fixture": "procedural-conversation-timer-malformed",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "recovery-contract",
+      "expected": {
+        "parser": {
+          "result": "rejected",
+          "offsets": [0, 29, 34, 59, 80, 109, 127, 167],
+          "statements": ["Error", "Error", "Error", "Error", "Select"]
+        },
+        "scriptdom": { "result": "rejected", "offsets": [29, 59, 109, 167], "statements": 1 },
+        "sqlserver": { "result": "rejected" }
+      },
+      "reason": "All three reject a timer missing TIMEOUT, its parentheses, or its timeout value. ScriptDom and the parser report the same four error offsets (29, 59, 109, 167); the parser additionally reports PARSER_RECOVERED_ERROR at each rejected timer start and keeps the SELECT after the last bad timer, while ScriptDom keeps only the first rejected statement. The owner chose to keep this recovery contract."
+    },
+    {
       "id": "delete-where-current-of",
       "fixture": "delete-current-of-unsupported",
       "dialects": ["sqlserver-2022", "sqlserver-2025"],
