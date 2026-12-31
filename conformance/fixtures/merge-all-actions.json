@@ -17,6 +17,6 @@
   },
   "schema_version": 1,
   "snapshot_file": "snapshots/merge-all-actions.json",
-  "source_sha256": "64a8ca3486fcb76b999c3f251300193501e0cbb5bd656600865599277ade5364",
+  "source_sha256": "ccd390a7ddf06d2a8d5c6e04a8c742746f5bfb44da183069ffa9e4816913bf2a",
   "sql_file": "sql/merge-all-actions.sql"
 }

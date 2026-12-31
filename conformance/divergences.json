@@ -19,11 +19,7 @@
       "dialects": ["sqlserver-2022", "sqlserver-2025"],
       "category": "recovery-contract",
       "expected": {
-        "parser": {
-          "result": "rejected",
-          "offsets": [26, 36, 61],
-          "statements": ["Ddl", "Error", "Select", "Error", "Select", "Select"]
-        },
+        "parser": { "result": "rejected", "offsets": [26, 36, 61], "statements": ["Ddl", "Error", "Select", "Error", "Select", "Select"] },
         "scriptdom": { "result": "rejected", "offsets": [36], "statements": 2 },
         "sqlserver": { "result": "rejected" }
       },
@@ -42,112 +38,28 @@
       "reason": "WHERE CURRENT OF cursor positioned DELETE is valid T-SQL accepted by ScriptDom and SQL Server, but the parser deliberately does not model cursor-positioned DML yet; the fixture records the rejection as expected."
     },
     {
-      "id": "window-frame-on-ranking-function",
-      "fixture": "query-window-functions",
+      "id": "execute-default-after-named-argument",
+      "sql": "EXEC dbo.p @id = 7, DEFAULT;",
       "dialects": ["sqlserver-2022", "sqlserver-2025"],
       "category": "scriptdom-vs-sqlserver",
       "expected": {
         "parser": { "result": "accepted" },
         "scriptdom": { "result": "accepted" },
-        "sqlserver": { "result": "rejected", "errors": [10752] }
+        "sqlserver": { "result": "rejected", "errors": [119] }
       },
-      "reason": "ROW_NUMBER() OVER (... ROWS BETWEEN ...) is syntactically valid, so ScriptDom accepts it, but the engine rejects a window frame on ranking functions with error 10752 (a semantic check PARSEONLY still runs). The parser sides with ScriptDom; the fixture SQL is invalid on a real server."
+      "reason": "ScriptDom accepts a positional DEFAULT argument after a named argument, but SQL Server rejects every positional argument after a named one with error 119. The parser follows ScriptDom for DEFAULT and rejects other positional arguments after a named one (ScriptDom error 46089) like both references."
     },
     {
-      "id": "polybase-hadoop-external-objects",
-      "fixture": "specialized-external-objects",
-      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "id": "polybase-external-file-format-and-table",
+      "sql": "CREATE EXTERNAL FILE FORMAT csv_format\nWITH (FORMAT_TYPE = DELIMITEDTEXT, FORMAT_OPTIONS (FIELD_TERMINATOR = ','));\nCREATE EXTERNAL TABLE dbo.RemoteOrder (id int, total decimal(19, 2))\nWITH (DATA_SOURCE = lake, LOCATION = 'orders.csv', FILE_FORMAT = csv_format);",
+      "dialects": ["sqlserver-2022"],
       "category": "scriptdom-vs-sqlserver",
       "expected": {
         "parser": { "result": "accepted" },
         "scriptdom": { "result": "accepted" },
         "sqlserver": { "result": "rejected" }
       },
-      "reason": "CREATE EXTERNAL DATA SOURCE ... TYPE = HADOOP is rejected by SQL Server 2022 and 2025 (error 102 near HADOOP) while ScriptDom accepts it. SQL Server 2022 also rejects EXTERNAL FILE FORMAT and EXTERNAL TABLE without PolyBase installed, so its error list differs and is not pinned."
-    },
-    {
-      "id": "alter-schema-transfer-and-create-schema-batch",
-      "fixture": "ddl-object-storage",
-      "dialects": ["sqlserver-2022", "sqlserver-2025"],
-      "category": "known-parser-gap",
-      "expected": {
-        "parser": { "result": "accepted" },
-        "scriptdom": { "result": "rejected", "offsets": [43] },
-        "sqlserver": { "result": "rejected", "errors": [156] }
-      },
-      "reason": "The fixture is invalid T-SQL: CREATE SCHEMA must be alone in its batch (ALTER SCHEMA follows it in the same batch) and ALTER SCHEMA ... TRANSFER TABLE dbo.x is not a valid form (TRANSFER OBJECT::dbo.x is). The parser accepts both. It also wrongly rejects the valid TRANSFER OBJECT:: form."
-    },
-    {
-      "id": "insert-output-alias-assignment",
-      "fixture": "insert-output-into",
-      "dialects": ["sqlserver-2022", "sqlserver-2025"],
-      "category": "known-parser-gap",
-      "expected": {
-        "parser": { "result": "accepted" },
-        "scriptdom": { "result": "rejected", "offsets": [31] },
-        "sqlserver": { "result": "rejected", "errors": [102] }
-      },
-      "reason": "The fixture uses OUTPUT event_id = inserted.id, but the alias = expression form is only valid in a SELECT list; OUTPUT needs inserted.id AS event_id. The parser accepts the invalid form."
-    },
-    {
-      "id": "merge-hint-after-alias",
-      "fixture": "merge-all-actions",
-      "dialects": ["sqlserver-2022", "sqlserver-2025"],
-      "category": "known-parser-gap",
-      "expected": {
-        "parser": { "result": "accepted" },
-        "scriptdom": { "result": "rejected", "offsets": [109] },
-        "sqlserver": { "result": "rejected", "errors": [156, 319] }
-      },
-      "reason": "The fixture writes MERGE INTO t AS alias WITH (HOLDLOCK); the table hint must precede the alias (WITH (HOLDLOCK) AS alias). The parser accepts the invalid order and rejects the valid one."
-    },
-    {
-      "id": "update-target-alias",
-      "fixture": "update-assignments",
-      "dialects": ["sqlserver-2022", "sqlserver-2025"],
-      "category": "known-parser-gap",
-      "expected": {
-        "parser": { "result": "accepted" },
-        "scriptdom": { "result": "rejected", "offsets": [103] },
-        "sqlserver": { "result": "rejected", "errors": [156, 319] }
-      },
-      "reason": "The fixture writes UPDATE dbo.t AS alias SET ...; an UPDATE target takes no alias (alias the table in FROM and update the alias). The parser accepts the invalid form."
-    },
-    {
-      "id": "insert-exec-positional-after-named",
-      "fixture": "insert-exec-source",
-      "dialects": ["sqlserver-2022", "sqlserver-2025"],
-      "category": "known-parser-gap",
-      "expected": {
-        "parser": { "result": "accepted" },
-        "scriptdom": { "result": "rejected", "offsets": [58] },
-        "sqlserver": { "result": "rejected", "errors": [119] }
-      },
-      "reason": "EXEC with a positional parameter (@result OUTPUT) after a named one (@id = 1) is invalid: SQL Server reports error 119 and ScriptDom 46089. The parser accepts it. The harness declares the fixture's free variables so error 137 does not mask the 119."
-    },
-    {
-      "id": "execute-positional-after-named",
-      "fixture": "procedural-execute-parameters",
-      "dialects": ["sqlserver-2022", "sqlserver-2025"],
-      "category": "known-parser-gap",
-      "expected": {
-        "parser": { "result": "accepted" },
-        "scriptdom": { "result": "rejected", "offsets": [80] },
-        "sqlserver": { "result": "rejected", "errors": [119] }
-      },
-      "reason": "EXECUTE with positional @answer OUTPUT after the named @id and @mode parameters is invalid (SQL Server error 119, ScriptDom 46089). The parser accepts it."
-    },
-    {
-      "id": "execute-procedure-at-linked-server",
-      "fixture": "procedural-execute-at",
-      "dialects": ["sqlserver-2022", "sqlserver-2025"],
-      "category": "known-parser-gap",
-      "expected": {
-        "parser": { "result": "accepted" },
-        "scriptdom": { "result": "rejected", "offsets": [93] },
-        "sqlserver": { "result": "rejected", "errors": [102] }
-      },
-      "reason": "AT linked_server is only valid on EXECUTE ('string') AT; after a procedure call it is a syntax error (SQL Server 102 near AT, ScriptDom 46010). The parser accepts it."
+      "reason": "SQL Server 2022 without PolyBase installed rejects CREATE EXTERNAL FILE FORMAT and CREATE EXTERNAL TABLE (error 102), while SQL Server 2025 and ScriptDom accept them. The parser follows ScriptDom."
     },
     {
       "id": "securable-class-scoped-credential-and-external-language",

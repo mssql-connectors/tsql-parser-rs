@@ -25,7 +25,7 @@ impl ParserState<'_> {
                 top.as_ref().expect("TOP was checked").span,
             );
         }
-        let Some(target) = self.parse_dml_target("UPDATE target")? else {
+        let Some(target) = self.parse_dml_target("UPDATE target", false)? else {
             return Ok(self.recover_statement(start));
         };
         if self.expect_keyword("SET").is_none() {
@@ -98,7 +98,7 @@ impl ParserState<'_> {
             );
         }
         let _ = self.take_keyword("FROM");
-        let Some(target) = self.parse_dml_target("DELETE target")? else {
+        let Some(target) = self.parse_dml_target("DELETE target", false)? else {
             return Ok(self.recover_statement(start));
         };
         let output = self.parse_output_clause()?;
@@ -143,9 +143,13 @@ impl ParserState<'_> {
         }))
     }
 
+    /// Parses a DML target. Only MERGE takes an alias, and it follows the
+    /// table hints (`target WITH (hint) AS alias`); UPDATE and DELETE alias
+    /// the table in FROM instead.
     pub(super) fn parse_dml_target(
         &mut self,
         description: &str,
+        allow_alias: bool,
     ) -> Result<Option<DmlTarget>, EngineError> {
         let name = if self.current().kind == TokenKind::Variable {
             let token = self.advance();
@@ -162,11 +166,15 @@ impl ParserState<'_> {
             };
             name
         };
-        let alias = self.optional_from_alias();
         let hints = self.parse_table_hints()?;
-        let end = hints.last().map_or(
-            alias.as_ref().map_or(name.span.end, |alias| alias.span.end),
-            |hint| hint.span.end,
+        let alias = if allow_alias {
+            self.optional_from_alias()
+        } else {
+            None
+        };
+        let end = alias.as_ref().map_or(
+            hints.last().map_or(name.span.end, |hint| hint.span.end),
+            |alias| alias.span.end,
         );
         Ok(Some(DmlTarget {
             span: Span::new(name.span.start, end).expect("DML target tokens preserve source order"),

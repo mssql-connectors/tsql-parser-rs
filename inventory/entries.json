@@ -2665,10 +2665,12 @@
       ],
       "fixture_ids": [
         "merge-all-actions",
-        "merge-values-source"
+        "merge-values-source",
+        "merge-hint-before-alias"
       ],
       "test_ids": [
-        "crates/tsql-engine/tests/dml_grammar.rs::parses_all_merge_match_types_actions_output_and_options"
+        "crates/tsql-engine/tests/dml_grammar.rs::parses_all_merge_match_types_actions_output_and_options",
+        "crates/tsql-engine/tests/oracle_rejections.rs::valid_neighbours_are_accepted"
       ],
       "original_sql": "MERGE INTO t USING (VALUES(1)) s(id) ON t.id=s.id WHEN MATCHED THEN UPDATE SET v=1 WHEN NOT MATCHED THEN INSERT(id) VALUES(s.id);",
       "expected_semantics": "Match type, condition, valid action category, source, OUTPUT, and required terminator are explicit.",
@@ -2958,10 +2960,12 @@
       ],
       "fixture_ids": [
         "ddl-table-core",
-        "ddl-temporal-2025"
+        "ddl-temporal-2025",
+        "ddl-schema-transfer-object"
       ],
       "test_ids": [
-        "crates/tsql-engine/tests/ddl_security_grammar.rs::table_definition_round_trips_constraints_and_temporal_options"
+        "crates/tsql-engine/tests/ddl_security_grammar.rs::table_definition_round_trips_constraints_and_temporal_options",
+        "crates/tsql-engine/tests/oracle_rejections.rs::invalid_forms_are_rejected_at_the_scriptdom_offset"
       ],
       "original_sql": "CREATE TABLE dbo.t(id int IDENTITY PRIMARY KEY, value varchar(20) DEFAULT ('x'));",
       "expected_semantics": "Schema/table/column/constraint/options are separate typed AST structures.",

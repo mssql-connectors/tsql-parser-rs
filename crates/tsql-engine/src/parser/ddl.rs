@@ -212,20 +212,18 @@ impl ParserState<'_> {
             });
         }
         let transfer = if action == DdlAction::Alter && self.take_word("TRANSFER").is_some() {
-            let saved = self.position;
-            let class = if let Some(candidate) = self.take_identifier_or_ddl_keyword() {
-                if candidate.text.eq_ignore_ascii_case("TABLE")
-                    || candidate.text.eq_ignore_ascii_case("VIEW")
-                    || candidate.text.eq_ignore_ascii_case("TYPE")
-                {
-                    Some(candidate)
-                } else {
-                    self.position = saved;
-                    None
-                }
-            } else {
-                None
-            };
+            let class = self.take_schema_transfer_class();
+            if class.is_none()
+                && (self.at_word("TABLE") || self.at_word("VIEW"))
+                && !self.peek_punctuation(1, ".")
+            {
+                self.expected_token(
+                    "OBJECT::, TYPE:: or XML SCHEMA COLLECTION::",
+                    self.current().span,
+                );
+                self.advance();
+                self.take_operator("::");
+            }
             let target = self
                 .parse_ddl_name("ALTER SCHEMA transfer target")
                 .unwrap_or_else(|| self.missing_name());
@@ -257,6 +255,37 @@ impl ParserState<'_> {
             name,
             authorization,
             transfer,
+        })
+    }
+
+    /// Parses the optional `OBJECT::`, `TYPE::`, or `XML SCHEMA COLLECTION::`
+    /// securable class of `ALTER SCHEMA ... TRANSFER`.
+    fn take_schema_transfer_class(&mut self) -> Option<Identifier> {
+        let words =
+            if (self.at_word("OBJECT") || self.at_word("TYPE")) && self.peek_operator(1, "::") {
+                1
+            } else if self.at_word("XML")
+                && self.peek_word(1, "SCHEMA")
+                && self.peek_word(2, "COLLECTION")
+                && self.peek_operator(3, "::")
+            {
+                3
+            } else {
+                return None;
+            };
+        let first = self.advance();
+        let mut text = first.text;
+        let mut end = first.span.end;
+        for _ in 1..words {
+            let word = self.advance();
+            text.push(' ');
+            text.push_str(&word.text);
+            end = word.span.end;
+        }
+        self.advance();
+        Some(Identifier {
+            text,
+            span: Span::new(first.span.start, end).expect("class words preserve order"),
         })
     }
 
