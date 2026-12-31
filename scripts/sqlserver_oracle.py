@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""Compare parser accept/reject verdicts with a live SQL Server oracle.
+"""Compare parser accept/reject verdicts with CI-only validation oracles.
 
-The SQL Server container is a CI-only validation oracle. Nothing in the library
-or its normal tests depends on it. Each conformance fixture is sent to the
-server with SET PARSEONLY ON (client batches split on GO by sqlcmd running
-inside the container), and the server verdict is compared with the parser's
-verdict for the same dialect.
+The oracles are a live SQL Server container and Microsoft SqlScriptDOM (run by
+tools/scriptdom-oracle). Nothing in the library or its normal tests depends on
+them. Each conformance fixture is sent to the server with SET PARSEONLY ON
+(batches split on GO by sqlcmd inside the container); the ScriptDom results come
+from a JSON report. The gate is parser vs ScriptDom accept/reject for the same
+dialect. SQL Server results are always recorded; ScriptDom/SQL Server splits and
+parser/SQL Server differences are reported but fail only through the gate (a
+parser/SQL Server disagreement where ScriptDom sides with the server fails).
 
 Examples:
   python3 scripts/sqlserver_oracle.py wait --container NAME
-  python3 scripts/sqlserver_oracle.py compare --container NAME --version 2022
+  python3 scripts/sqlserver_oracle.py compare --container NAME --version 2022 \\
+    --scriptdom-report target/scriptdom.json
 
 The SA password is read from the MSSQL_SA_PASSWORD environment variable.
 """
@@ -153,27 +157,55 @@ def load_allowlist(fixture_ids: set[str]) -> dict[tuple[str, str], dict[str, Any
     return allowed
 
 
+def load_scriptdom(path: str, version: str) -> tuple[dict[str, dict[str, Any]], str]:
+    report = json.loads(Path(path).read_text(encoding="utf-8"))
+    rows = {
+        row["fixture"]: {
+            "result": row["result"],
+            "errors": [[e["number"], e["offset"]] for e in row["errors"]],
+        }
+        for row in report["rows"]
+        if row["version"] == version
+    }
+    return rows, report["scriptdom"]
+
+
 def compare(args: argparse.Namespace) -> int:
     version = args.version
     banner = wait(args.container, args.attempts, args.delay)
     print(f"oracle: {banner}")
+    scriptdom, scriptdom_version = load_scriptdom(args.scriptdom_report, version)
+    print(f"oracle: ScriptDom {scriptdom_version}")
     fixtures = load_fixtures()
+    if {fixture["id"] for fixture in fixtures} != set(scriptdom):
+        raise HarnessError("ScriptDom report does not cover exactly the conformance fixtures")
     allowed = load_allowlist({fixture["id"] for fixture in fixtures})
     command = shlex.split(args.parser)
-    rows, failures, stale, allowlisted = [], [], [], []
+    rows, failures, stale, allowlisted, oracle_splits = [], [], [], [], []
     used: set[tuple[str, str]] = set()
     for fixture in fixtures:
         sql = fixture["sql_path"].read_text(encoding="utf-8")
         server = server_verdict(args.container, sql)
         parser = parser_verdict(command, version, fixture["sql_path"])
-        agree = (parser["result"] == "accepted") == (server["result"] == "accepted")
+        dom = scriptdom[fixture["id"]]
+        accepts = {
+            "parser": parser["result"] == "accepted",
+            "scriptdom": dom["result"] == "accepted",
+            "server": server["result"] == "accepted",
+        }
+        # Gate: the parser must agree with ScriptDom. A parser/server split
+        # where ScriptDom sides with the server therefore also fails.
+        agree = accepts["parser"] == accepts["scriptdom"]
         row = {
             "fixture": fixture["id"],
             "fixture_dialect": fixture["dialect"],
             "version": version,
+            "scriptdom": dom,
             "server": server,
             "parser": parser,
             "agree": agree,
+            "parser_matches_server": accepts["parser"] == accepts["server"],
+            "scriptdom_matches_server": accepts["scriptdom"] == accepts["server"],
         }
         entry = allowed.get((fixture["id"], version))
         if entry:
@@ -182,9 +214,13 @@ def compare(args: argparse.Namespace) -> int:
             (stale if agree else allowlisted).append(row)
         elif not agree:
             failures.append(row)
+        if not row["scriptdom_matches_server"]:
+            oracle_splits.append(row)
         rows.append(row)
     unused = sorted(key for key in allowed if key[1] == version and key not in used)
-    report = {"version": version, "server": banner, "rows": rows}
+    report = {
+        "version": version, "server": banner, "scriptdom": scriptdom_version, "rows": rows,
+    }
     if args.report:
         Path(args.report).parent.mkdir(parents=True, exist_ok=True)
         Path(args.report).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
@@ -196,18 +232,25 @@ def compare(args: argparse.Namespace) -> int:
         print(describe("STALE-ALLOWLIST (now agrees; remove entry)", row))
     for name, entry_version in unused:
         print(f"STALE-ALLOWLIST {name}/{entry_version}: fixture not compared")
+    for row in oracle_splits:
+        print(describe("report-only ScriptDom/SQL Server split", row))
+    server_splits = sum(1 for row in rows if not row["parser_matches_server"])
     print(
-        f"SQL Server {version}: {len(rows)} fixtures, {len(failures)} disagreements, "
-        f"{len(allowlisted)} allowlisted, {len(stale) + len(unused)} stale allowlist entries"
+        f"{version}: {len(rows)} fixtures, {len(failures)} parser/ScriptDom disagreements, "
+        f"{len(allowlisted)} allowlisted, {len(stale) + len(unused)} stale allowlist entries; "
+        f"report-only: {len(oracle_splits)} ScriptDom/SQL Server splits, "
+        f"{server_splits} parser/SQL Server differences"
     )
     return 1 if failures or stale or unused else 0
 
 
 def describe(label: str, row: dict[str, Any]) -> str:
-    server, parser = row["server"], row["parser"]
+    server, parser, dom = row["server"], row["parser"], row["scriptdom"]
     text = (
-        f"{label}: {row['fixture']} [{row['version']}] server={server['result']} "
-        f"parse_errors={server['parse_errors']} binding_errors={server['binding_errors']} "
+        f"{label}: {row['fixture']} [{row['version']}] "
+        f"scriptdom={dom['result']} errors(number,offset)={dom['errors']} | "
+        f"server={server['result']} parse_errors={server['parse_errors']} "
+        f"binding_errors={server['binding_errors']} | "
         f"parser={parser['result']} codes={parser['codes']}"
     )
     if "allowlist" in row:
@@ -225,6 +268,7 @@ def main() -> int:
         command.add_argument("--delay", type=float, default=4.0)
     sub.choices["compare"].add_argument("--version", choices=["2022", "2025"], required=True)
     sub.choices["compare"].add_argument("--parser", default=PARSER_COMMAND)
+    sub.choices["compare"].add_argument("--scriptdom-report", required=True)
     sub.choices["compare"].add_argument("--report")
     args = parser.parse_args()
     if not os.environ.get("MSSQL_SA_PASSWORD"):

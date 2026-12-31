@@ -270,40 +270,59 @@ operate on public Rust values and files only. `RoundTripSubject` defines AST rou
 formatting-idempotence. The default implementation now supports generation for
 the current AST slice and rejects every unsupported AST shape explicitly.
 
-## SQL Server oracle (CI only)
+## SQL Server and ScriptDom oracles (CI only)
 
 The `sqlserver-oracle` job in `.github/workflows/tsql-parser.yml` runs on every
-push and pull request for SQL Server 2022 and 2025. It starts the official
-`mcr.microsoft.com/mssql/server` image (pinned by digest, Developer edition,
-EULA accepted, random per-run SA password, no published ports), waits for
-readiness with a bounded retry, then `scripts/sqlserver_oracle.py` sends every
-conformance fixture to the server with `SET PARSEONLY ON` (`sqlcmd` handles
-`GO`). A server verdict is *rejected* if it reports any parse error number;
-name-resolution and context errors such as 137, 178, 208, and 911 are recorded
-as binding errors and do not count. The job fails when the parser's
-accept/reject verdict for that dialect (`tsql-parser-cli observe`) differs from
-the server's, and uploads a per-version JSON report with both verdicts and error
-numbers. Reviewed exceptions live in `scripts/sqlserver_oracle_allowlist.json`
+push and pull request for SQL Server 2022 and 2025 and uses two oracles:
+
+- **Microsoft SqlScriptDOM** (`tools/scriptdom-oracle`, a small .NET 8 console
+  tool; NuGet `Microsoft.SqlServer.TransactSql.ScriptDom` pinned to an exact
+  version with a committed `packages.lock.json`, restored in locked mode).
+  `TSql160Parser` handles 2022 and `TSql170Parser` handles 2025. GO lines are
+  split client-side. It records accept/reject plus parse error numbers and
+  offsets.
+- **Live SQL Server** (official `mcr.microsoft.com/mssql/server` image pinned by
+  digest, Developer edition, EULA accepted, random per-run SA password, no
+  published ports, bounded readiness retry). `scripts/sqlserver_oracle.py` sends
+  each conformance fixture with `SET PARSEONLY ON` (`sqlcmd` handles `GO`). A
+  server verdict is *rejected* if it reports any parse error number;
+  name-resolution and context errors such as 137, 178, 208, and 911 are recorded
+  as binding errors and do not count.
+
+**Gate:** the job fails when the parser's accept/reject verdict for a dialect
+(`tsql-parser-cli observe`) differs from ScriptDom's. SQL Server results are
+always recorded. Cases where ScriptDom and SQL Server disagree, or where the
+parser and SQL Server differ, are reported but do not fail by themselves; a
+parser/SQL Server disagreement where ScriptDom sides with the server fails
+through the gate. A per-version JSON report with all three verdicts is uploaded.
+Reviewed exceptions live in `scripts/sqlserver_oracle_allowlist.json`
 (categories `client-only`, `recovery-only`, `requires-objects`,
 `parser-disagreement`; every entry needs a reason, and `parser-disagreement`
 also a tracking issue URL). Stale entries fail the job. Snapshots are never
-edited to satisfy the oracle. The container is a validation oracle only; the
-library and `cargo test` never need it.
+edited to satisfy an oracle. Both oracles are validation tools only; the library
+and `cargo test` never need them.
 
-Run it locally (nothing is published to the host):
+Run it locally (nothing is published to the host; the dotnet SDK container runs
+as root, so it works on a copy of the repository):
 
 ```bash
 export MSSQL_SA_PASSWORD="Aa1!$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
 docker run -d --name sqlserver-oracle -e ACCEPT_EULA=Y -e MSSQL_PID=Developer \
   -e MSSQL_SA_PASSWORD mcr.microsoft.com/mssql/server:2022-latest
 cargo build -p tsql-parser-cli
+mkdir -p target/sqlserver-oracle
+docker run --rm -v "$PWD":/src:ro -v "$PWD/target/sqlserver-oracle":/out \
+  mcr.microsoft.com/dotnet/sdk:8.0 bash -c 'cp -r /src /work && cd /work &&
+  dotnet run -c Release --project tools/scriptdom-oracle -- conformance/manifest.json /out/scriptdom.json'
 python3 scripts/sqlserver_oracle.py wait --container sqlserver-oracle
 python3 scripts/sqlserver_oracle.py compare --container sqlserver-oracle \
-  --version 2022 --parser target/debug/tsql-parser-cli
+  --version 2022 --parser target/debug/tsql-parser-cli \
+  --scriptdom-report target/sqlserver-oracle/scriptdom.json
 docker rm -f sqlserver-oracle
 ```
 
-Use `2025-latest` with `--version 2025` for the other profile.
+Use `2025-latest` with `--version 2025` for the other profile. With a local
+dotnet 8 SDK, run the tool directly instead of the second container.
 
 ## Release fuzzing and resource reporting
 

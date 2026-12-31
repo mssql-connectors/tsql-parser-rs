@@ -78,7 +78,7 @@ jobs:
           if-no-files-found: error
 
   sqlserver-oracle:
-    name: SQL Server ${{ matrix.version }} oracle
+    name: SQL Server ${{ matrix.version }} + ScriptDom oracle
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -96,6 +96,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Build parser CLI
         run: cargo build --quiet -p tsql-parser-cli
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - name: Run SqlScriptDOM oracle
+        run: |
+          dotnet restore --locked-mode tools/scriptdom-oracle
+          dotnet run --no-restore -c Release --project tools/scriptdom-oracle -- \
+            conformance/manifest.json target/sqlserver-oracle/scriptdom.json
       - name: Start SQL Server ${{ matrix.version }}
         env:
           IMAGE: ${{ matrix.image }}
@@ -115,6 +123,7 @@ jobs:
           --container sqlserver-oracle
           --version ${{ matrix.version }}
           --parser target/debug/tsql-parser-cli
+          --scriptdom-report target/sqlserver-oracle/scriptdom.json
           --report target/sqlserver-oracle/report-${{ matrix.version }}.json
       - name: Upload oracle report
         if: always()
