@@ -131,6 +131,8 @@ fn committed_corpus_loads_in_case_order() {
             "merge-values-source",
             "procedural-batches",
             "procedural-control-flow",
+            "procedural-conversation-timer",
+            "procedural-conversation-timer-malformed",
             "procedural-cursors",
             "procedural-execute-at",
             "procedural-execute-dynamic",
@@ -180,7 +182,7 @@ fn committed_corpus_loads_in_case_order() {
             "update-malformed-recovery",
         ]
     );
-    assert_eq!(loaded.verification_report().fixture_count, 82);
+    assert_eq!(loaded.verification_report().fixture_count, 84);
 }
 
 #[test]

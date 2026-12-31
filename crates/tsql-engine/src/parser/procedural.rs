@@ -1,16 +1,190 @@
 use tsql_api::EngineError;
 use tsql_model::{
-    BlockStatement, CursorAction, CursorOption, CursorStatement, CursorType, Declaration,
-    DeclareStatement, ExecuteArgument, ExecuteSource, ExecuteStatement, ExecuteTarget, Expression,
-    FetchDirection, GotoStatement, Identifier, IfStatement, LabelStatement, LiteralKind, Name,
-    PrintStatement, RaiserrorStatement, ReturnStatement, SetStatement, Span, Statement,
-    ThrowStatement, TokenKind, TransactionAction, TransactionStatement, TryCatchStatement,
-    WaitForKind, WaitForStatement, WhileStatement,
+    BeginConversationTimerStatement, BlockStatement, CursorAction, CursorOption, CursorStatement,
+    CursorType, Declaration, DeclareStatement, ExecuteArgument, ExecuteSource, ExecuteStatement,
+    ExecuteTarget, Expression, FetchDirection, GotoStatement, Identifier, IfStatement,
+    LabelStatement, LiteralKind, Name, PrintStatement, RaiserrorStatement, ReturnStatement,
+    SetStatement, Span, Statement, ThrowStatement, TokenKind, TransactionAction,
+    TransactionStatement, TryCatchStatement, WaitForKind, WaitForStatement, WhileStatement,
 };
 
-use super::ParserState;
+use super::{ParserState, RECOVERED_ERROR};
 
 impl ParserState<'_> {
+    pub(super) fn parse_begin_conversation_timer_statement(
+        &mut self,
+    ) -> Result<Statement, EngineError> {
+        let start = self.advance().span.start;
+        self.advance(); // CONVERSATION was checked by dispatch.
+        if self.take_word("TIMER").is_none() {
+            self.expected_token("TIMER", self.current().span);
+            return Ok(self.recover_conversation_timer(start));
+        }
+        if self.expect_punctuation("(").is_none() {
+            return Ok(self.recover_conversation_timer(start));
+        }
+        let Some(handle) =
+            self.parse_conversation_timer_operand("conversation handle expression")?
+        else {
+            return Ok(self.recover_conversation_timer(start));
+        };
+        if self.expect_punctuation(")").is_none() {
+            return Ok(self.recover_conversation_timer(start));
+        }
+        if self.take_word("TIMEOUT").is_none() {
+            self.expected_token("TIMEOUT", self.current().span);
+            return Ok(self.recover_conversation_timer(start));
+        }
+        if self.take_operator("=").is_none() {
+            self.expected_token("=", self.current().span);
+            return Ok(self.recover_conversation_timer(start));
+        }
+        let Some(timeout) = self.parse_conversation_timer_operand("timeout expression")? else {
+            return Ok(self.recover_conversation_timer(start));
+        };
+        if !self.is_conversation_timer_boundary() {
+            self.expected_token("end of conversation timer statement", self.current().span);
+            return Ok(self.recover_conversation_timer(start));
+        }
+        Ok(Statement::BeginConversationTimer(
+            BeginConversationTimerStatement {
+                span: Span::new(start, timeout.span().end).expect("timer tokens preserve order"),
+                handle,
+                timeout,
+            },
+        ))
+    }
+
+    fn parse_conversation_timer_operand(
+        &mut self,
+        what: &str,
+    ) -> Result<Option<Expression>, EngineError> {
+        // The expression parser would swallow a following statement keyword, so
+        // a malformed operand is rescanned by timer recovery instead.
+        let start = self.position;
+        let diagnostics = self.diagnostics.len();
+        if self.is_conversation_timer_boundary() {
+            self.expected_token(what, self.current().span);
+            return Ok(None);
+        }
+        let operand = self.parse_scalar_expression(0)?;
+        if operand.is_none() {
+            self.expected_token(what, self.current().span);
+        }
+        if operand.is_none() || self.diagnostics.len() > diagnostics {
+            self.position = start;
+            return Ok(None);
+        }
+        Ok(operand)
+    }
+
+    fn is_conversation_timer_boundary(&self) -> bool {
+        self.is_statement_boundary()
+            || [
+                "SELECT",
+                "WITH",
+                "INSERT",
+                "UPDATE",
+                "DELETE",
+                "MERGE",
+                "DECLARE",
+                "SET",
+                "PRINT",
+                "RETURN",
+                "BEGIN",
+                "IF",
+                "WHILE",
+                "BREAK",
+                "CONTINUE",
+                "THROW",
+                "RAISERROR",
+                "COMMIT",
+                "ROLLBACK",
+                "SAVE",
+                "WAITFOR",
+                "GOTO",
+                "EXEC",
+                "EXECUTE",
+                "OPEN",
+                "CLOSE",
+                "DEALLOCATE",
+                "FETCH",
+                "CREATE",
+                "ALTER",
+                "DROP",
+                "GRANT",
+                "DENY",
+                "REVOKE",
+                "USE",
+                "BULK",
+                "BACKUP",
+                "RESTORE",
+                "DBCC",
+                "KILL",
+                "CHECKPOINT",
+                "RECONFIGURE",
+                "SHUTDOWN",
+                "TRUNCATE",
+                "ENABLE",
+                "DISABLE",
+            ]
+            .iter()
+            .any(|word| self.at_word(word))
+            || (self.at_identifier() && self.peek_punctuation(1, ":"))
+    }
+
+    fn recover_conversation_timer(&mut self, start: usize) -> Statement {
+        let mut case_depth = 0usize;
+        let mut parentheses = 0usize;
+        let mut tentative_select = None;
+        loop {
+            // CASE delimiters in unsupported operands do not close an outer IF/block.
+            if self.at_keyword("CASE") {
+                case_depth += 1;
+            } else if case_depth > 0 && self.at_keyword("END") {
+                case_depth -= 1;
+            } else if case_depth > 0 && self.at_keyword("ELSE") {
+                self.advance();
+                if self.is_conversation_timer_boundary() {
+                    self.position -= 1;
+                    break;
+                }
+                continue;
+            } else if self.is_conversation_timer_boundary() {
+                if parentheses > 0
+                    && (self.at_keyword("SELECT")
+                        || (tentative_select.is_some() && self.at_keyword("WITH")))
+                {
+                    tentative_select.get_or_insert((self.position, parentheses));
+                } else {
+                    // An unclosed parenthesis must not swallow a following SELECT.
+                    if let Some((position, _)) = tentative_select {
+                        self.position = position;
+                    }
+                    break;
+                }
+            }
+            if self.at_punctuation("(") {
+                parentheses += 1;
+            } else if self.at_punctuation(")") {
+                parentheses = parentheses.saturating_sub(1);
+                if tentative_select.is_some_and(|(_, depth)| parentheses < depth) {
+                    tentative_select = None;
+                }
+            }
+            self.advance();
+        }
+        let span = Span::new(start, self.previous_span().end)
+            .expect("timer recovery follows consumed BEGIN tokens");
+        let message = "malformed or unsupported BEGIN CONVERSATION TIMER syntax";
+        self.error(RECOVERED_ERROR, message.to_owned(), span);
+        Statement::Error {
+            code: RECOVERED_ERROR.to_owned(),
+            message: message.to_owned(),
+            span,
+        }
+    }
+
     pub(super) fn parse_declare_statement(&mut self) -> Result<Statement, EngineError> {
         let start = self
             .expect_keyword("DECLARE")

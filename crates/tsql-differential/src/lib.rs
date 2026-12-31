@@ -1180,6 +1180,11 @@ pub enum StatementFingerprint {
         value: ExpressionFingerprint,
         span: SpanFingerprint,
     },
+    BeginConversationTimer {
+        handle: ExpressionFingerprint,
+        timeout: ExpressionFingerprint,
+        span: SpanFingerprint,
+    },
     Goto {
         label: IdentifierFingerprint,
         span: SpanFingerprint,
@@ -1447,6 +1452,11 @@ impl From<&Statement> for StatementFingerprint {
             Statement::WaitFor(statement) => Self::WaitFor {
                 wait_for_kind: format!("{:?}", statement.kind),
                 value: (&statement.value).into(),
+                span: statement.span.into(),
+            },
+            Statement::BeginConversationTimer(statement) => Self::BeginConversationTimer {
+                handle: (&statement.handle).into(),
+                timeout: (&statement.timeout).into(),
                 span: statement.span.into(),
             },
             Statement::Goto(statement) => Self::Goto {

@@ -25,6 +25,8 @@
     "fixtures/merge-values-source.json",
     "fixtures/procedural-batches.json",
     "fixtures/procedural-control-flow.json",
+    "fixtures/procedural-conversation-timer-malformed.json",
+    "fixtures/procedural-conversation-timer.json",
     "fixtures/procedural-cursors.json",
     "fixtures/procedural-execute-at.json",
     "fixtures/procedural-execute-dynamic.json",
