@@ -314,6 +314,42 @@
         }
       },
       "reason": "ScriptDom 180.154.0 TSql170 accepts FETCH without OFFSET, but SQL Server 2025 rejects it (error 153) and the Select AST requires an OFFSET count, so the parser rejects it with the server and the 2022 ScriptDom parser. Revisit when the pinned ScriptDom matches the server."
+    },
+    {
+      "id": "alter-index-rebuild-compress-all-row-groups",
+      "sql": "ALTER INDEX ix ON dbo.t REBUILD WITH (COMPRESS_ALL_ROW_GROUPS = ON);",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [155] }
+      },
+      "reason": "ScriptDom lists COMPRESS_ALL_ROW_GROUPS among the REBUILD options, but both SQL Server versions reject it there with error 155 (it is only valid for REORGANIZE). The parser follows ScriptDom, per the owner rule that ScriptDom wins disagreements."
+    },
+    {
+      "id": "alter-index-rebuild-top-level-wait-at-low-priority",
+      "sql": "ALTER INDEX ix ON dbo.t REBUILD WITH (WAIT_AT_LOW_PRIORITY (MAX_DURATION = 5 MINUTES, ABORT_AFTER_WAIT = SELF));",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [102] }
+      },
+      "reason": "ScriptDom accepts WAIT_AT_LOW_PRIORITY as a direct REBUILD option, but both SQL Server versions reject it with error 102; it is only valid nested inside ONLINE = ON (...). The parser follows ScriptDom, per the owner rule that ScriptDom wins disagreements."
+    },
+    {
+      "id": "alter-index-resume-partition",
+      "sql": "ALTER INDEX ix ON dbo.t RESUME PARTITION = 2;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [102] }
+      },
+      "reason": "ScriptDom accepts a PARTITION clause on RESUME, but both SQL Server versions reject it with error 102. The parser follows ScriptDom, per the owner rule that ScriptDom wins disagreements."
     }
   ]
 }

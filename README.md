@@ -37,8 +37,20 @@ with a Pratt parser for the following reviewed, bounded profile:
 - `CREATE`/`ALTER`/`DROP` for schemas, tables, columns, constraints, indexes,
   views, synonyms, sequences, procedures, functions, triggers, and user-defined
   types; table options, inline/table constraints, identity/default/computed and
-  temporal columns, schema transfer, index/filter/include/rebuild options, and
-  query/procedural object bodies.
+  temporal columns, schema transfer, index/filter/include/rebuild options,
+  SQL Server 2022/2025 `ALTER INDEX ... SET (...)` options, and query/procedural
+  object bodies. `ALTER INDEX` requires an operation. One shared whitelist
+  (`IndexOptionKind`) decides which options each operation accepts and how their
+  values are checked, matching ScriptDom: SET takes the five ON/OFF options,
+  `COMPRESSION_DELAY` (optional `MINUTE`/`MINUTES`), and `IGNORE_DUP_KEY`;
+  REBUILD takes the ON/OFF, `FILLFACTOR`, `MAXDOP`, `MAX_DURATION`, `ONLINE`
+  (with `WAIT_AT_LOW_PRIORITY`), `DATA_COMPRESSION`, and `XML_COMPRESSION`
+  options (only the partition-capable subset after `PARTITION = n`); REORGANIZE
+  takes `LOB_COMPACTION` and `COMPRESS_ALL_ROW_GROUPS`; RESUME takes `MAXDOP`,
+  `MAX_DURATION`, and `WAIT_AT_LOW_PRIORITY`; DISABLE, PAUSE, and ABORT take no
+  options. Options outside the operation's list (such as `COMPRESSION_DELAY` in
+  REBUILD) are rejected at the option name. Schema/index-type applicability is
+  not checked, and SET cannot be combined with REBUILD, WITH, INCLUDE, or WHERE.
 - Principals and security objects (roles, application roles, users, logins,
   certificates, symmetric/asymmetric keys), role membership, and
   `GRANT`/`DENY`/`REVOKE` permissions with object classes, column permissions,
@@ -307,9 +319,11 @@ only public CI inputs; no external implementation, source tree, service, tool,
 credential, or runtime is required by this harness. The separate CI-only SQL
 Server oracle job (below) reads the same SQL files but is not part of the
 library, its tests, or this corpus verification. The current corpus contains
-75 reviewed fixtures, including 18 original procedural fixtures, 12 focused
-DDL/security fixtures, and 10 specialized-syntax fixtures split across SQL
-Server 2022 and 2025 profiles. Ten reviewed cases independently exercise
+79 reviewed fixtures, including 18 original procedural fixtures, 12 focused
+DDL/security fixtures, 4 `ALTER INDEX` option fixtures (accepted and malformed,
+for `SET` and for `REBUILD`/`REORGANIZE`/`RESUME`), and 10 specialized-syntax
+fixtures split across SQL Server 2022 and 2025 profiles. Ten reviewed cases
+independently exercise
 standalone, dynamic, linked-server, parameter, return-status, INSERT/EXEC, and
 malformed EXECUTE forms. Corpus files are forced to
 LF by `.gitattributes` so byte spans and hashes are stable across checkouts.

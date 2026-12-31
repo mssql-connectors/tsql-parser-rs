@@ -918,6 +918,7 @@ impl ParserState<'_> {
         let mut predicate = None;
         let mut drop_columns = Vec::new();
         let mut operation = None;
+        let mut partition_option = None;
         if action != DdlAction::Drop {
             let _ = self.expect_keyword("ON");
             table = self.parse_ddl_name("index table");
@@ -929,19 +930,25 @@ impl ParserState<'_> {
                     ("RESUME", IndexOperation::Resume),
                     ("PAUSE", IndexOperation::Pause),
                     ("ABORT", IndexOperation::Abort),
+                    ("SET", IndexOperation::Set),
                 ]
                 .iter()
                 .find_map(|(word, operation)| self.take_word(word).map(|_| *operation));
+                if operation.is_none() {
+                    self.expected_token("ALTER INDEX operation", self.current().span);
+                } else if operation.is_some_and(IndexOperation::takes_partition) {
+                    partition_option = self.parse_index_partition();
+                }
             } else if self.take_punctuation("(").is_some() {
                 columns = self.parse_index_columns_inside()?;
                 let _ = self.expect_punctuation(")");
             }
-            if self.take_keyword("INCLUDE").is_some() {
+            if action != DdlAction::Alter && self.take_keyword("INCLUDE").is_some() {
                 let _ = self.expect_punctuation("(");
                 include = self.parse_identifier_list()?;
                 let _ = self.expect_punctuation(")");
             }
-            if self.take_keyword("WHERE").is_some() {
+            if action != DdlAction::Alter && self.take_keyword("WHERE").is_some() {
                 predicate = self.parse_predicate_expression()?;
             }
         } else {
@@ -953,7 +960,29 @@ impl ParserState<'_> {
                 let _ = self.expect_punctuation(")");
             }
         }
-        let options = self.parse_parenthesized_ddl_options()?;
+        let mut options = match operation {
+            Some(operation) if operation.takes_options() => {
+                let scope = partition_option.as_ref().map_or(
+                    tsql_model::IndexPartitionScope::Absent,
+                    |option| {
+                        tsql_model::IndexPartitionScope::of_options(std::slice::from_ref(option))
+                    },
+                );
+                self.parse_index_options(operation, scope)
+            }
+            Some(_) => {
+                if self.at_word("WITH") {
+                    self.expected_token("end of the ALTER INDEX operation", self.current().span);
+                    while !self.index_set_boundary() {
+                        self.advance();
+                    }
+                }
+                Vec::new()
+            }
+            None if action == DdlAction::Alter => Vec::new(),
+            None => self.parse_parenthesized_ddl_options()?,
+        };
+        options.splice(0..0, partition_option);
         Ok(IndexDefinition {
             span: Span::new(name.span.start, self.previous_span().end.max(name.span.end))
                 .expect("index tokens preserve order"),
@@ -968,6 +997,477 @@ impl ParserState<'_> {
             drop_columns,
             operation,
         })
+    }
+
+    fn parse_index_partition(&mut self) -> Option<DdlOption> {
+        let keyword = self.take_word("PARTITION")?;
+        if self.take_operator("=").is_none() {
+            self.expected_token("`=` after PARTITION", self.current().span);
+        }
+        let span = self.current().span;
+        let value = if let Some(all) = self.take_word("ALL") {
+            Some(Expression::Name(Name {
+                parts: vec![Identifier {
+                    text: all.text,
+                    span: all.span,
+                }],
+                span: all.span,
+            }))
+        } else if let Ok(Some(number)) = self.parse_scalar_expression(0) {
+            Some(number)
+        } else {
+            self.expected_token("ALL or a partition number", span);
+            None
+        };
+        Some(DdlOption {
+            words: vec![Identifier {
+                text: keyword.text,
+                span: keyword.span,
+            }],
+            value,
+            enabled: None,
+            preceded_by_comma: false,
+            parenthesized: false,
+            nested: Vec::new(),
+            span: Span::new(
+                keyword.span.start,
+                self.previous_span().end.max(keyword.span.start),
+            )
+            .expect("partition tokens preserve order"),
+        })
+    }
+
+    fn parse_index_options(
+        &mut self,
+        operation: IndexOperation,
+        partition: tsql_model::IndexPartitionScope,
+    ) -> Vec<DdlOption> {
+        let mut options = Vec::new();
+        if operation == IndexOperation::Set {
+            if self.expect_punctuation("(").is_none() {
+                return options;
+            }
+        } else {
+            if self.take_keyword("WITH").is_none() {
+                return options;
+            }
+            if self.expect_punctuation("(").is_none() {
+                self.synchronize_set_index_option();
+                return options;
+            }
+        }
+        loop {
+            if self.at_punctuation(")") || self.index_set_boundary() {
+                self.expected_token("index option", self.current().span);
+                break;
+            }
+            let start = self.current().span.start;
+            let Some(name) = self.take_identifier_or_ddl_keyword() else {
+                self.expected_token("index option", self.current().span);
+                self.synchronize_set_index_option();
+                if self.take_punctuation(",").is_some() {
+                    continue;
+                }
+                break;
+            };
+            let kind = tsql_model::IndexOptionKind::lookup(operation, partition, &name.text);
+            if kind.is_none() {
+                self.expected_token(
+                    if operation == IndexOperation::Set {
+                        "known SET index option"
+                    } else {
+                        "index option valid for this operation"
+                    },
+                    name.span,
+                );
+            }
+            let (words, value, nested) = self.parse_index_option_body(
+                kind,
+                name,
+                partition != tsql_model::IndexPartitionScope::Absent,
+            );
+            options.push(DdlOption {
+                words,
+                value,
+                enabled: None,
+                preceded_by_comma: !options.is_empty(),
+                parenthesized: true,
+                nested,
+                span: Span::new(start, self.previous_span().end.max(start))
+                    .expect("index option tokens preserve order"),
+            });
+            if !self.at_punctuation(",") && !self.at_punctuation(")") && !self.index_set_boundary()
+            {
+                self.expected_token("`,` or `)` after index option", self.current().span);
+                self.synchronize_set_index_option();
+            }
+            if self.take_punctuation(",").is_none() {
+                break;
+            }
+        }
+        let _ = self.expect_punctuation(")");
+        options
+    }
+
+    fn parse_index_option_body(
+        &mut self,
+        kind: Option<tsql_model::IndexOptionKind>,
+        name: Identifier,
+        has_partition: bool,
+    ) -> (Vec<Identifier>, Option<Expression>, Vec<DdlOption>) {
+        use tsql_model::IndexOptionKind as Kind;
+        let name_span = name.span;
+        let mut words = vec![name];
+        let mut nested = Vec::new();
+        if kind == Some(Kind::WaitAtLowPriority) {
+            nested = self.parse_wait_at_low_priority_body();
+            return (words, None, nested);
+        }
+        if self.take_operator("=").is_none() {
+            self.expected_token("`=` after index option", self.current().span);
+        }
+        let value = match kind {
+            Some(Kind::CompressionDelay | Kind::MaxDuration) => {
+                let kind = kind.expect("matched a kind");
+                let value = self.parse_index_integer(0, tsql_model::IndexOptionKind::MAX_INTEGER);
+                if value.is_some() {
+                    self.take_index_unit(kind, &mut words);
+                }
+                value
+            }
+            Some(Kind::FillFactor) => self.parse_index_integer(1, Kind::MAX_FILL_FACTOR),
+            Some(Kind::MaxDop) => self.parse_index_integer(0, Kind::MAX_MAXDOP),
+            Some(Kind::DataCompression) => {
+                let value = self.parse_index_word_value(
+                    &["NONE", "ROW", "PAGE", "COLUMNSTORE", "COLUMNSTORE_ARCHIVE"],
+                    "NONE, ROW, PAGE, COLUMNSTORE, or COLUMNSTORE_ARCHIVE",
+                );
+                nested = self.parse_index_partition_ranges(has_partition, name_span);
+                value
+            }
+            Some(Kind::XmlCompression) => {
+                let value = self.parse_index_word_value(&["ON", "OFF"], "ON or OFF");
+                nested = self.parse_index_partition_ranges(has_partition, name_span);
+                value
+            }
+            Some(Kind::IgnoreDupKey) => {
+                let value = self.parse_index_word_value(&["ON", "OFF"], "ON or OFF");
+                if value
+                    .as_ref()
+                    .is_some_and(|value| expression_is_word(value, "ON"))
+                    && self.at_punctuation("(")
+                {
+                    nested = self.parse_suppress_messages_body();
+                }
+                value
+            }
+            Some(Kind::Online) => {
+                let value = self.parse_index_word_value(&["ON", "OFF"], "ON or OFF");
+                if value
+                    .as_ref()
+                    .is_some_and(|value| expression_is_word(value, "ON"))
+                    && self.take_punctuation("(").is_some()
+                {
+                    let start = self.current().span.start;
+                    if let Some(wait) = self.take_identifier_or_ddl_keyword() {
+                        if wait.text.eq_ignore_ascii_case("WAIT_AT_LOW_PRIORITY") {
+                            let body = self.parse_wait_at_low_priority_body();
+                            nested.push(DdlOption {
+                                words: vec![wait],
+                                value: None,
+                                enabled: None,
+                                preceded_by_comma: false,
+                                parenthesized: true,
+                                nested: body,
+                                span: Span::new(start, self.previous_span().end.max(start))
+                                    .expect("index option tokens preserve order"),
+                            });
+                        } else {
+                            self.expected_token("WAIT_AT_LOW_PRIORITY", wait.span);
+                            self.synchronize_index_group();
+                        }
+                    } else {
+                        self.expected_token("WAIT_AT_LOW_PRIORITY", self.current().span);
+                    }
+                    let _ = self.expect_punctuation(")");
+                }
+                value
+            }
+            Some(Kind::Switch | Kind::WaitAtLowPriority) | None => {
+                self.parse_index_word_value(&["ON", "OFF"], "ON or OFF")
+            }
+        };
+        (words, value, nested)
+    }
+
+    fn parse_index_word_value(&mut self, allowed: &[&str], expected: &str) -> Option<Expression> {
+        if allowed.iter().any(|word| self.at_word(word)) {
+            let token = self.advance();
+            Some(Expression::Name(Name {
+                parts: vec![Identifier {
+                    text: token.text,
+                    span: token.span,
+                }],
+                span: token.span,
+            }))
+        } else {
+            self.expected_token(expected, self.current().span);
+            None
+        }
+    }
+
+    fn parse_index_integer(&mut self, minimum: u32, maximum: u32) -> Option<Expression> {
+        let is_integer = self.current().kind == tsql_model::TokenKind::Number
+            && self
+                .current()
+                .text
+                .bytes()
+                .all(|byte| byte.is_ascii_digit());
+        if !is_integer {
+            self.expected_token("nonnegative integer", self.current().span);
+            return None;
+        }
+        let token = self.advance();
+        let in_range = token
+            .text
+            .parse::<u32>()
+            .is_ok_and(|number| (minimum..=maximum).contains(&number));
+        if !in_range {
+            self.expected_token(&format!("integer from {minimum} to {maximum}"), token.span);
+            return None;
+        }
+        Some(Expression::Literal(tsql_model::Literal {
+            kind: tsql_model::LiteralKind::Number,
+            text: token.text,
+            span: token.span,
+        }))
+    }
+
+    fn take_index_unit(&mut self, kind: tsql_model::IndexOptionKind, words: &mut Vec<Identifier>) {
+        if matches!(
+            self.current().kind,
+            tsql_model::TokenKind::Keyword | tsql_model::TokenKind::Identifier
+        ) && kind.is_unit_word(&self.current().text)
+        {
+            let token = self.advance();
+            words.push(Identifier {
+                text: token.text,
+                span: token.span,
+            });
+        }
+    }
+
+    fn parse_index_partition_ranges(
+        &mut self,
+        has_partition: bool,
+        name_span: Span,
+    ) -> Vec<DdlOption> {
+        let mut ranges = Vec::new();
+        if !self.at_word("ON") {
+            return ranges;
+        }
+        if !has_partition {
+            self.expected_token("PARTITION clause before ON PARTITIONS", name_span);
+        }
+        self.advance();
+        if self.take_word("PARTITIONS").is_none() {
+            self.expected_token("PARTITIONS", self.current().span);
+            return ranges;
+        }
+        if self.expect_punctuation("(").is_none() {
+            return ranges;
+        }
+        loop {
+            let start = self.current().span.start;
+            let Ok(Some(from)) = self.parse_scalar_expression(0) else {
+                self.expected_token("partition number", self.current().span);
+                self.synchronize_index_group();
+                break;
+            };
+            let mut nested = Vec::new();
+            if self.take_word("TO").is_some() {
+                let to_start = self.current().span.start;
+                if let Ok(Some(to)) = self.parse_scalar_expression(0) {
+                    nested.push(plain_index_option(
+                        Vec::new(),
+                        Some(to),
+                        Vec::new(),
+                        false,
+                        to_start,
+                        self.previous_span().end,
+                    ));
+                } else {
+                    self.expected_token("partition number", self.current().span);
+                    self.synchronize_index_group();
+                    break;
+                }
+            }
+            ranges.push(plain_index_option(
+                Vec::new(),
+                Some(from),
+                nested,
+                !ranges.is_empty(),
+                start,
+                self.previous_span().end,
+            ));
+            if self.take_punctuation(",").is_none() {
+                break;
+            }
+        }
+        let _ = self.expect_punctuation(")");
+        ranges
+    }
+
+    fn parse_suppress_messages_body(&mut self) -> Vec<DdlOption> {
+        let mut nested = Vec::new();
+        if self.expect_punctuation("(").is_none() {
+            return nested;
+        }
+        let start = self.current().span.start;
+        if let Some(name) = self.take_word("SUPPRESS_MESSAGES") {
+            if self.take_operator("=").is_none() {
+                self.expected_token("`=` after SUPPRESS_MESSAGES", self.current().span);
+            }
+            let value = self.parse_index_word_value(&["ON", "OFF"], "ON or OFF");
+            nested.push(plain_index_option(
+                vec![Identifier {
+                    text: name.text,
+                    span: name.span,
+                }],
+                value,
+                Vec::new(),
+                false,
+                start,
+                self.previous_span().end,
+            ));
+        } else {
+            self.expected_token("SUPPRESS_MESSAGES", self.current().span);
+            self.synchronize_index_group();
+        }
+        let _ = self.expect_punctuation(")");
+        nested
+    }
+
+    fn parse_wait_at_low_priority_body(&mut self) -> Vec<DdlOption> {
+        let mut nested = Vec::new();
+        if self.expect_punctuation("(").is_none() {
+            return nested;
+        }
+        let start = self.current().span.start;
+        let Some(duration) = self.take_word("MAX_DURATION") else {
+            self.expected_token("MAX_DURATION", self.current().span);
+            self.synchronize_index_group();
+            let _ = self.take_punctuation(")");
+            return nested;
+        };
+        let mut words = vec![Identifier {
+            text: duration.text,
+            span: duration.span,
+        }];
+        if self.take_operator("=").is_none() {
+            self.expected_token("`=` after MAX_DURATION", self.current().span);
+        }
+        let value = self.parse_index_integer(0, tsql_model::IndexOptionKind::MAX_INTEGER);
+        if value.is_some() {
+            self.take_index_unit(tsql_model::IndexOptionKind::MaxDuration, &mut words);
+        }
+        nested.push(plain_index_option(
+            words,
+            value,
+            Vec::new(),
+            false,
+            start,
+            self.previous_span().end,
+        ));
+        if self.expect_punctuation(",").is_none() {
+            self.synchronize_index_group();
+            let _ = self.take_punctuation(")");
+            return nested;
+        }
+        let start = self.current().span.start;
+        if let Some(abort) = self.take_word("ABORT_AFTER_WAIT") {
+            if self.take_operator("=").is_none() {
+                self.expected_token("`=` after ABORT_AFTER_WAIT", self.current().span);
+            }
+            let value = self
+                .parse_index_word_value(&["NONE", "SELF", "BLOCKERS"], "NONE, SELF, or BLOCKERS");
+            nested.push(plain_index_option(
+                vec![Identifier {
+                    text: abort.text,
+                    span: abort.span,
+                }],
+                value,
+                Vec::new(),
+                true,
+                start,
+                self.previous_span().end,
+            ));
+        } else {
+            self.expected_token("ABORT_AFTER_WAIT", self.current().span);
+            self.synchronize_index_group();
+        }
+        let _ = self.expect_punctuation(")");
+        nested
+    }
+
+    fn synchronize_index_group(&mut self) {
+        while !self.at_punctuation(")") && !self.index_set_boundary() {
+            self.advance();
+        }
+    }
+
+    fn index_set_boundary(&self) -> bool {
+        self.is_statement_boundary_for_ddl()
+            || [
+                "END",
+                "ELSE",
+                "BEGIN",
+                "IF",
+                "WHILE",
+                "INSERT",
+                "UPDATE",
+                "DELETE",
+                "MERGE",
+                "DECLARE",
+                "SET",
+                "PRINT",
+                "RETURN",
+                "BREAK",
+                "CONTINUE",
+                "THROW",
+                "RAISERROR",
+                "COMMIT",
+                "ROLLBACK",
+                "SAVE",
+                "WAITFOR",
+                "GOTO",
+                "EXEC",
+                "EXECUTE",
+                "OPEN",
+                "CLOSE",
+                "DEALLOCATE",
+                "FETCH",
+                "USE",
+                "BULK",
+                "BACKUP",
+                "RESTORE",
+                "DBCC",
+                "KILL",
+                "CHECKPOINT",
+                "RECONFIGURE",
+                "SHUTDOWN",
+                "TRUNCATE",
+                "ENABLE",
+                "DISABLE",
+            ]
+            .iter()
+            .any(|word| self.at_keyword(word))
+    }
+
+    fn synchronize_set_index_option(&mut self) {
+        while !self.at_punctuation(",") && !self.at_punctuation(")") && !self.index_set_boundary() {
+            self.advance();
+        }
     }
 
     fn parse_index_columns(&mut self) -> Result<Vec<IndexColumn>, EngineError> {
@@ -2284,5 +2784,29 @@ trait SpanBetween {
 impl SpanBetween for Span {
     fn span_between(self, start: usize) -> Span {
         Span::new(start, self.end).expect("span offsets preserve order")
+    }
+}
+
+fn expression_is_word(expression: &Expression, word: &str) -> bool {
+    matches!(expression, Expression::Name(name)
+        if name.parts.len() == 1 && name.parts[0].text.eq_ignore_ascii_case(word))
+}
+
+fn plain_index_option(
+    words: Vec<Identifier>,
+    value: Option<Expression>,
+    nested: Vec<DdlOption>,
+    preceded_by_comma: bool,
+    start: usize,
+    end: usize,
+) -> DdlOption {
+    DdlOption {
+        words,
+        value,
+        enabled: None,
+        preceded_by_comma,
+        parenthesized: true,
+        nested,
+        span: Span::new(start, end.max(start)).expect("index option tokens preserve order"),
     }
 }
