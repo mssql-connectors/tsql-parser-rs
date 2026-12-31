@@ -37,8 +37,20 @@ with a Pratt parser for the following reviewed, bounded profile:
 - `CREATE`/`ALTER`/`DROP` for schemas, tables, columns, constraints, indexes,
   views, synonyms, sequences, procedures, functions, triggers, and user-defined
   types; table options, inline/table constraints, identity/default/computed and
-  temporal columns, schema transfer, index/filter/include/rebuild options, and
-  query/procedural object bodies.
+  temporal columns, schema transfer, index/filter/include/rebuild options,
+  SQL Server 2022/2025 `ALTER INDEX ... SET (...)` options, and query/procedural
+  object bodies. `ALTER INDEX` requires an operation. One shared whitelist
+  (`IndexOptionKind`) decides which options each operation accepts and how their
+  values are checked, matching ScriptDom: SET takes the five ON/OFF options,
+  `COMPRESSION_DELAY` (optional `MINUTE`/`MINUTES`), and `IGNORE_DUP_KEY`;
+  REBUILD takes the ON/OFF, `FILLFACTOR`, `MAXDOP`, `MAX_DURATION`, `ONLINE`
+  (with `WAIT_AT_LOW_PRIORITY`), `DATA_COMPRESSION`, and `XML_COMPRESSION`
+  options (only the partition-capable subset after `PARTITION = n`); REORGANIZE
+  takes `LOB_COMPACTION` and `COMPRESS_ALL_ROW_GROUPS`; RESUME takes `MAXDOP`,
+  `MAX_DURATION`, and `WAIT_AT_LOW_PRIORITY`; DISABLE, PAUSE, and ABORT take no
+  options. Options outside the operation's list (such as `COMPRESSION_DELAY` in
+  REBUILD) are rejected at the option name. Schema/index-type applicability is
+  not checked, and SET cannot be combined with REBUILD, WITH, INCLUDE, or WHERE.
 - Principals and security objects (roles, application roles, users, logins,
   certificates, symmetric/asymmetric keys), role membership, and
   `GRANT`/`DENY`/`REVOKE` permissions with object classes, column permissions,
@@ -68,9 +80,18 @@ positional and named arguments, DEFAULT, and OUTPUT. INSERT/EXEC reuses the same
 AST and parser path. Specialized commands use span-owning token containers with
 command-family validation, not complete command grammars;
 malformed recognized commands recover to `Error` statements with ordered
-diagnostics. CLR/assembly DDL and Azure/Fabric/Synapse-only extensions remain
-explicitly unsupported. Native `JSON` and `VECTOR` column types are accepted only
-in the SQL Server 2025 profile.
+diagnostics. `USE` and `TRUNCATE TABLE` have grammar-aware typed command nodes;
+`TRUNCATE TABLE ... WITH (PARTITIONS (number [TO number], ...))` is parsed into
+typed partition ranges (matching ScriptDom and SQL Server). A
+`SpecializedStatement` holds a mutually exclusive `SpecializedBody`
+(`Tokens`, `Use`, or `TruncateTable`) and derives its `kind()` from it, so a
+typed command can never also carry opaque tokens or a conflicting family.
+CLR/assembly DDL and
+Azure/Fabric/Synapse-only extensions remain explicitly unsupported. Native
+`JSON` and `VECTOR` column types are accepted only in the SQL Server 2025
+profile. Specialized object names accept nonreserved words even when the lexer
+classifies them as keywords (for example `TIME` and `OFFSET`); reserved words
+must be delimited.
 
 `JSON_ARRAY` and `JSON_OBJECT` use typed constructor expressions in both
 profiles. Their optional null clauses preserve omission separately from an
@@ -140,6 +161,42 @@ errors and explicit unsupported behavior return `EngineError`. Inspect
 `diagnostics` before treating a recovered AST as valid. Source spans are
 half-open UTF-8 byte offsets, while lexer tokens retain exact spelling and all
 leading whitespace/comments.
+
+Expression nesting is not limited to SQL Server's thresholds. Live SQL Server
+2022 and 2025 reject parentheses beyond 1015 levels, function calls beyond 1013,
+`CAST` beyond 1011, `NOT` beyond 1006, scalar subqueries beyond 168 and
+`EXISTS` beyond 83 (error 191), `CASE` (including `IIF`, `CHOOSE`, `COALESCE`)
+beyond 10 (error 125), and operator chains beyond about 27,000 when only parsed
+(about 3,000 when compiled; error 8631).
+Microsoft `ScriptDom` enforces none of these (it only overflows its own stack,
+near 12,000 parentheses, 3,262 function calls, 1,884 subqueries and 74,676
+operators on an 8 MB stack), so where it disagrees with SQL Server the parser
+follows `ScriptDom` and the four differences are pinned in
+`conformance/divergences.json`. Limits were measured on SQL Server 2022
+(`16.0.4335.5`, RTM-CU28-GDR) and 2025 (`17.0.5075.4`, RTM-CU11-GDR) images
+(`2022-latest`/`2025-latest`, re-queried with `SELECT @@VERSION`), with
+`ScriptDom` 180.154.0 (`TSql160Parser`, `TSql170Parser`).
+
+The parser accepts up to 4096 recursive expression parses beyond the initial
+call, up to 1024 nested subqueries (scalar, `EXISTS`, `IN`), and operator
+chains of any length. Deeper input returns `EngineError::InvalidInput` with the
+current byte position instead of a partial AST. These are resource ceilings
+above every SQL Server threshold, not language rules.
+
+Stack safety does not depend on the caller's stack size. Left-nested operator
+sequences are built, dropped, compared, walked and generated iteratively;
+`Drop` for `Expression` uses an explicit work stack, `walk_script` uses an
+explicit stack for expressions, and binary chains are rendered without
+recursion. Remaining recursion (parsing, `Clone`, `PartialEq`, validation and
+rendering of other nested constructs) goes through `tsql_model::stack::guarded`,
+which continues on one scoped 32 MiB thread when the current stack segment is
+nearly spent, so at most a handful of threads exist at once rather than one per
+few levels. Subquery nesting is bounded at 1024 because visitors cannot move
+across threads. `Debug` formatting and the differential fingerprint of very
+deep trees are still recursive. The child-process matrix in
+`crates/tsql-engine/tests/expression_depth.rs` runs parse, visit, clone, compare,
+generate, reparse and drop on a 2 MiB thread, in debug and release, on both
+dialects, at and beyond each ceiling, with 100,000-operator chains.
 
 For source-preserving lexical access, call `TsqlLexer::lex`; for a custom
 pipeline, use `TsqlParser::with_plugins` or `with_stages`. The
@@ -271,9 +328,11 @@ only public CI inputs; no external implementation, source tree, service, tool,
 credential, or runtime is required by this harness. The separate CI-only SQL
 Server oracle job (below) reads the same SQL files but is not part of the
 library, its tests, or this corpus verification. The current corpus contains
-73 reviewed fixtures, including 20 original procedural fixtures, 9 focused
-DDL/security fixtures, and 10 specialized-syntax fixtures split across SQL
-Server 2022 and 2025 profiles. Ten reviewed cases independently exercise
+84 reviewed fixtures, including 20 original procedural fixtures, 12 focused
+DDL/security fixtures, 4 `ALTER INDEX` option fixtures (accepted and malformed,
+for `SET` and for `REBUILD`/`REORGANIZE`/`RESUME`), and 13 specialized-syntax
+fixtures split across SQL Server 2022 and 2025 profiles. Ten reviewed cases
+independently exercise
 standalone, dynamic, linked-server, parameter, return-status, INSERT/EXEC, and
 malformed EXECUTE forms. Corpus files are forced to
 LF by `.gitattributes` so byte spans and hashes are stable across checkouts.

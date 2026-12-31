@@ -1,7 +1,10 @@
 use tsql_api::EngineError;
-use tsql_model::{Batch, Diagnostic, DiagnosticSeverity, GoSeparator, Script, Span, Statement};
+use tsql_model::{
+    Batch, DdlAction, DdlObject, Diagnostic, DiagnosticSeverity, GoSeparator, Script, Span,
+    Statement,
+};
 
-use super::{ParserState, INVALID_GO_REPEAT, RECOVERED_ERROR, UNCONSUMED_INPUT};
+use super::{ParserState, EXPECTED_TOKEN, INVALID_GO_REPEAT, RECOVERED_ERROR, UNCONSUMED_INPUT};
 
 impl ParserState<'_> {
     pub(super) fn parse_script(&mut self) -> Result<Script, EngineError> {
@@ -13,6 +16,7 @@ impl ParserState<'_> {
         loop {
             if self.at_end() {
                 if !statements.is_empty() || batch_start < source_len {
+                    self.check_create_schema_batch(&statements);
                     batches.push(Batch {
                         statements,
                         separator: None,
@@ -25,6 +29,7 @@ impl ParserState<'_> {
 
             if self.is_go_separator() {
                 let separator = self.parse_go_separator();
+                self.check_create_schema_batch(&statements);
                 batches.push(Batch {
                     statements,
                     separator: Some(separator.clone()),
@@ -51,6 +56,47 @@ impl ParserState<'_> {
             batches,
             span: Span::new(0, source_len).expect("source length forms a valid span"),
         })
+    }
+
+    /// CREATE SCHEMA must be alone in its batch. Only CREATE TABLE, CREATE VIEW,
+    /// GRANT, DENY, and REVOKE may follow it as schema elements, and a
+    /// semicolon right after the schema header ends the statement.
+    fn check_create_schema_batch(&mut self, statements: &[Statement]) {
+        let Some(schema) = statements.iter().position(|statement| {
+            matches!(
+                statement,
+                Statement::Ddl(ddl)
+                    if ddl.action == DdlAction::Create && matches!(ddl.object, DdlObject::Schema(_))
+            )
+        }) else {
+            return;
+        };
+        let message = "CREATE SCHEMA must be the only statement in its batch";
+        let mut offending = Vec::new();
+        if statements[..schema].iter().any(|statement| {
+            !matches!(statement, Statement::Empty { .. } | Statement::Error { .. })
+        }) {
+            offending.push(statements[schema].span());
+        }
+        let open = !self.ends_with_semicolon(statements[schema].span());
+        for statement in &statements[schema + 1..] {
+            match statement {
+                Statement::Empty { .. } | Statement::Error { .. } => {}
+                Statement::Permission(_) if open => {}
+                Statement::Ddl(ddl)
+                    if open
+                        && ddl.action == DdlAction::Create
+                        && matches!(ddl.object, DdlObject::Table(_) | DdlObject::View(_)) => {}
+                other => offending.push(other.span()),
+            }
+        }
+        for span in offending {
+            self.error(EXPECTED_TOKEN, message.to_owned(), span);
+        }
+    }
+
+    fn ends_with_semicolon(&self, span: Span) -> bool {
+        span.end > 0 && self.source.text.as_bytes().get(span.end - 1) == Some(&b';')
     }
 
     #[allow(clippy::too_many_lines)]

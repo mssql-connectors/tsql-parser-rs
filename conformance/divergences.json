@@ -19,11 +19,7 @@
       "dialects": ["sqlserver-2022", "sqlserver-2025"],
       "category": "recovery-contract",
       "expected": {
-        "parser": {
-          "result": "rejected",
-          "offsets": [26, 36, 61],
-          "statements": ["Ddl", "Error", "Select", "Error", "Select", "Select"]
-        },
+        "parser": { "result": "rejected", "offsets": [26, 36, 61], "statements": ["Ddl", "Error", "Select", "Error", "Select", "Select"] },
         "scriptdom": { "result": "rejected", "offsets": [36], "statements": 2 },
         "sqlserver": { "result": "rejected" }
       },
@@ -58,116 +54,366 @@
       "reason": "WHERE CURRENT OF cursor positioned DELETE is valid T-SQL accepted by ScriptDom and SQL Server, but the parser deliberately does not model cursor-positioned DML yet; the fixture records the rejection as expected."
     },
     {
-      "id": "window-frame-on-ranking-function",
-      "fixture": "query-window-functions",
+      "id": "execute-default-after-named-argument",
+      "sql": "EXEC dbo.p @id = 7, DEFAULT;",
       "dialects": ["sqlserver-2022", "sqlserver-2025"],
       "category": "scriptdom-vs-sqlserver",
       "expected": {
         "parser": { "result": "accepted" },
         "scriptdom": { "result": "accepted" },
-        "sqlserver": { "result": "rejected", "errors": [10752] }
+        "sqlserver": { "result": "rejected", "errors": [119] }
       },
-      "reason": "ROW_NUMBER() OVER (... ROWS BETWEEN ...) is syntactically valid, so ScriptDom accepts it, but the engine rejects a window frame on ranking functions with error 10752 (a semantic check PARSEONLY still runs). The parser sides with ScriptDom; the fixture SQL is invalid on a real server."
+      "reason": "ScriptDom accepts a positional DEFAULT argument after a named argument, but SQL Server rejects every positional argument after a named one with error 119. The parser follows ScriptDom for DEFAULT and rejects other positional arguments after a named one (ScriptDom error 46089) like both references."
     },
     {
-      "id": "polybase-hadoop-external-objects",
-      "fixture": "specialized-external-objects",
-      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "id": "polybase-external-file-format-and-table",
+      "sql": "CREATE EXTERNAL FILE FORMAT csv_format\nWITH (FORMAT_TYPE = DELIMITEDTEXT, FORMAT_OPTIONS (FIELD_TERMINATOR = ','));\nCREATE EXTERNAL TABLE dbo.RemoteOrder (id int, total decimal(19, 2))\nWITH (DATA_SOURCE = lake, LOCATION = 'orders.csv', FILE_FORMAT = csv_format);",
+      "dialects": ["sqlserver-2022"],
       "category": "scriptdom-vs-sqlserver",
       "expected": {
         "parser": { "result": "accepted" },
         "scriptdom": { "result": "accepted" },
         "sqlserver": { "result": "rejected" }
       },
-      "reason": "CREATE EXTERNAL DATA SOURCE ... TYPE = HADOOP is rejected by SQL Server 2022 and 2025 (error 102 near HADOOP) while ScriptDom accepts it. SQL Server 2022 also rejects EXTERNAL FILE FORMAT and EXTERNAL TABLE without PolyBase installed, so its error list differs and is not pinned."
+      "reason": "SQL Server 2022 without PolyBase installed rejects CREATE EXTERNAL FILE FORMAT and CREATE EXTERNAL TABLE (error 102), while SQL Server 2025 and ScriptDom accept them. The parser follows ScriptDom."
     },
     {
-      "id": "alter-schema-transfer-and-create-schema-batch",
-      "fixture": "ddl-object-storage",
+      "id": "securable-class-scoped-credential-and-external-language",
+      "sql": "GRANT CONTROL ON DATABASE SCOPED CREDENTIAL::c TO app;\nGRANT CONTROL ON EXTERNAL LANGUAGE::l TO app;",
       "dialects": ["sqlserver-2022", "sqlserver-2025"],
-      "category": "known-parser-gap",
+      "category": "scriptdom-vs-sqlserver",
       "expected": {
-        "parser": { "result": "accepted" },
-        "scriptdom": { "result": "rejected", "offsets": [43] },
-        "sqlserver": { "result": "rejected", "errors": [156] }
+        "parser": { "result": "rejected" },
+        "scriptdom": { "result": "rejected" },
+        "sqlserver": { "result": "accepted", "errors": [] }
       },
-      "reason": "The fixture is invalid T-SQL: CREATE SCHEMA must be alone in its batch (ALTER SCHEMA follows it in the same batch) and ALTER SCHEMA ... TRANSFER TABLE dbo.x is not a valid form (TRANSFER OBJECT::dbo.x is). The parser accepts both. It also wrongly rejects the valid TRANSFER OBJECT:: form."
+      "reason": "SQL Server 2022 and 2025 parse the DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE securable classes, but ScriptDom 180.154.0 (TSql160Parser and TSql170Parser) rejects them. The owner rule is that ScriptDom takes precedence, so the parser reports PARSER_INVALID_SECURABLE_CLASS for both."
     },
     {
-      "id": "insert-output-alias-assignment",
-      "fixture": "insert-output-into",
+      "id": "permission-class-pairing-not-validated",
+      "sql": "GRANT SELECT ON TYPE::dbo.t TO app;\nGRANT CONTROL ON SERVER::s TO app;\nGRANT IMPERSONATE ON OBJECT::dbo.t TO app;",
       "dialects": ["sqlserver-2022", "sqlserver-2025"],
-      "category": "known-parser-gap",
+      "category": "scriptdom-vs-sqlserver",
       "expected": {
         "parser": { "result": "accepted" },
-        "scriptdom": { "result": "rejected", "offsets": [31] },
+        "scriptdom": { "result": "accepted" },
         "sqlserver": { "result": "rejected", "errors": [102] }
       },
-      "reason": "The fixture uses OUTPUT event_id = inserted.id, but the alias = expression form is only valid in a SELECT list; OUTPUT needs inserted.id AS event_id. The parser accepts the invalid form."
+      "reason": "SQL Server 2022 and 2025 reject a permission that does not belong to the securable class (error 102 near the permission). ScriptDom 180.154.0 accepts the pairing, and so does the parser, which checks only the class name. Known parser gap: pairing is not validated, matching ScriptDom."
     },
     {
-      "id": "merge-hint-after-alias",
-      "fixture": "merge-all-actions",
+      "id": "permission-target-four-part-name",
+      "sql": "GRANT CONTROL ON SCHEMA::a.b.c.d TO app;\nGRANT SELECT ON OBJECT::a.b.c.d TO app;",
       "dialects": ["sqlserver-2022", "sqlserver-2025"],
-      "category": "known-parser-gap",
+      "category": "scriptdom-vs-sqlserver",
       "expected": {
         "parser": { "result": "accepted" },
-        "scriptdom": { "result": "rejected", "offsets": [109] },
-        "sqlserver": { "result": "rejected", "errors": [156, 319] }
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [117] }
       },
-      "reason": "The fixture writes MERGE INTO t AS alias WITH (HOLDLOCK); the table hint must precede the alias (WITH (HOLDLOCK) AS alias). The parser accepts the invalid order and rejects the valid one."
+      "reason": "SQL Server 2022 and 2025 reject a four-part securable name (error 117, at most two prefixes). ScriptDom 180.154.0 accepts it, and so does the parser. Known parser gap: name part count is not validated, matching ScriptDom."
     },
     {
-      "id": "update-target-alias",
-      "fixture": "update-assignments",
+      "id": "permission-column-list-on-entity-level-permission",
+      "sql": "GRANT CONTROL ON OBJECT::dbo.t(c1) TO app;\nGRANT DELETE (c1) ON dbo.t TO app;\nGRANT SELECT ON SCHEMA::dbo(c1) TO app;",
       "dialects": ["sqlserver-2022", "sqlserver-2025"],
-      "category": "known-parser-gap",
+      "category": "scriptdom-vs-sqlserver",
       "expected": {
         "parser": { "result": "accepted" },
-        "scriptdom": { "result": "rejected", "offsets": [103] },
-        "sqlserver": { "result": "rejected", "errors": [156, 319] }
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [1020] }
       },
-      "reason": "The fixture writes UPDATE dbo.t AS alias SET ...; an UPDATE target takes no alias (alias the table in FROM and update the alias). The parser accepts the invalid form."
+      "reason": "SQL Server 2022 and 2025 reject a column list on an entity-level permission such as CONTROL or DELETE, or on a non-object class such as SCHEMA (error 1020). ScriptDom 180.154.0 accepts them, and so does the parser. Known parser gap: column lists are accepted on any permission, matching ScriptDom; SELECT, UPDATE and REFERENCES column lists are valid in all three."
     },
     {
-      "id": "insert-exec-positional-after-named",
-      "fixture": "insert-exec-source",
+      "id": "expression-nesting-case-level-11",
+      "sql": "SELECT CASE WHEN 1 = 1 THEN CASE WHEN 1 = 1 THEN CASE WHEN 1 = 1 THEN CASE WHEN 1 = 1 THEN CASE WHEN 1 = 1 THEN CASE WHEN 1 = 1 THEN CASE WHEN 1 = 1 THEN CASE WHEN 1 = 1 THEN CASE WHEN 1 = 1 THEN CASE WHEN 1 = 1 THEN CASE WHEN 1 = 1 THEN 1 END END END END END END END END END END END",
       "dialects": ["sqlserver-2022", "sqlserver-2025"],
-      "category": "known-parser-gap",
+      "category": "scriptdom-vs-sqlserver",
       "expected": {
         "parser": { "result": "accepted" },
-        "scriptdom": { "result": "rejected", "offsets": [58] },
-        "sqlserver": { "result": "rejected", "errors": [119] }
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [125] }
       },
-      "reason": "EXEC with a positional parameter (@result OUTPUT) after a named one (@id = 1) is invalid: SQL Server reports error 119 and ScriptDom 46089. The parser accepts it. The harness declares the fixture's free variables so error 137 does not mask the 119."
+      "reason": "Eleven nested CASE expressions: SQL Server 2022 and 2025 reject level 11 (error 125, limit 10). ScriptDom has no CASE limit and accepts 3,728 levels on its default stack, so the parser follows ScriptDom."
     },
     {
-      "id": "execute-positional-after-named",
-      "fixture": "procedural-execute-parameters",
+      "id": "expression-nesting-parentheses-1016",
+      "sql": "SELECT ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))",
       "dialects": ["sqlserver-2022", "sqlserver-2025"],
-      "category": "known-parser-gap",
+      "category": "scriptdom-vs-sqlserver",
       "expected": {
         "parser": { "result": "accepted" },
-        "scriptdom": { "result": "rejected", "offsets": [80] },
-        "sqlserver": { "result": "rejected", "errors": [119] }
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [191] }
       },
-      "reason": "EXECUTE with positional @answer OUTPUT after the named @id and @mode parameters is invalid (SQL Server error 119, ScriptDom 46089). The parser accepts it."
+      "reason": "1,016 nested parentheses: SQL Server 2022 and 2025 reject more than 1,015 levels (error 191, a stack-derived limit). ScriptDom accepts up to 12,414 levels on its default stack; the parser accepts up to its 4,096-level resource ceiling and follows ScriptDom."
     },
     {
-      "id": "execute-procedure-at-linked-server",
-      "fixture": "procedural-execute-at",
+      "id": "expression-nesting-subquery-169",
+      "sql": "SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT (SELECT 1)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))",
       "dialects": ["sqlserver-2022", "sqlserver-2025"],
-      "category": "known-parser-gap",
+      "category": "scriptdom-vs-sqlserver",
       "expected": {
         "parser": { "result": "accepted" },
-        "scriptdom": { "result": "rejected", "offsets": [93] },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [191] }
+      },
+      "reason": "169 nested scalar subqueries: SQL Server 2022 and 2025 reject more than 168 levels (error 191). ScriptDom accepts 1,884 levels on its default stack; the parser follows ScriptDom up to its 4,096-level resource ceiling."
+    },
+    {
+      "id": "expression-nesting-exists-84",
+      "sql": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE EXISTS (SELECT 1 WHERE 1 = 1))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [191] }
+      },
+      "reason": "84 nested EXISTS predicates: SQL Server 2022 and 2025 reject more than 83 levels (error 191). ScriptDom accepts 2,735 levels on its default stack; the parser follows ScriptDom up to its resource ceiling."
+    },
+    {
+      "id": "offset-top-same-scope",
+      "sql": "SELECT TOP 1 x FROM t ORDER BY x OFFSET 0 ROWS;",
+      "dialects": [
+        "sqlserver-2022",
+        "sqlserver-2025"
+      ],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": {
+          "result": "accepted"
+        },
+        "scriptdom": {
+          "result": "accepted"
+        },
+        "sqlserver": {
+          "result": "rejected",
+          "errors": [
+            10741
+          ]
+        }
+      },
+      "reason": "TOP with OFFSET in the same query scope is accepted by ScriptDom but rejected by SQL Server with error 10741 (a semantic check that PARSEONLY still runs). The owner rule is to follow ScriptDom when the oracles disagree, so the parser accepts it; a TOP in a set operand with an outer ORDER BY ... OFFSET is valid on all three and is not listed."
+    },
+    {
+      "id": "offset-missing-count-reads-rows-as-name",
+      "sql": "SELECT x FROM t ORDER BY x OFFSET ROWS;",
+      "dialects": [
+        "sqlserver-2022",
+        "sqlserver-2025"
+      ],
+      "category": "recovery-contract",
+      "expected": {
+        "parser": {
+          "result": "rejected",
+          "offsets": [
+            34
+          ],
+          "statements": [
+            "Select"
+          ]
+        },
+        "scriptdom": {
+          "result": "rejected",
+          "offsets": [
+            38
+          ],
+          "statements": 0
+        },
+        "sqlserver": {
+          "result": "rejected",
+          "errors": [
+            102
+          ]
+        }
+      },
+      "reason": "All three reject OFFSET ROWS with no count. ScriptDom reads ROWS as a column name and reports the missing ROW or ROWS at the semicolon; the lexer reserves ROWS, so the parser reports the expected count at ROWS and keeps the recovered Select. The owner chose to keep the recovery contract."
+    },
+    {
+      "id": "fetch-missing-count-reads-rows-as-name",
+      "sql": "SELECT x FROM t ORDER BY x OFFSET 1 ROWS FETCH NEXT ROWS ONLY;",
+      "dialects": [
+        "sqlserver-2022",
+        "sqlserver-2025"
+      ],
+      "category": "recovery-contract",
+      "expected": {
+        "parser": {
+          "result": "rejected",
+          "offsets": [
+            52
+          ],
+          "statements": [
+            "Select"
+          ]
+        },
+        "scriptdom": {
+          "result": "rejected",
+          "offsets": [
+            61
+          ],
+          "statements": 0
+        },
+        "sqlserver": {
+          "result": "rejected",
+          "errors": [
+            102
+          ]
+        }
+      },
+      "reason": "All three reject FETCH NEXT ROWS ONLY with no count. ScriptDom reads ROWS as a column name and fails at ONLY; the lexer reserves ROWS, so the parser reports the missing count at ROWS and keeps the recovered Select. The owner chose to keep the recovery contract."
+    },
+    {
+      "id": "fetch-without-offset-2022",
+      "sql": "SELECT x FROM t ORDER BY x FETCH NEXT 5 ROWS ONLY;",
+      "dialects": [
+        "sqlserver-2022"
+      ],
+      "category": "recovery-contract",
+      "expected": {
+        "parser": {
+          "result": "rejected",
+          "offsets": [
+            27
+          ],
+          "statements": [
+            "Select",
+            "Error"
+          ]
+        },
+        "scriptdom": {
+          "result": "rejected",
+          "offsets": [
+            33
+          ],
+          "statements": 1
+        },
+        "sqlserver": {
+          "result": "rejected",
+          "errors": [
+            153
+          ]
+        }
+      },
+      "reason": "All three reject FETCH without OFFSET. ScriptDom starts a cursor FETCH statement at FETCH and fails at NEXT; the parser reports FETCH itself and keeps the Select plus an Error statement."
+    },
+    {
+      "id": "fetch-without-offset-2025",
+      "sql": "SELECT x FROM t ORDER BY x FETCH NEXT 5 ROWS ONLY;",
+      "dialects": [
+        "sqlserver-2025"
+      ],
+      "category": "intentional-parser-limitation",
+      "expected": {
+        "parser": {
+          "result": "rejected",
+          "offsets": [
+            27
+          ],
+          "statements": [
+            "Select",
+            "Error"
+          ]
+        },
+        "scriptdom": {
+          "result": "accepted",
+          "offsets": [],
+          "statements": 1
+        },
+        "sqlserver": {
+          "result": "rejected",
+          "errors": [
+            153
+          ]
+        }
+      },
+      "reason": "ScriptDom 180.154.0 TSql170 accepts FETCH without OFFSET, but SQL Server 2025 rejects it (error 153) and the Select AST requires an OFFSET count, so the parser rejects it with the server and the 2022 ScriptDom parser. Revisit when the pinned ScriptDom matches the server."
+    },
+    {
+      "id": "alter-index-rebuild-compress-all-row-groups",
+      "sql": "ALTER INDEX ix ON dbo.t REBUILD WITH (COMPRESS_ALL_ROW_GROUPS = ON);",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [155] }
+      },
+      "reason": "ScriptDom lists COMPRESS_ALL_ROW_GROUPS among the REBUILD options, but both SQL Server versions reject it there with error 155 (it is only valid for REORGANIZE). The parser follows ScriptDom, per the owner rule that ScriptDom wins disagreements."
+    },
+    {
+      "id": "alter-index-rebuild-top-level-wait-at-low-priority",
+      "sql": "ALTER INDEX ix ON dbo.t REBUILD WITH (WAIT_AT_LOW_PRIORITY (MAX_DURATION = 5 MINUTES, ABORT_AFTER_WAIT = SELF));",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
         "sqlserver": { "result": "rejected", "errors": [102] }
       },
+<<<<<<< HEAD
       "reason": "AT linked_server is only valid on EXECUTE ('string') AT; after a procedure call it is a syntax error (SQL Server 102 near AT, ScriptDom 46010). The parser accepts it."
     },
     {
       "id": "conversation-timer-column-handle",
       "sql": "BEGIN CONVERSATION TIMER (t.c) TIMEOUT = 120;",
+=======
+      "reason": "ScriptDom accepts WAIT_AT_LOW_PRIORITY as a direct REBUILD option, but both SQL Server versions reject it with error 102; it is only valid nested inside ONLINE = ON (...). The parser follows ScriptDom, per the owner rule that ScriptDom wins disagreements."
+    },
+    {
+      "id": "alter-index-resume-partition",
+      "sql": "ALTER INDEX ix ON dbo.t RESUME PARTITION = 2;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [102] }
+      },
+      "reason": "ScriptDom accepts a PARTITION clause on RESUME, but both SQL Server versions reject it with error 102. The parser follows ScriptDom, per the owner rule that ScriptDom wins disagreements."
+    },
+    {
+      "id": "use-qualified-database-name",
+      "sql": "USE a.b;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "rejected", "offsets": [0], "statements": ["Error"] },
+        "scriptdom": { "result": "rejected", "offsets": [5], "statements": 0 },
+        "sqlserver": { "result": "accepted", "errors": [] }
+      },
+      "reason": "ScriptDom rejects USE a.b (a database name is one identifier) but SQL Server accepts the text at parse time. The parser follows ScriptDom and recovers an Error statement."
+    },
+    {
+      "id": "use-trailing-identifier",
+      "sql": "USE a b;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "rejected", "offsets": [0], "statements": ["Error"] },
+        "scriptdom": { "result": "rejected", "offsets": [6], "statements": 1 },
+        "sqlserver": { "result": "accepted", "errors": [] }
+      },
+      "reason": "ScriptDom rejects USE a b (one identifier only) but SQL Server accepts the text at parse time. The parser follows ScriptDom and recovers an Error statement."
+    },
+    {
+      "id": "truncate-four-part-table-name",
+      "sql": "TRUNCATE TABLE a.b.c.d;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "rejected", "offsets": [0], "statements": ["Error"] },
+        "scriptdom": { "result": "rejected", "offsets": [21], "statements": 0 },
+        "sqlserver": { "result": "accepted", "errors": [] }
+      },
+      "reason": "ScriptDom rejects a four-part TRUNCATE TABLE name but SQL Server accepts the text at parse time. The parser follows ScriptDom and recovers an Error statement."
+    },
+    {
+      "id": "truncate-partitions-column-reference",
+      "sql": "TRUNCATE TABLE t WITH (PARTITIONS (c));",
+>>>>>>> origin/main
       "dialects": ["sqlserver-2022", "sqlserver-2025"],
       "category": "scriptdom-vs-sqlserver",
       "expected": {
@@ -175,11 +421,19 @@
         "scriptdom": { "result": "accepted" },
         "sqlserver": { "result": "rejected", "errors": [128] }
       },
+<<<<<<< HEAD
       "reason": "A column reference as the conversation handle is syntactically valid. ScriptDom parses both conversation timer operands as general scalar expressions and accepts it; SQL Server rejects it with error 128 during its PARSEONLY semantic checks. The parser follows ScriptDom."
     },
     {
       "id": "conversation-timer-subquery-handle",
       "sql": "BEGIN CONVERSATION TIMER ((SELECT 1)) TIMEOUT = 120;",
+=======
+      "reason": "ScriptDom parses any scalar expression as a PARTITIONS number, so a column reference parses; SQL Server rejects it with error 128. The parser follows ScriptDom."
+    },
+    {
+      "id": "truncate-partitions-subquery",
+      "sql": "TRUNCATE TABLE t WITH (PARTITIONS ((SELECT 1)));",
+>>>>>>> origin/main
       "dialects": ["sqlserver-2022", "sqlserver-2025"],
       "category": "scriptdom-vs-sqlserver",
       "expected": {
@@ -187,6 +441,7 @@
         "scriptdom": { "result": "accepted" },
         "sqlserver": { "result": "rejected", "errors": [1046] }
       },
+<<<<<<< HEAD
       "reason": "A subquery as the conversation handle is syntactically valid. ScriptDom parses both conversation timer operands as general scalar expressions and accepts it; SQL Server rejects it with error 1046 during its PARSEONLY semantic checks. The parser follows ScriptDom."
     },
     {
@@ -224,6 +479,9 @@
         "sqlserver": { "result": "rejected", "errors": [102] }
       },
       "reason": "All three reject a token after a complete timer. ScriptDom keeps the timer node; the parser replaces the whole statement with a recovered Error covering it and reports its start as well as the unexpected token. The owner chose to keep the recovered-statement-plus-all-diagnostics contract rather than match ScriptDom."
+=======
+      "reason": "ScriptDom parses a scalar subquery as a PARTITIONS number; SQL Server rejects it with error 1046. The parser follows ScriptDom."
+>>>>>>> origin/main
     }
   ]
 }

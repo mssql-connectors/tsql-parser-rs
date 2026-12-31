@@ -1,0 +1,104 @@
+{
+  "manifest": {
+    "schema_version": 5,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 7,
+    "case_id": "specialized-use-invalid",
+    "dialect": "sqlserver-2025",
+    "expected_acceptance": "rejected",
+    "source_sha256": "9e8c5ed1e26e0b4a1790ce24e704a961c9e27cff652f7ced8bf2deb92bac6169",
+    "observation_sha256": "f4c45b49ff87dd2ca730d103c12835f7cc4dd12aab27dde944d79a7bfdfb8f48",
+    "corpus_revision": "2026.12.6",
+    "normalizer_revision": "public-neutral-normalizer-v7",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "error",
+              "code": "PARSER_RECOVERED_ERROR",
+              "message": "USE requires one database identifier",
+              "span": {
+                "start": 0,
+                "end": 8
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 9
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 9
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Identifier",
+        "text": "USE",
+        "start": 0,
+        "end": 3,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Number",
+        "text": "123",
+        "start": 4,
+        "end": 7,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 3,
+            "end": 4
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 7,
+        "end": 8,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 9,
+        "end": 9,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 8,
+            "end": 9
+          }
+        ]
+      }
+    ],
+    "diagnostics": [
+      {
+        "severity": "Error",
+        "code": "PARSER_RECOVERED_ERROR",
+        "start": 0,
+        "end": 8
+      }
+    ]
+  }
+}

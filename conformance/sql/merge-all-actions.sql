@@ -1,5 +1,5 @@
 WITH source AS (SELECT id, value, retired FROM dbo.staging)
-MERGE TOP (20) PERCENT INTO dbo.target AS target WITH (HOLDLOCK)
+MERGE TOP (20) PERCENT INTO dbo.target WITH (HOLDLOCK) AS target
 USING source ON target.id = source.id
 WHEN MATCHED AND source.retired = 1 THEN DELETE
 WHEN MATCHED THEN UPDATE SET target.value = source.value, target.revision += 1
