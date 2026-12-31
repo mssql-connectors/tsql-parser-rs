@@ -10,7 +10,7 @@
 
   <ItemGroup>
     <!-- Pinned exactly; packages.lock.json is enforced by restoring in locked mode in CI. -->
-    <PackageReference Include="Microsoft.SqlServer.TransactSql.ScriptDom" Version="170.191.0" />
+    <PackageReference Include="Microsoft.SqlServer.TransactSql.ScriptDom" Version="180.154.0" />
   </ItemGroup>
 
 </Project>

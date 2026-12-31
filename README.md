@@ -287,7 +287,10 @@ push and pull request for SQL Server 2022 and 2025 and uses two oracles:
   each conformance fixture with `SET PARSEONLY ON` (`sqlcmd` handles `GO`). A
   server verdict is *rejected* if it reports any parse error number;
   name-resolution and context errors such as 137, 178, 208, and 911 are recorded
-  as binding errors and do not count.
+  as binding errors and do not count. An undeclared variable (137) makes the
+  server skip the statement and report misleading follow-on errors (156, 319) or
+  hide real ones (119), so the harness declares each reported variable as
+  `sql_variant` in that batch and re-checks it.
 
 **Gate:** the job fails when the parser's accept/reject verdict for a dialect
 (`tsql-parser-cli observe`) differs from ScriptDom's. SQL Server results are

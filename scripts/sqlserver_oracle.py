@@ -48,6 +48,9 @@ CATEGORIES = {
 # and do not make the server verdict a rejection.
 BINDING_ERRORS = {137, 178, 207, 208, 911, 1087, 2812, 4104, 4121, 15007, 15151}
 MESSAGE = re.compile(r"^Msg (\d+), Level \d+, State \d+", re.MULTILINE)
+UNDECLARED = re.compile(r'Must declare the scalar variable "(@[^"]+)"')
+GO_LINE = re.compile(r"^[ \t]*GO[ \t]*(\d+)?[ \t]*$", re.IGNORECASE | re.MULTILINE)
+MAX_DECLARE_ROUNDS = 5
 PARSER_COMMAND = "cargo run --quiet -p tsql-parser-cli --"
 
 
@@ -93,10 +96,34 @@ def wait(container: str, attempts: int, delay: float) -> str:
     raise HarnessError(f"{container} not ready after {attempts} attempts: {last}")
 
 
+def run_parseonly(container: str, sql: str) -> str:
+    return sqlcmd(container, [], f"SET PARSEONLY ON;\nGO\n{sql}\n", 120)
+
+
 def server_verdict(container: str, sql: str) -> dict[str, Any]:
-    script = f"SET PARSEONLY ON;\nGO\n{sql}\n"
-    output = sqlcmd(container, [], script, 120)
+    output = run_parseonly(container, sql)
     numbers = [int(number) for number in MESSAGE.findall(output)]
+    if 137 in numbers:
+        # An undeclared variable makes SQL Server skip the rest of the statement
+        # and report follow-on syntax errors (e.g. 156 at ELSE, 319 at WITH) or
+        # hide real ones (119). Fixtures use free variables, so declare each one
+        # reported and re-check the batch to get the engine's real parse verdict.
+        numbers = []
+        for batch in GO_LINE.split(sql):
+            if batch is None or not batch.strip() or batch.strip().isdigit():
+                continue
+            declared: list[str] = []
+            for _ in range(MAX_DECLARE_ROUNDS):
+                prefix = f"DECLARE {', '.join(f'{v} sql_variant' for v in declared)};\n" if declared else ""
+                output = run_parseonly(container, prefix + batch)
+                missing = [v for v in UNDECLARED.findall(output) if v not in declared]
+                if not missing:
+                    break
+                declared.extend(sorted(set(missing)))
+            numbers.extend(
+                n for n in (int(m) for m in MESSAGE.findall(output)) if n != 137
+            )
+            numbers.extend([137] * len(declared))
     parse_errors = sorted({n for n in numbers if n not in BINDING_ERRORS})
     binding_errors = sorted({n for n in numbers if n in BINDING_ERRORS})
     return {
