@@ -132,7 +132,7 @@ impl ParserState<'_> {
         if self.at_punctuation("(") {
             let open = self.advance();
             if self.at_keyword("SELECT") || self.at_keyword("WITH") {
-                let query = self.parse_select()?;
+                let query = self.parse_subquery_select()?;
                 let close = self.expect_punctuation(")");
                 return Ok(Some(Expression::Subquery {
                     query: Box::new(query),
@@ -162,7 +162,7 @@ impl ParserState<'_> {
         if Self::is_keyword(&token, "EXISTS") {
             let exists = self.advance();
             let _ = self.expect_punctuation("(");
-            let query = self.parse_select()?;
+            let query = self.parse_subquery_select()?;
             let close = self.expect_punctuation(")");
             let query_end = query.span.end;
             return Ok(Some(Expression::Exists {
@@ -946,8 +946,8 @@ impl ParserState<'_> {
         let not = self.take_keyword("NOT").is_some();
         if self.take_keyword("IN").is_some() {
             let _ = self.expect_punctuation("(");
-            let values = if self.at_keyword("SELECT") {
-                InValues::Subquery(Box::new(self.parse_select()?))
+            let values = if self.at_keyword("SELECT") || self.at_keyword("WITH") {
+                InValues::Subquery(Box::new(self.parse_subquery_select()?))
             } else {
                 let mut values = Vec::new();
                 self.parse_child_expression_list(&mut values)?;

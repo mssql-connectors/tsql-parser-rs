@@ -15,6 +15,19 @@ impl ParserState<'_> {
         self.parse_select_with_clause(with_clause, true)
     }
 
+    /// Parses a query nested inside parentheses. SQL Server rejects a WITH
+    /// clause in every such position; the clause is still parsed so the
+    /// statement recovers with a diagnostic.
+    pub(super) fn parse_subquery_select(&mut self) -> Result<SelectStatement, EngineError> {
+        if self.at_keyword("WITH") {
+            self.expected_token(
+                "SELECT (a WITH clause is not allowed in a subquery in the SQL Server profile)",
+                self.current().span,
+            );
+        }
+        self.parse_select()
+    }
+
     pub(super) fn parse_select_without_option(&mut self) -> Result<SelectStatement, EngineError> {
         let with_clause = self.parse_with_clause()?;
         self.parse_select_with_clause(with_clause, false)
@@ -222,13 +235,7 @@ impl ParserState<'_> {
             }
             let _ = self.expect_keyword("AS");
             let _ = self.expect_punctuation("(");
-            if self.at_keyword("WITH") {
-                self.expected_token(
-                    "SELECT (nested CTEs are outside the SQL Server profile)",
-                    self.current().span,
-                );
-            }
-            let query = self.parse_select()?;
+            let query = self.parse_subquery_select()?;
             let close = self.expect_punctuation(")");
             let end = close.map_or(query.span.end, |token| token.span.end);
             let start = name.span.start;
@@ -348,7 +355,7 @@ impl ParserState<'_> {
         let source = if self.take_punctuation("(").is_some() {
             if self.at_keyword("SELECT") || self.at_keyword("WITH") {
                 let open = self.previous_span();
-                let query = self.parse_select()?;
+                let query = self.parse_subquery_select()?;
                 let _ = self.expect_punctuation(")");
                 let alias = self.required_alias();
                 let columns = self.parse_alias_columns();

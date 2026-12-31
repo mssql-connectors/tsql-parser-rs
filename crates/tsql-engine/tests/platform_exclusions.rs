@@ -58,6 +58,7 @@ fn shared_sql_server_controls_remain_typed_and_generate() {
              SELECT id + 1 FROM recursive_cte WHERE id < 3) SELECT id FROM recursive_cte;",
             "WITH outer_cte AS (SELECT id FROM (SELECT 1 AS id) AS derived) \
              SELECT id FROM outer_cte;",
+            "SELECT (SELECT 1) AS one WHERE EXISTS (SELECT 1) AND 1 IN (SELECT 1);",
             "SELECT [COPY], [INTO], [WITH] FROM dbo.stage WITH (NOLOCK);",
             "SELECT 'COPY INTO', 'WITH nested AS', 'CREATE TABLE AS SELECT';",
         ] {
@@ -152,12 +153,41 @@ fn nested_cte_is_not_successful_sql_server_syntax() {
                 diagnostics.iter().any(|diagnostic| {
                     diagnostic.code == "PARSER_EXPECTED_TOKEN"
                         && diagnostic.message
-                            == "expected SELECT (nested CTEs are outside the SQL Server profile)"
+                            == "expected SELECT (a WITH clause is not allowed in a subquery in the SQL Server profile)"
                         && diagnostic.span.is_some_and(|span| {
                             sql[span.start..span.end].eq_ignore_ascii_case("WITH") && span.start > 0
                         })
                 }),
                 "{version:?}: nested CTE silently accepted: {diagnostics:#?}"
+            );
+            assert_retained(&script, &sql);
+        }
+    }
+}
+
+#[test]
+fn with_clause_in_any_subquery_is_rejected() {
+    for version in VERSIONS {
+        for nested in [
+            "WITH o AS (SELECT id FROM (WITH i AS (SELECT 1 AS id) SELECT id FROM i) d) \
+             SELECT id FROM o;",
+            "SELECT id FROM (WITH i AS (SELECT 1 AS id) SELECT id FROM i) AS d;",
+            "SELECT (WITH i AS (SELECT 1 AS id) SELECT id FROM i);",
+            "SELECT 1 WHERE EXISTS (WITH i AS (SELECT 1 AS id) SELECT id FROM i);",
+            "SELECT 1 WHERE 1 IN (WITH i AS (SELECT 1 AS id) SELECT id FROM i);",
+            "SELECT 1 FROM sys.objects AS o CROSS APPLY \
+             (WITH i AS (SELECT 1 AS id) SELECT id FROM i) AS d;",
+        ] {
+            let sql = format!("{nested}\nSELECT 901;\nGO 2\nSELECT 902;");
+            let (script, diagnostics) = parse(&sql, version);
+            assert!(
+                diagnostics.iter().any(|diagnostic| {
+                    diagnostic.code == "PARSER_EXPECTED_TOKEN"
+                        && diagnostic.span.is_some_and(|span| {
+                            sql[span.start..span.end].eq_ignore_ascii_case("WITH") && span.start > 0
+                        })
+                }),
+                "{version:?}: {nested}: {diagnostics:#?}"
             );
             assert_retained(&script, &sql);
         }
