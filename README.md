@@ -207,6 +207,8 @@ cargo test --workspace --doc --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
 ```
 
+Local release-readiness dry run (no publishing): see [RELEASING.md](RELEASING.md).
+
 Measure source coverage with [cargo-llvm-cov](https://crates.io/crates/cargo-llvm-cov):
 
 ```bash
