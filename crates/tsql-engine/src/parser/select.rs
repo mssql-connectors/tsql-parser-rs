@@ -444,7 +444,9 @@ impl ParserState<'_> {
                 parts: Vec::new(),
                 span: self.current().span,
             });
-            if self.at_punctuation("(") {
+            if self.at_punctuation("(") && super::openjson::is_openjson_builtin(&name) {
+                self.parse_openjson_source(&name)?
+            } else if self.at_punctuation("(") {
                 let function = self
                     .parse_function(name, FunctionContext::Table)?
                     .expect("function token has a parsed expression")

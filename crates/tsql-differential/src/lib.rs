@@ -28,6 +28,7 @@
 
 mod corpus;
 mod inventory;
+mod openjson;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -49,6 +50,7 @@ pub use inventory::{
     InventoryReference, InventoryReport, InventoryReview, InventoryStatus, InventoryTestStatus,
     ObservedResult, ProfileAssessment, INVENTORY_SCHEMA_VERSION,
 };
+pub use openjson::{OpenJsonColumnFingerprint, OpenJsonFingerprint, OpenJsonPathFingerprint};
 
 /// Current serialized normalized-snapshot schema.
 pub const SNAPSHOT_SCHEMA_VERSION: u32 = 6;
@@ -270,6 +272,7 @@ pub enum FromSourceFingerprint {
         alias: Option<AliasFingerprint>,
         span: SpanFingerprint,
     },
+    OpenJson(OpenJsonFingerprint),
     Join {
         left: Box<Self>,
         join_type: String,
@@ -405,6 +408,7 @@ impl From<&FromSource> for FromSourceFingerprint {
                 alias: alias.as_ref().map(AliasFingerprint::from),
                 span: (*span).into(),
             },
+            FromSource::OpenJson(open_json) => Self::OpenJson(open_json.into()),
             FromSource::Join {
                 left,
                 join_type,

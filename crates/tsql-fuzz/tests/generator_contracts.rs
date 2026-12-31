@@ -4,9 +4,9 @@ use tsql_differential::Corpus;
 use tsql_model::{
     AssignmentOperator, Batch, CursorOption, CursorStatement, CursorType, DdlOption, Declaration,
     Expression, FromSource, GoSeparator, Identifier, InValues, InsertSource, JoinCondition,
-    Literal, LiteralKind, MergeAction, MergeMatchType, Name, SortDirection, Span, SpecializedBody,
-    TableConstraintKind, TransactionAction, VectorSearchTable, WaitForKind, WindowFrameBound,
-    WindowFrameDirection,
+    Literal, LiteralKind, MergeAction, MergeMatchType, Name, OpenJsonSource, SortDirection, Span,
+    SpecializedBody, TableConstraintKind, TransactionAction, VectorSearchTable, WaitForKind,
+    WindowFrameBound, WindowFrameDirection,
 };
 use tsql_parser::{BinaryOperator, DdlObject, Script, Statement, TableElement, TsqlParser};
 
@@ -1635,6 +1635,28 @@ fn count_from_source_names(source: &FromSource) -> usize {
                 + count_expression_names(similar_to)
                 + top_n.as_ref().map_or(0, count_expression_names)
         }
+        FromSource::OpenJson(open_json) => {
+            1 + count_expression_names(&open_json.json)
+                + open_json
+                    .path
+                    .iter()
+                    .map(count_expression_names)
+                    .sum::<usize>()
+                + open_json
+                    .columns
+                    .iter()
+                    .map(|column| {
+                        1 + count_name(&column.data_type.name)
+                            + column
+                                .data_type
+                                .arguments
+                                .iter()
+                                .map(count_expression_names)
+                                .sum::<usize>()
+                            + column.collation.iter().map(count_name).sum::<usize>()
+                    })
+                    .sum::<usize>()
+        }
         FromSource::Join {
             left,
             right,
@@ -2487,6 +2509,7 @@ fn invalidate_from_source_name(source: &mut FromSource, target: &mut usize) -> b
                     .as_mut()
                     .is_some_and(|expression| invalidate_expression_name(expression, target))
         }
+        FromSource::OpenJson(open_json) => invalidate_open_json_name(open_json, target),
         FromSource::Join {
             left,
             right,
@@ -2525,5 +2548,45 @@ fn invalidate_from_source_name(source: &mut FromSource, target: &mut usize) -> b
             .iter_mut()
             .flat_map(|row| &mut row.values)
             .any(|value| invalidate_expression_name(value, target)),
+    }
+}
+
+fn invalidate_open_json_name(open_json: &mut OpenJsonSource, target: &mut usize) -> bool {
+    let take = |name: &mut Name, target: &mut usize| {
+        if *target == 0 {
+            name.parts.clear();
+            true
+        } else {
+            *target -= 1;
+            false
+        }
+    };
+    if *target == 0 {
+        open_json.name.text.clear();
+        true
+    } else {
+        *target -= 1;
+        invalidate_expression_name(&mut open_json.json, target)
+            || open_json
+                .path
+                .iter_mut()
+                .any(|path| invalidate_expression_name(path, target))
+            || open_json.columns.iter_mut().any(|column| {
+                if *target == 0 {
+                    column.name.text.clear();
+                    return true;
+                }
+                *target -= 1;
+                take(&mut column.data_type.name, target)
+                    || column
+                        .data_type
+                        .arguments
+                        .iter_mut()
+                        .any(|argument| invalidate_expression_name(argument, target))
+                    || column
+                        .collation
+                        .as_mut()
+                        .is_some_and(|collation| take(collation, target))
+            })
     }
 }

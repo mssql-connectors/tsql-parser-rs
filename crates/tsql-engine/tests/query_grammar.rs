@@ -667,6 +667,7 @@ fn contains_two_hints(source: &FromSource) -> bool {
         | FromSource::Error { .. }
         | FromSource::Function { .. }
         | FromSource::VectorSearch { .. }
+        | FromSource::OpenJson(_)
         | FromSource::Values { .. } => false,
     }
 }

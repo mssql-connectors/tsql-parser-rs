@@ -750,6 +750,18 @@
         "sqlserver": { "result": "rejected", "errors": [102] }
       },
       "reason": "ScriptDom accepts AI_GENERATE_EMBEDDINGS(input USE MODEL model [PARAMETERS (...)]) as SIMILAR_TO; SQL Server 2025 build 17.0.5075.4 rejects it with error 102. The parser follows ScriptDom."
+    },
+    {
+      "id": "schema-qualified-openjson-rowset",
+      "sql": "SELECT * FROM dbo.OPENJSON(N'[]') AS j;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [102] }
+      },
+      "reason": "A schema-qualified dbo.OPENJSON(...) rowset is syntactically a table-valued function call, so ScriptDom accepts it as a generic function reference and the parser sides with ScriptDom. SQL Server 2022 and 2025 reject it with error 102 because OPENJSON is a built-in rowset function that cannot be schema-qualified."
     }
   ]
 }

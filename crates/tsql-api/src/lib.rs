@@ -334,6 +334,12 @@ pub trait AstVisitor {
     /// Called before traversing a FROM source.
     fn visit_from_source(&mut self, _source: &FromSource) {}
 
+    /// Called before traversing an `OPENJSON` source.
+    fn visit_open_json_source(&mut self, _source: &tsql_model::OpenJsonSource) {}
+
+    /// Called before traversing one `OPENJSON ... WITH` column definition.
+    fn visit_open_json_column(&mut self, _column: &tsql_model::OpenJsonColumn) {}
+
     /// Called before traversing a join condition.
     fn visit_join_condition(&mut self, _condition: &JoinCondition) {}
 
@@ -1229,6 +1235,7 @@ fn walk_from_source(visitor: &mut dyn AstVisitor, source: &FromSource) {
         FromSource::Function { .. } => walk_function_source(visitor, source),
         FromSource::Error { .. } => {}
         FromSource::VectorSearch { .. } => walk_vector_search_source(visitor, source),
+        FromSource::OpenJson(open_json) => walk_open_json(visitor, open_json),
         FromSource::Values {
             rows,
             alias,
@@ -1617,6 +1624,29 @@ fn walk_window(visitor: &mut dyn AstVisitor, window: &WindowSpecification) {
                 walk_expression(visitor, expression);
             }
         }
+    }
+}
+
+fn walk_open_json(visitor: &mut dyn AstVisitor, open_json: &tsql_model::OpenJsonSource) {
+    visitor.visit_open_json_source(open_json);
+    visitor.visit_identifier(&open_json.name);
+    walk_expression(visitor, &open_json.json);
+    if let Some(path) = &open_json.path {
+        walk_expression(visitor, path);
+    }
+    for column in &open_json.columns {
+        visitor.visit_open_json_column(column);
+        visitor.visit_identifier(&column.name);
+        walk_data_type(visitor, &column.data_type);
+        if let Some(collation) = &column.collation {
+            walk_name(visitor, collation);
+        }
+        if let Some(path) = &column.path {
+            visitor.visit_literal(path);
+        }
+    }
+    if let Some(alias) = &open_json.alias {
+        walk_alias(visitor, alias);
     }
 }
 

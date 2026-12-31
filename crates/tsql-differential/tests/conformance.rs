@@ -130,6 +130,10 @@ fn committed_corpus_loads_in_case_order() {
             "merge-malformed-action",
             "merge-missing-terminator",
             "merge-values-source",
+            "openjson-malformed-column-2025",
+            "openjson-malformed-empty-with-2022",
+            "openjson-rowsets-2022",
+            "openjson-rowsets-2025",
             "procedural-batches",
             "procedural-control-flow",
             "procedural-conversation-timer",
@@ -202,7 +206,7 @@ fn committed_corpus_loads_in_case_order() {
             "vector-search-table-variable",
         ]
     );
-    assert_eq!(loaded.verification_report().fixture_count, 103);
+    assert_eq!(loaded.verification_report().fixture_count, 107);
 }
 
 #[test]

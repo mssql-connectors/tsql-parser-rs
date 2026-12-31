@@ -1,0 +1,11 @@
+DECLARE @doc nvarchar(max) = N'{"items":[{"id":1,"name":"a","p":{"x":1}}]}';
+DECLARE @path nvarchar(100) = N'$.items';
+CREATE TABLE #docs (col nvarchar(max));
+SELECT * FROM OPENJSON(@doc, @path) WITH (id int '$.id', p nvarchar(max) '$.p' AS JSON) AS j;
+SELECT * FROM OPENJSON(@doc);
+SELECT * FROM OPENJSON(@doc, N'lax $.items') AS j;
+SELECT * FROM OPENJSON(@doc, 'strict $.items') WITH (id int, name nvarchar(50) '$.name') j;
+SELECT * FROM OPENJSON(@doc) WITH (p int '$.p' AS JSON, q [nvarchar](max) '$.q' AS JSON, r nvarchar(100) AS JSON) AS j;
+SELECT * FROM OPENJSON(@doc) WITH (n nvarchar(10) COLLATE Latin1_General_CI_AS '$.n') AS j;
+SELECT * FROM #docs AS t CROSS APPLY OPENJSON(t.col) AS j;
+SELECT * FROM #docs AS t OUTER APPLY OPENJSON(t.col, '$.a') WITH (id int) AS j;

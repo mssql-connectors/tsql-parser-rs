@@ -72,8 +72,12 @@ with a Pratt parser for the following reviewed, bounded profile:
 - Compound and platform types, including XML schema collections, spatial,
   `hierarchyid`, native JSON and `vector` on SQL Server 2025, plus graph node,
   edge, `$node_id`/`$edge_id`, edge constraints, and `MATCH` expressions.
-- token-framed JSON/XML rowset examples (`OPENJSON`, `OPENXML`, and
-  `OPENROWSET(BULK)`); complete `WITH`, path, directive, and embedded-language
+- Typed `OPENJSON` rowsets (JSON input and optional path arguments, optional
+  `WITH` column definitions with optional `COLLATE`, literal column paths,
+  `AS JSON`, and aliases) in both SQL Server profiles, following ScriptDom's
+  syntactic grammar (type checks such as `AS JSON` requiring `nvarchar(max)`
+  are semantic and not parser diagnostics); `OPENXML` and `OPENROWSET(BULK)` stay token-framed
+  examples whose complete `WITH`, path, directive, and embedded-language
   grammar remains a traced gap;
 - token-framed command-family examples for `BULK INSERT`, database/log backup
   and restore, database/session statements, external objects, DBCC/system, and
@@ -122,6 +126,13 @@ In particular, successful tokenization or AST round trips for specialized
 commands do not establish fidelity to their Microsoft grammar.
 The handwritten generator emits this same current AST slice and the facade
 exposes parse and generation through replaceable public stages.
+
+The `OPENJSON` rowset syntax is separate from `FOR JSON` query output. The
+broader proposed `json-openjson-for` catalog entry is tracked for later
+integration in [PR #33](https://github.com/mssql-connectors/tsql-parser-rs/pull/33);
+this bounded rowset implementation does not cover that entry as a whole.
+Syntax references: [Microsoft Learn, SQL Server 2022](https://learn.microsoft.com/en-us/sql/t-sql/functions/openjson-transact-sql?view=sql-server-ver16)
+and [Microsoft Learn, SQL Server 2025](https://learn.microsoft.com/en-us/sql/t-sql/functions/openjson-transact-sql?view=sql-server-ver17).
 
 ## Layout
 
@@ -345,10 +356,10 @@ only public CI inputs; no external implementation, source tree, service, tool,
 credential, or runtime is required by this harness. The separate CI-only SQL
 Server oracle job (below) reads the same SQL files but is not part of the
 library, its tests, or this corpus verification. The current corpus contains
-103 reviewed fixtures, including 17 `VECTOR_SEARCH` fixtures, 20 original procedural fixtures, 12 focused
+107 reviewed fixtures, including 17 `VECTOR_SEARCH` fixtures, 20 original procedural fixtures, 12 focused
 DDL/security fixtures, 2 transaction-form fixtures (accepted and malformed), 4 `ALTER INDEX` option fixtures (accepted and malformed,
-for `SET` and for `REBUILD`/`REORGANIZE`/`RESUME`), and 13 specialized-syntax
-fixtures split across SQL Server 2022 and 2025 profiles. Ten reviewed cases
+for `SET` and for `REBUILD`/`REORGANIZE`/`RESUME`), 13 specialized-syntax
+fixtures, and 4 `OPENJSON` fixtures split across SQL Server 2022 and 2025 profiles. Ten reviewed cases
 independently exercise
 standalone, dynamic, linked-server, parameter, return-status, INSERT/EXEC, and
 malformed EXECUTE forms. Corpus files are forced to

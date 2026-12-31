@@ -24,6 +24,9 @@ pub mod stack;
 
 use std::sync::Arc;
 
+mod openjson;
+pub use openjson::{OpenJsonColumn, OpenJsonSource};
+
 /// Stable identity assigned to one logical source independently of its path or
 /// display name.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -1959,6 +1962,8 @@ pub enum FromSource {
         alias: Option<Alias>,
         span: Span,
     },
+    /// A typed SQL Server `OPENJSON` rowset source.
+    OpenJson(OpenJsonSource),
     Join {
         left: Box<Self>,
         join_type: JoinType,
@@ -2003,6 +2008,7 @@ impl FromSource {
             | Self::Apply { span, .. }
             | Self::Pivot { span, .. }
             | Self::Values { span, .. } => *span,
+            Self::OpenJson(source) => source.span,
         }
     }
 }

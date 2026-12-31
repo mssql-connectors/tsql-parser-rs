@@ -15,6 +15,8 @@ use tsql_model::{
     WindowFrameDirection, WindowFrameUnit, WindowSpecification, WithClause,
 };
 
+mod openjson;
+
 use crate::parser::validation::{
     expression_context_error, valid_vector_search_similar_to, valid_vector_search_table,
     valid_vector_search_top_n, ExpressionContext, FunctionContext,
@@ -2602,6 +2604,7 @@ fn render_from_source(source: &FromSource) -> Result<String, EngineError> {
             schema,
             ..
         } => {
+            openjson::reject_recovered_openjson(function)?;
             let mut output = render_function(function, FunctionContext::Table)?;
             if !schema.is_empty() {
                 output.push_str(" WITH (");
@@ -2685,6 +2688,7 @@ fn render_from_source(source: &FromSource) -> Result<String, EngineError> {
             }
             output
         }
+        FromSource::OpenJson(source) => openjson::render_openjson_source(source)?,
         FromSource::Values {
             rows,
             alias,

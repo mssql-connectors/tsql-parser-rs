@@ -121,7 +121,7 @@ Status terms:
   denominator.
 - `unsupported`: explicit error/diagnostic; no fabricated AST.
 
-The committed corpus has 103 reviewed fixtures across SQL Server 2022 and 2025.
+The committed corpus has 107 reviewed fixtures across SQL Server 2022 and 2025.
 It covers the frozen framing cases, INSERT/VALUES/OUTPUT, UPDATE/DELETE/MERGE
 including invalid forms and recovery, 20 original procedural/EXEC/cursor fixtures,
 plus original query fixtures for operators, functions and
@@ -188,6 +188,18 @@ The current parser-support profile is `parser-specialized-v1`, layered on
 | Query generation/round trip | implemented | implemented | every query AST variant, precedence, semantics, idempotence and visitor equality |
 | Fuzz/performance | experimental | experimental | 500-iteration deterministic malformed-recovery smoke with a fixed five-second budget; nightly randomized fuzz and RSS accounting tracked in #11 |
 | Cross-platform release gates | implemented | implemented | Linux+Windows stable CI, strict docs/lint/tests, corpus, measured coverage, audit and contract checks |
+
+`OPENJSON` support here is the typed rowset form: JSON input and optional path
+arguments, optional `WITH` column definitions with optional `COLLATE`, literal
+column paths, `AS JSON`, aliases, visitors, spans, recovery, and generation for
+both SQL Server profiles. The model mirrors ScriptDom's `OpenJsonTableReference`:
+an absent `WITH` clause is an empty column list, `WITH ()` is a syntax error, and
+a malformed source is retained as a generic `OPENJSON` function source with
+diagnostics (never generated). `AS JSON` and `COLLATE` are accepted on any
+declared type because ScriptDom and `PARSEONLY` accept them; SQL Server reports
+error 13618/447 only at compile time. It does not cover `FOR JSON` query output
+or imply runtime type/compatibility validation. The proposed broader catalog entry `json-openjson-for` remains an
+unsupported gap for later integration; see [PR #33](https://github.com/mssql-connectors/tsql-parser-rs/pull/33).
 
 ### Bounded platform exclusion evidence (issue #32)
 
@@ -293,7 +305,7 @@ commands and durable result summaries:
 | `cargo test --workspace --all-targets --all-features` | 225 passed, zero failed/ignored |
 | `cargo test --workspace --doc --all-features` | 5 passed, zero failed/ignored |
 | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps` | Pass |
-| `cargo run --quiet -p tsql-parser-cli -- verify conformance/manifest.json` | 103 original reviewed fixtures verified, no snapshots changed |
+| `cargo run --quiet -p tsql-parser-cli -- verify conformance/manifest.json` | 107 original reviewed fixtures verified, no snapshots changed |
 | `python scripts/fuzz.py --seed 322323232 --iterations 500 --max-runtime-ms 5000 --timeout-seconds 90 --reproduction-dir target/fuzz-smoke` | Pass: 500 iterations, 2023 mutations, max input 4096 bytes, elapsed 118 ms (not a benchmark) |
 | `cargo run --quiet -p tsql-parser-cli -- parse 'WITH outer_cte AS (WITH inner_cte AS (SELECT 1 AS id) SELECT id FROM inner_cte) SELECT id FROM outer_cte;'` | Manual after-fix check: exit 1, expected nested-CTE diagnostic; before fix exit 0 |
 | `cargo run --quiet -p tsql-parser-cli -- generate 'WITH first_cte AS (SELECT 1 AS id), second_cte AS (SELECT id FROM first_cte) SELECT id FROM second_cte;'` | Exit 0, generated same sequential CTE SQL |
