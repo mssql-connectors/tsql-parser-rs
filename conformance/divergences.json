@@ -148,6 +148,54 @@
         "sqlserver": { "result": "rejected", "errors": [102] }
       },
       "reason": "AT linked_server is only valid on EXECUTE ('string') AT; after a procedure call it is a syntax error (SQL Server 102 near AT, ScriptDom 46010). The parser accepts it."
+    },
+    {
+      "id": "securable-class-scoped-credential-and-external-language",
+      "sql": "GRANT CONTROL ON DATABASE SCOPED CREDENTIAL::c TO app;\nGRANT CONTROL ON EXTERNAL LANGUAGE::l TO app;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "rejected" },
+        "scriptdom": { "result": "rejected" },
+        "sqlserver": { "result": "accepted", "errors": [] }
+      },
+      "reason": "SQL Server 2022 and 2025 parse the DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE securable classes, but ScriptDom 180.154.0 (TSql160Parser and TSql170Parser) rejects them. The owner rule is that ScriptDom takes precedence, so the parser reports PARSER_INVALID_SECURABLE_CLASS for both."
+    },
+    {
+      "id": "permission-class-pairing-not-validated",
+      "sql": "GRANT SELECT ON TYPE::dbo.t TO app;\nGRANT CONTROL ON SERVER::s TO app;\nGRANT IMPERSONATE ON OBJECT::dbo.t TO app;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [102] }
+      },
+      "reason": "SQL Server 2022 and 2025 reject a permission that does not belong to the securable class (error 102 near the permission). ScriptDom 180.154.0 accepts the pairing, and so does the parser, which checks only the class name. Known parser gap: pairing is not validated, matching ScriptDom."
+    },
+    {
+      "id": "permission-target-four-part-name",
+      "sql": "GRANT CONTROL ON SCHEMA::a.b.c.d TO app;\nGRANT SELECT ON OBJECT::a.b.c.d TO app;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [117] }
+      },
+      "reason": "SQL Server 2022 and 2025 reject a four-part securable name (error 117, at most two prefixes). ScriptDom 180.154.0 accepts it, and so does the parser. Known parser gap: name part count is not validated, matching ScriptDom."
+    },
+    {
+      "id": "permission-column-list-on-entity-level-permission",
+      "sql": "GRANT CONTROL ON OBJECT::dbo.t(c1) TO app;\nGRANT DELETE (c1) ON dbo.t TO app;\nGRANT SELECT ON SCHEMA::dbo(c1) TO app;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [1020] }
+      },
+      "reason": "SQL Server 2022 and 2025 reject a column list on an entity-level permission such as CONTROL or DELETE, or on a non-object class such as SCHEMA (error 1020). ScriptDom 180.154.0 accepts them, and so does the parser. Known parser gap: column lists are accepted on any permission, matching ScriptDom; SELECT, UPDATE and REFERENCES column lists are valid in all three."
     }
   ]
 }

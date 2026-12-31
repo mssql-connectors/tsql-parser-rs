@@ -151,6 +151,8 @@ fn committed_corpus_loads_in_case_order() {
             "query-predicates-subqueries",
             "query-projection-tails",
             "query-window-functions",
+            "security-permission-classes",
+            "security-permission-invalid-class",
             "security-permissions",
             "select-literal",
             "specialized-backup",
@@ -169,7 +171,7 @@ fn committed_corpus_loads_in_case_order() {
             "update-malformed-recovery",
         ]
     );
-    assert_eq!(loaded.verification_report().fixture_count, 71);
+    assert_eq!(loaded.verification_report().fixture_count, 73);
 }
 
 #[test]
