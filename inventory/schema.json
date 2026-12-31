@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mssql-connectors/tsql-parser-rs/inventory/schema.json",
+  "title": "Reviewed T-SQL syntax fidelity inventory entry",
+  "type": "array",
+  "minItems": 1,
+  "items": {
+    "$ref": "#/$defs/entry"
+  },
+  "$defs": {
+    "status": {
+      "enum": ["covered", "unsupported-gap", "out-of-scope"]
+    },
+    "profile": {
+      "enum": ["sql-server-2022", "sql-server-2025", "azure-sql", "azure-synapse", "microsoft-fabric"]
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "family", "title", "status", "rationale", "assessments", "reference", "evidence", "gap_issue"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "family": {
+          "enum": [
+            "lexical-batch",
+            "expressions",
+            "select-query",
+            "dml-output-merge",
+            "ddl-storage-programs",
+            "procedural-control-flow",
+            "execution-cursors-transactions",
+            "security",
+            "json-xml-graph",
+            "bulk-backup-restore-dbcc",
+            "service-broker"
+          ]
+        },
+        "title": {"type": "string", "minLength": 1},
+        "status": {"$ref": "#/$defs/status"},
+        "rationale": {"type": "string", "minLength": 1},
+        "assessments": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["profile", "applicability", "status", "rationale", "test_status"],
+            "properties": {
+              "profile": {"$ref": "#/$defs/profile"},
+              "applicability": {
+                "enum": ["applicable", "version-specific", "platform-specific", "compatibility-specific", "not-applicable"]
+              },
+              "status": {"$ref": "#/$defs/status"},
+              "rationale": {"type": "string", "minLength": 1},
+              "test_status": {"enum": ["passing", "untested"]}
+            }
+          }
+        },
+        "reference": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["title", "url", "page_version", "applicability", "retrieved_at", "review"],
+          "properties": {
+            "title": {"type": "string", "minLength": 1},
+            "url": {"type": "string", "pattern": "^https://learn\\.microsoft\\.com/"},
+            "page_version": {"type": "string", "minLength": 1},
+            "applicability": {"type": "string", "minLength": 1},
+            "retrieved_at": {"type": "string", "format": "date"},
+            "review": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["status", "provenance", "reviewers"],
+              "properties": {
+                "status": {"const": "approved"},
+                "provenance": {"type": "string", "minLength": 1},
+                "reviewers": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {"type": "string", "minLength": 1}
+                }
+              }
+            }
+          }
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["parser_paths", "fixture_ids", "test_ids", "original_sql", "expected_semantics", "expected_diagnostic", "observed_result", "test_status"],
+          "properties": {
+            "parser_paths": {"type": "array", "items": {"type": "string", "minLength": 1}},
+            "fixture_ids": {"type": "array", "items": {"type": "string", "minLength": 1}},
+            "test_ids": {"type": "array", "items": {"type": "string", "minLength": 1}},
+            "original_sql": {"type": "string", "minLength": 1},
+            "expected_semantics": {"type": "string", "minLength": 1},
+            "expected_diagnostic": {"type": ["string", "null"]},
+            "observed_result": {"enum": ["accepted", "recovered", "unsupported", "not-run"]},
+            "test_status": {"enum": ["passing", "untested"]}
+          }
+        },
+        "gap_issue": {
+          "anyOf": [
+            {"type": "null"},
+            {"type": "string", "pattern": "^https://github\\.com/mssql-connectors/tsql-parser-rs/issues/[0-9]+$"}
+          ]
+        }
+      }
+    }
+  }
+}
