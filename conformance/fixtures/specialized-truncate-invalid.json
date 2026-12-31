@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "case_id": "specialized-truncate-invalid",
+  "sql_file": "sql/specialized-truncate-invalid.sql",
+  "snapshot_file": "snapshots/specialized-truncate-invalid.json",
+  "provenance_classification": "hand_authored",
+  "dialect": "sqlserver-2025",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 7,
+  "corpus_revision": "2026.12.6",
+  "source_sha256": "2aa72182683dab4202d13894cecb9b8f2a4747cd42d85b30c9703fdc74cd1445",
+  "expected_acceptance": "rejected",
+  "review": {
+    "status": "approved",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "ip_review_id": "public-ip-review-v1",
+    "reviewers": [
+      "repository-review"
+    ]
+  }
+}

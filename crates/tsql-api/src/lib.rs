@@ -46,15 +46,15 @@ use tsql_model::{
     ExecuteStatement, Expression, FromSource, FunctionCall, GoSeparator, GotoStatement, Identifier,
     IfStatement, InValues, IndexDefinition, InsertSource, InsertStatement, InsertValueRow,
     JoinCondition, LabelStatement, Literal, MergeAction, MergeStatement, MergeWhenClause, Name,
-    OffsetFetch, OrderByItem, OutputClause, OutputTarget, PeriodDefinition, Permission,
-    PermissionStatement, PermissionTarget, PrincipalDefinition, PrintStatement, ProcedureParameter,
-    ProgramDefinition, QueryOption, RaiserrorStatement, ReturnStatement, SchemaDefinition, Script,
-    SelectItem, SelectStatement, SequenceDefinition, SetOperand, SetStatement, Source,
-    SpecializedStatement, SpecializedToken, Statement, SynonymDefinition, TableConstraint,
-    TableDefinition, TableElement, TableOperation, ThrowStatement, Token, TopClause,
-    TransactionStatement, TriggerDefinition, TryCatchStatement, TypeDefinition, UpdateStatement,
-    ViewDefinition, WaitForStatement, WhileStatement, WindowFrame, WindowFrameBound,
-    WindowSpecification, WithClause,
+    OffsetFetch, OrderByItem, OutputClause, OutputTarget, PartitionRange, PeriodDefinition,
+    Permission, PermissionStatement, PermissionTarget, PrincipalDefinition, PrintStatement,
+    ProcedureParameter, ProgramDefinition, QueryOption, RaiserrorStatement, ReturnStatement,
+    SchemaDefinition, Script, SelectItem, SelectStatement, SequenceDefinition, SetOperand,
+    SetStatement, Source, SpecializedBody, SpecializedStatement, SpecializedToken, Statement,
+    SynonymDefinition, TableConstraint, TableDefinition, TableElement, TableOperation,
+    ThrowStatement, Token, TopClause, TransactionStatement, TriggerDefinition, TryCatchStatement,
+    TypeDefinition, UpdateStatement, ViewDefinition, WaitForStatement, WhileStatement, WindowFrame,
+    WindowFrameBound, WindowSpecification, WithClause,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -224,6 +224,13 @@ pub trait AstVisitor {
     fn visit_raiserror_statement(&mut self, _statement: &RaiserrorStatement) {}
     /// Called before traversing a transaction statement.
     fn visit_transaction_statement(&mut self, _statement: &TransactionStatement) {}
+    /// Called before traversing a conversation timer's handle and timeout.
+    fn visit_begin_conversation_timer_statement(
+        &mut self,
+        _statement: &tsql_model::BeginConversationTimerStatement,
+    ) {
+    }
+
     /// Called before traversing a WAITFOR statement.
     fn visit_wait_for_statement(&mut self, _statement: &WaitForStatement) {}
     /// Called before traversing a GOTO statement.
@@ -282,6 +289,8 @@ pub trait AstVisitor {
     fn visit_specialized_statement(&mut self, _statement: &SpecializedStatement) {}
     /// Called for a token retained in a specialized statement.
     fn visit_specialized_token(&mut self, _token: &SpecializedToken) {}
+    /// Called for each partition range of `TRUNCATE TABLE ... WITH (PARTITIONS ...)`.
+    fn visit_partition_range(&mut self, _range: &PartitionRange) {}
 
     /// Called before traversing a DML target.
     fn visit_dml_target(&mut self, _target: &DmlTarget) {}
@@ -472,10 +481,22 @@ fn walk_statement(visitor: &mut dyn AstVisitor, statement: &Statement) {
             if let Some(name) = &statement.name {
                 visitor.visit_identifier(name);
             }
+            if let Some(description) = statement
+                .mark
+                .as_ref()
+                .and_then(|mark| mark.description.as_ref())
+            {
+                walk_expression(visitor, description);
+            }
         }
         Statement::WaitFor(statement) => {
             visitor.visit_wait_for_statement(statement);
             walk_expression(visitor, &statement.value);
+        }
+        Statement::BeginConversationTimer(statement) => {
+            visitor.visit_begin_conversation_timer_statement(statement);
+            walk_expression(visitor, &statement.handle);
+            walk_expression(visitor, &statement.timeout);
         }
         Statement::Goto(statement) => {
             visitor.visit_goto_statement(statement);
@@ -507,8 +528,23 @@ fn walk_statement(visitor: &mut dyn AstVisitor, statement: &Statement) {
         Statement::Permission(statement) => walk_permission_statement(visitor, statement),
         Statement::Specialized(statement) => {
             visitor.visit_specialized_statement(statement);
-            for token in &statement.tokens {
-                visitor.visit_specialized_token(token);
+            match &statement.body {
+                SpecializedBody::Tokens { tokens, .. } => {
+                    for token in tokens {
+                        visitor.visit_specialized_token(token);
+                    }
+                }
+                SpecializedBody::Use { database } => visitor.visit_identifier(database),
+                SpecializedBody::TruncateTable { table, partitions } => {
+                    walk_name(visitor, table);
+                    for range in partitions {
+                        visitor.visit_partition_range(range);
+                        walk_expression(visitor, &range.from);
+                        if let Some(to) = &range.to {
+                            walk_expression(visitor, to);
+                        }
+                    }
+                }
             }
         }
     }
@@ -1273,12 +1309,80 @@ fn walk_name(visitor: &mut dyn AstVisitor, name: &Name) {
     }
 }
 
+/// Pending visit in the explicit work list that keeps expression traversal off
+/// the call stack.
+enum Step<'a> {
+    Expression(&'a Expression),
+    Name(&'a Name),
+    DataType(&'a DataType),
+    Window(&'a WindowSpecification),
+    OrderByItem(&'a OrderByItem),
+    Frame(&'a WindowFrame),
+    FrameBound(&'a WindowFrameBound),
+    Select(&'a SelectStatement),
+    Tokens(&'a [SpecializedToken]),
+}
+
+/// Visits `root` and everything below it in the same pre-order as a recursive
+/// walk, using a heap work list so expression depth never consumes call stack.
+/// Only subquery boundaries recurse, one call per nested `SELECT`.
 #[allow(clippy::too_many_lines)]
-fn walk_expression(visitor: &mut dyn AstVisitor, expression: &Expression) {
-    visitor.visit_expression(expression);
+fn walk_expression(visitor: &mut dyn AstVisitor, root: &Expression) {
+    let mut pending = vec![Step::Expression(root)];
+    let mut children: Vec<Step<'_>> = Vec::new();
+    while let Some(step) = pending.pop() {
+        match step {
+            Step::Expression(expression) => {
+                visitor.visit_expression(expression);
+                expand_expression(visitor, expression, &mut children);
+            }
+            Step::Name(name) => walk_name(visitor, name),
+            Step::DataType(data_type) => {
+                visitor.visit_data_type(data_type);
+                walk_name(visitor, &data_type.name);
+                children.extend(data_type.arguments.iter().map(Step::Expression));
+            }
+            Step::Window(window) => {
+                visitor.visit_window_specification(window);
+                children.extend(window.partition_by.iter().map(Step::Expression));
+                children.extend(window.order_by.iter().map(Step::OrderByItem));
+                children.extend(window.rows.iter().map(Step::Frame));
+            }
+            Step::OrderByItem(item) => {
+                visitor.visit_order_by_item(item);
+                children.push(Step::Expression(&item.expression));
+            }
+            Step::Frame(frame) => {
+                visitor.visit_window_frame(frame);
+                children.push(Step::FrameBound(&frame.start));
+                children.extend(frame.end.iter().map(Step::FrameBound));
+            }
+            Step::FrameBound(bound) => {
+                visitor.visit_window_frame_bound(bound);
+                if let WindowFrameBound::Offset { expression, .. } = bound {
+                    children.push(Step::Expression(expression));
+                }
+            }
+            Step::Select(query) => walk_select_statement(visitor, query),
+            Step::Tokens(tokens) => {
+                for token in tokens {
+                    visitor.visit_specialized_token(token);
+                }
+            }
+        }
+        pending.extend(children.drain(..).rev());
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+fn expand_expression<'a>(
+    visitor: &mut dyn AstVisitor,
+    expression: &'a Expression,
+    children: &mut Vec<Step<'a>>,
+) {
     match expression {
         Expression::Literal(literal) => visitor.visit_literal(literal),
-        Expression::Name(name) => walk_name(visitor, name),
+        Expression::Name(name) => children.push(Step::Name(name)),
         Expression::Variable { .. }
         | Expression::Wildcard {
             qualifier: None, ..
@@ -1286,28 +1390,32 @@ fn walk_expression(visitor: &mut dyn AstVisitor, expression: &Expression) {
         Expression::Wildcard {
             qualifier: Some(qualifier),
             ..
-        } => walk_name(visitor, qualifier),
-        Expression::Unary { operand, .. } => walk_expression(visitor, operand),
+        } => children.push(Step::Name(qualifier)),
+        Expression::Unary { operand, .. } => children.push(Step::Expression(operand)),
         Expression::Binary { left, right, .. } | Expression::IsDistinctFrom { left, right, .. } => {
-            walk_expression(visitor, left);
-            walk_expression(visitor, right);
+            children.push(Step::Expression(left));
+            children.push(Step::Expression(right));
         }
         Expression::Parenthesized { expression, .. } => {
-            walk_expression(visitor, expression);
+            children.push(Step::Expression(expression));
         }
-        Expression::Function(function) => walk_function(visitor, function),
+        Expression::Function(function) => {
+            visitor.visit_function_call(function);
+            children.push(Step::Name(&function.name));
+            children.extend(function.arguments.iter().map(Step::Expression));
+            children.extend(function.over.iter().map(|window| Step::Window(window)));
+            children.push(Step::Tokens(&function.specialized_tokens));
+        }
         Expression::JsonConstructor(constructor) => {
             visitor.visit_json_constructor(constructor);
             match &constructor.values {
                 tsql_model::JsonConstructorValues::Array(values) => {
-                    for value in values {
-                        walk_expression(visitor, value);
-                    }
+                    children.extend(values.iter().map(Step::Expression));
                 }
                 tsql_model::JsonConstructorValues::Object(pairs) => {
                     for (key, value) in pairs {
-                        walk_expression(visitor, key);
-                        walk_expression(visitor, value);
+                        children.push(Step::Expression(key));
+                        children.push(Step::Expression(value));
                     }
                 }
             }
@@ -1327,13 +1435,16 @@ fn walk_expression(visitor: &mut dyn AstVisitor, expression: &Expression) {
                 }
                 tsql_model::FullTextTarget::Property { column, property } => {
                     walk_name(visitor, column);
-                    walk_expression(visitor, property);
+                    children.push(Step::Expression(property));
                 }
             }
-            walk_expression(visitor, &predicate.search);
-            if let Some(language) = &predicate.language {
-                walk_expression(visitor, language);
-            }
+            children.push(Step::Expression(&predicate.search));
+            children.extend(
+                predicate
+                    .language
+                    .iter()
+                    .map(|language| Step::Expression(language)),
+            );
         }
         Expression::Case {
             operand,
@@ -1341,45 +1452,33 @@ fn walk_expression(visitor: &mut dyn AstVisitor, expression: &Expression) {
             else_result,
             ..
         } => {
-            if let Some(operand) = operand {
-                walk_expression(visitor, operand);
-            }
+            children.extend(operand.iter().map(|operand| Step::Expression(operand)));
             for branch in branches {
-                walk_expression(visitor, &branch.condition);
-                walk_expression(visitor, &branch.result);
+                children.push(Step::Expression(&branch.condition));
+                children.push(Step::Expression(&branch.result));
             }
-            if let Some(result) = else_result {
-                walk_expression(visitor, result);
-            }
+            children.extend(else_result.iter().map(|result| Step::Expression(result)));
         }
         Expression::Cast(cast) => {
-            walk_expression(visitor, &cast.expression);
-            visitor.visit_data_type(&cast.data_type);
-            walk_name(visitor, &cast.data_type.name);
-            for argument in &cast.data_type.arguments {
-                walk_expression(visitor, argument);
-            }
-            if let Some(style) = &cast.style {
-                walk_expression(visitor, style);
-            }
+            children.push(Step::Expression(&cast.expression));
+            children.push(Step::DataType(&cast.data_type));
+            children.extend(cast.style.iter().map(|style| Step::Expression(style)));
         }
         Expression::Is {
             expression, value, ..
         } => {
-            walk_expression(visitor, expression);
-            walk_expression(visitor, value);
+            children.push(Step::Expression(expression));
+            children.push(Step::Expression(value));
         }
         Expression::In {
             expression, values, ..
         } => {
-            walk_expression(visitor, expression);
+            children.push(Step::Expression(expression));
             match values {
                 InValues::Expressions(expressions) => {
-                    for expression in expressions {
-                        walk_expression(visitor, expression);
-                    }
+                    children.extend(expressions.iter().map(Step::Expression));
                 }
-                InValues::Subquery(query) => walk_select_statement(visitor, query),
+                InValues::Subquery(query) => children.push(Step::Select(query)),
             }
         }
         Expression::Between {
@@ -1388,9 +1487,9 @@ fn walk_expression(visitor: &mut dyn AstVisitor, expression: &Expression) {
             upper,
             ..
         } => {
-            walk_expression(visitor, expression);
-            walk_expression(visitor, lower);
-            walk_expression(visitor, upper);
+            children.push(Step::Expression(expression));
+            children.push(Step::Expression(lower));
+            children.push(Step::Expression(upper));
         }
         Expression::Like {
             expression,
@@ -1398,14 +1497,12 @@ fn walk_expression(visitor: &mut dyn AstVisitor, expression: &Expression) {
             escape,
             ..
         } => {
-            walk_expression(visitor, expression);
-            walk_expression(visitor, pattern);
-            if let Some(escape) = escape {
-                walk_expression(visitor, escape);
-            }
+            children.push(Step::Expression(expression));
+            children.push(Step::Expression(pattern));
+            children.extend(escape.iter().map(|escape| Step::Expression(escape)));
         }
         Expression::Exists { query, .. } | Expression::Subquery { query, .. } => {
-            walk_select_statement(visitor, query);
+            children.push(Step::Select(query));
         }
         Expression::Match { tokens, .. } => {
             for token in tokens.iter() {
@@ -1417,16 +1514,16 @@ fn walk_expression(visitor: &mut dyn AstVisitor, expression: &Expression) {
             collation,
             ..
         } => {
-            walk_expression(visitor, expression);
-            walk_name(visitor, collation);
+            children.push(Step::Expression(expression));
+            children.push(Step::Name(collation));
         }
         Expression::AtTimeZone {
             expression,
             time_zone,
             ..
         } => {
-            walk_expression(visitor, expression);
-            walk_expression(visitor, time_zone);
+            children.push(Step::Expression(expression));
+            children.push(Step::Expression(time_zone));
         }
     }
 }

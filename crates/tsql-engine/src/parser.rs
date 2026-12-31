@@ -15,11 +15,25 @@ pub(crate) mod validation;
 pub(super) const EXPECTED_EXPRESSION: &str = "PARSER_EXPECTED_EXPRESSION";
 pub(super) const EXPECTED_TOKEN: &str = "PARSER_EXPECTED_TOKEN";
 pub(super) const RECOVERED_ERROR: &str = "PARSER_RECOVERED_ERROR";
+pub(super) const INVALID_SECURABLE_CLASS: &str = "PARSER_INVALID_SECURABLE_CLASS";
+pub(super) const DUPLICATE_PERMISSION_COLUMNS: &str = "PARSER_DUPLICATE_PERMISSION_COLUMNS";
 pub(super) const INVALID_GO_REPEAT: &str = "PARSER_INVALID_GO_REPEAT";
 pub(super) const UNCONSUMED_INPUT: &str = "PARSER_UNCONSUMED_INPUT";
 pub(super) const INVALID_EXPRESSION_CONTEXT: &str = "PARSER_INVALID_EXPRESSION_CONTEXT";
 pub(super) const INVALID_FULL_TEXT_OPERAND: &str = "PARSER_INVALID_FULL_TEXT_OPERAND";
-
+/// Maximum recursive expression parses beyond the initial expression.
+///
+/// Live SQL Server 2022 and 2025 reject nesting between roughly 83 (`EXISTS`)
+/// and 1015 (parentheses) levels, and `ScriptDom` has no semantic limit. This is
+/// a resource ceiling several times above both, not a language rule.
+pub(super) const MAX_EXPRESSION_NESTING: usize = 4096;
+/// Maximum nested subqueries (scalar, `EXISTS`, `IN`).
+///
+/// SQL Server accepts at most 168 nested scalar subqueries and `ScriptDom`
+/// overflows its own 8 MiB stack near 1884. Subquery trees are traversed by
+/// visitors that cannot move across threads, so this ceiling keeps those
+/// traversals within a 2 MiB stack.
+pub(super) const MAX_SUBQUERY_NESTING: usize = 1024;
 #[derive(Clone, Copy, Debug, Default)]
 /// Handwritten Pratt-style parser for the workspace's declared T-SQL profile.
 ///
@@ -80,6 +94,8 @@ pub(super) struct ParserState<'a> {
     pub(super) tokens: Vec<Token>,
     pub(super) position: usize,
     pub(super) diagnostics: Vec<Diagnostic>,
+    expression_depth: usize,
+    subquery_depth: usize,
 }
 
 impl<'a> ParserState<'a> {
@@ -105,6 +121,8 @@ impl<'a> ParserState<'a> {
             tokens,
             position: 0,
             diagnostics,
+            expression_depth: 0,
+            subquery_depth: 0,
         }
     }
 
