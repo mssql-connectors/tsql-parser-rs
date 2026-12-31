@@ -4,13 +4,14 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "Reviewed conformance, snapshot, and differential-testing contracts for T-SQL"
 readme = "../../README.md"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 tsql-api = { path = "../tsql-api" }
 tsql-model = { path = "../tsql-model" }
 

@@ -27,6 +27,7 @@
 //! ```
 
 mod corpus;
+mod inventory;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -41,6 +42,11 @@ pub use corpus::{
     ApprovedFixtureImporter, Corpus, CorpusIndex, FixtureImportManifest, FixtureImporter,
     FixtureManifest, ImportPackage, LoadedFixture, ProvenanceClassification, ReviewedSqlFixture,
     VerificationReport,
+};
+pub use inventory::{
+    Applicability, FamilyCount, Inventory, InventoryEntry, InventoryEvidence, InventoryProfile,
+    InventoryReference, InventoryReport, InventoryReview, InventoryStatus, InventoryTestStatus,
+    ObservedResult, ProfileAssessment, INVENTORY_SCHEMA_VERSION,
 };
 
 /// Current serialized normalized-snapshot schema.
@@ -423,6 +429,14 @@ pub enum ExpressionFingerprint {
     Function {
         function: FunctionFingerprint,
     },
+    JsonConstructor {
+        values: Vec<ExpressionFingerprint>,
+        pairs: Vec<(ExpressionFingerprint, ExpressionFingerprint)>,
+        object: bool,
+        null_clause: Option<String>,
+        returning_json: bool,
+        span: SpanFingerprint,
+    },
     FullTextPredicate {
         full_text_kind: String,
         target: FullTextTargetFingerprint,
@@ -541,6 +555,29 @@ impl From<&Expression> for ExpressionFingerprint {
             Expression::Function(function) => Self::Function {
                 function: function.into(),
             },
+            Expression::JsonConstructor(constructor) => {
+                let (values, pairs, object) = match &constructor.values {
+                    tsql_model::JsonConstructorValues::Array(values) => {
+                        (values.iter().map(Self::from).collect(), Vec::new(), false)
+                    }
+                    tsql_model::JsonConstructorValues::Object(pairs) => (
+                        Vec::new(),
+                        pairs
+                            .iter()
+                            .map(|(key, value)| (Self::from(key), Self::from(value)))
+                            .collect(),
+                        true,
+                    ),
+                };
+                Self::JsonConstructor {
+                    values,
+                    pairs,
+                    object,
+                    null_clause: constructor.null_clause.map(|clause| format!("{clause:?}")),
+                    returning_json: constructor.returning_json,
+                    span: constructor.span.into(),
+                }
+            }
             Expression::FullTextPredicate(predicate) => Self::FullTextPredicate {
                 full_text_kind: format!("{:?}", predicate.kind),
                 target: (&predicate.target).into(),
@@ -2507,7 +2544,14 @@ pub struct RoundTripObservation {
 /// Computes a lowercase SHA-256 digest of arbitrary bytes.
 #[must_use]
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let digest = Sha256::digest(bytes);
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        hex.push(char::from(HEX[usize::from(byte >> 4)]));
+        hex.push(char::from(HEX[usize::from(byte & 0x0f)]));
+    }
+    hex
 }
 
 pub(crate) fn dialect_id(dialect: &Dialect) -> &'static str {
@@ -2564,6 +2608,34 @@ mod tests {
         ReviewMetadata, ReviewStatus, SnapshotManifest, SnapshotStore, StatementFingerprint,
         Subject, TokenFingerprint, SNAPSHOT_SCHEMA_VERSION,
     };
+
+    #[test]
+    fn sha256_hex_matches_known_vectors() {
+        for (input, expected) in [
+            (
+                "",
+                "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            ),
+            (
+                "abc",
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            ),
+            (
+                "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+                "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+            ),
+        ] {
+            assert_eq!(sha256_hex(input.as_bytes()), expected);
+        }
+    }
+
+    #[test]
+    fn sha256_hex_preserves_leading_zero_bytes_and_nibbles() {
+        assert_eq!(
+            sha256_hex(b"c4"),
+            "0012a3fa000c5dc26ee658c3c58e12cecd58d6455cec3d5621f0c787675b38aa"
+        );
+    }
 
     fn dialect(version: SqlServerVersion) -> Dialect {
         Dialect::sql_server(version)

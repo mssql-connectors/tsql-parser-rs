@@ -356,6 +356,17 @@ fn validate_scalar_children(expression: &Expression) -> Option<ExpressionValidat
         } => expression_context_error(left, ExpressionContext::Scalar)
             .or_else(|| expression_context_error(right, ExpressionContext::Scalar)),
         Expression::Function(function) => function_children_context_error(function),
+        Expression::JsonConstructor(constructor) => match &constructor.values {
+            tsql_model::JsonConstructorValues::Array(values) => values
+                .iter()
+                .find_map(|value| expression_context_error(value, ExpressionContext::Scalar)),
+            tsql_model::JsonConstructorValues::Object(pairs) => {
+                pairs.iter().find_map(|(key, value)| {
+                    expression_context_error(key, ExpressionContext::Scalar)
+                        .or_else(|| expression_context_error(value, ExpressionContext::Scalar))
+                })
+            }
+        },
         Expression::FullTextPredicate(predicate) => full_text_children_context_error(predicate),
         Expression::Case {
             operand,
