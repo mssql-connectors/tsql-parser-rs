@@ -395,7 +395,7 @@ impl ParserState<'_> {
         let transaction_keyword = self
             .take_keyword("TRAN")
             .or_else(|| self.take_keyword("TRANSACTION"));
-        if distributed && transaction_keyword.is_none() {
+        if (distributed || action == TransactionAction::Save) && transaction_keyword.is_none() {
             return self.recover_transaction(start, position);
         }
         if matches!(
@@ -412,36 +412,42 @@ impl ParserState<'_> {
                     .expect("ROLLBACK WORK tokens preserve order"),
             });
         }
-        let name = self.take_variable().or_else(|| {
-            if !self.at_statement_starter()
-                && !self.is_go_separator()
-                && !self.at_keyword("WITH")
-                && !self.at_keyword("END")
-                && !self.at_keyword("ELSE")
-            {
-                self.take_identifier_or_keyword()
-            } else {
-                None
-            }
-        });
+        let name = if transaction_keyword.is_some() {
+            self.take_variable().or_else(|| {
+                if self.at_transaction_name() {
+                    self.take_identifier_or_keyword()
+                } else {
+                    None
+                }
+            })
+        } else {
+            None
+        };
+        if action == TransactionAction::Save && name.is_none() {
+            return self.recover_transaction(start, position);
+        }
         let mark = if self.take_keyword("WITH").is_some() {
-            if action != TransactionAction::Begin
-                || distributed
-                || name.is_none()
-                || self.take_word("MARK").is_none()
-            {
+            if action != TransactionAction::Begin || self.take_word("MARK").is_none() {
                 return self.recover_transaction(start, position);
             }
             let mark_start = self.tokens[self.position - 2].span.start;
-            let description = if self.current().kind == TokenKind::StringLiteral {
-                let token = self.advance();
-                Some(Literal {
-                    kind: LiteralKind::String,
-                    text: token.text,
-                    span: token.span,
-                })
-            } else {
-                None
+            let description = match self.current().kind {
+                TokenKind::StringLiteral => {
+                    let token = self.advance();
+                    Some(Expression::Literal(Literal {
+                        kind: LiteralKind::String,
+                        text: token.text,
+                        span: token.span,
+                    }))
+                }
+                TokenKind::Variable => {
+                    let token = self.advance();
+                    Some(Expression::Variable {
+                        text: token.text,
+                        span: token.span,
+                    })
+                }
+                _ => None,
             };
             if matches!(
                 self.current().kind,

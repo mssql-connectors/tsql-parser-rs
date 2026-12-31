@@ -1,7 +1,242 @@
 use tsql_api::EngineError;
-use tsql_model::{Batch, Diagnostic, DiagnosticSeverity, GoSeparator, Script, Span, Statement};
+use tsql_model::{
+    Batch, Diagnostic, DiagnosticSeverity, GoSeparator, Script, Span, Statement, TokenKind,
+};
 
 use super::{ParserState, INVALID_GO_REPEAT, RECOVERED_ERROR, UNCONSUMED_INPUT};
+
+// Statement dispatch and every boundary decision (recovery and transaction
+// names) read these tables, so a new statement family cannot be recognized by
+// one and missed by the other.
+const STATEMENT_STARTERS: &[&str] = &[
+    "SELECT",
+    "INSERT",
+    "UPDATE",
+    "DELETE",
+    "MERGE",
+    "DECLARE",
+    "SET",
+    "PRINT",
+    "RETURN",
+    "BEGIN",
+    "IF",
+    "WHILE",
+    "BREAK",
+    "CONTINUE",
+    "THROW",
+    "RAISERROR",
+    "COMMIT",
+    "ROLLBACK",
+    "SAVE",
+    "WAITFOR",
+    "GOTO",
+    "EXEC",
+    "EXECUTE",
+];
+const CURSOR_STARTERS: &[&str] = &["OPEN", "CLOSE", "DEALLOCATE", "FETCH"];
+const DDL_STARTERS: &[&str] = &["CREATE", "ALTER", "DROP"];
+const PERMISSION_STARTERS: &[&str] = &["GRANT", "DENY", "REVOKE"];
+const SPECIALIZED_STARTERS: &[&str] = &[
+    "USE",
+    "BULK",
+    "BACKUP",
+    "RESTORE",
+    "DBCC",
+    "KILL",
+    "CHECKPOINT",
+    "RECONFIGURE",
+    "SHUTDOWN",
+    "TRUNCATE",
+];
+
+// SQL Server reserved keywords, which ScriptDom and the engine refuse as an
+// undelimited transaction name.
+const RESERVED_WORDS: &[&str] = &[
+    "ADD",
+    "ALL",
+    "ALTER",
+    "AND",
+    "ANY",
+    "AS",
+    "ASC",
+    "AUTHORIZATION",
+    "BACKUP",
+    "BEGIN",
+    "BETWEEN",
+    "BREAK",
+    "BROWSE",
+    "BULK",
+    "BY",
+    "CASCADE",
+    "CASE",
+    "CHECK",
+    "CHECKPOINT",
+    "CLOSE",
+    "CLUSTERED",
+    "COALESCE",
+    "COLLATE",
+    "COLUMN",
+    "COMMIT",
+    "COMPUTE",
+    "CONSTRAINT",
+    "CONTAINS",
+    "CONTAINSTABLE",
+    "CONTINUE",
+    "CONVERT",
+    "CREATE",
+    "CROSS",
+    "CURRENT",
+    "CURRENT_DATE",
+    "CURRENT_TIME",
+    "CURRENT_TIMESTAMP",
+    "CURRENT_USER",
+    "CURSOR",
+    "DATABASE",
+    "DBCC",
+    "DEALLOCATE",
+    "DECLARE",
+    "DEFAULT",
+    "DELETE",
+    "DENY",
+    "DESC",
+    "DISK",
+    "DISTINCT",
+    "DISTRIBUTED",
+    "DOUBLE",
+    "DROP",
+    "DUMP",
+    "ELSE",
+    "END",
+    "ERRLVL",
+    "ESCAPE",
+    "EXCEPT",
+    "EXEC",
+    "EXECUTE",
+    "EXISTS",
+    "EXIT",
+    "EXTERNAL",
+    "FETCH",
+    "FILE",
+    "FILLFACTOR",
+    "FOR",
+    "FOREIGN",
+    "FREETEXT",
+    "FREETEXTTABLE",
+    "FROM",
+    "FULL",
+    "FUNCTION",
+    "GOTO",
+    "GRANT",
+    "GROUP",
+    "HAVING",
+    "HOLDLOCK",
+    "IDENTITY",
+    "IDENTITY_INSERT",
+    "IDENTITYCOL",
+    "IF",
+    "IN",
+    "INDEX",
+    "INNER",
+    "INSERT",
+    "INTERSECT",
+    "INTO",
+    "IS",
+    "JOIN",
+    "KEY",
+    "KILL",
+    "LEFT",
+    "LIKE",
+    "LINENO",
+    "LOAD",
+    "MERGE",
+    "NATIONAL",
+    "NOCHECK",
+    "NONCLUSTERED",
+    "NOT",
+    "NULL",
+    "NULLIF",
+    "OF",
+    "OFF",
+    "OFFSETS",
+    "ON",
+    "OPEN",
+    "OPENDATASOURCE",
+    "OPENQUERY",
+    "OPENROWSET",
+    "OPENXML",
+    "OPTION",
+    "OR",
+    "ORDER",
+    "OUTER",
+    "OVER",
+    "PERCENT",
+    "PIVOT",
+    "PLAN",
+    "PRECISION",
+    "PRIMARY",
+    "PRINT",
+    "PROC",
+    "PROCEDURE",
+    "PUBLIC",
+    "RAISERROR",
+    "READ",
+    "READTEXT",
+    "RECONFIGURE",
+    "REFERENCES",
+    "REPLICATION",
+    "RESTORE",
+    "RESTRICT",
+    "RETURN",
+    "REVERT",
+    "REVOKE",
+    "RIGHT",
+    "ROLLBACK",
+    "ROWCOUNT",
+    "ROWGUIDCOL",
+    "RULE",
+    "SAVE",
+    "SCHEMA",
+    "SECURITYAUDIT",
+    "SELECT",
+    "SEMANTICKEYPHRASETABLE",
+    "SEMANTICSIMILARITYDETAILSTABLE",
+    "SEMANTICSIMILARITYTABLE",
+    "SESSION_USER",
+    "SET",
+    "SETUSER",
+    "SHUTDOWN",
+    "SOME",
+    "STATISTICS",
+    "SYSTEM_USER",
+    "TABLE",
+    "TABLESAMPLE",
+    "TEXTSIZE",
+    "THEN",
+    "TO",
+    "TOP",
+    "TRAN",
+    "TRANSACTION",
+    "TRIGGER",
+    "TRUNCATE",
+    "TRY_CONVERT",
+    "TSEQUAL",
+    "UNION",
+    "UNIQUE",
+    "UNPIVOT",
+    "UPDATE",
+    "UPDATETEXT",
+    "USE",
+    "USER",
+    "VALUES",
+    "VARYING",
+    "VIEW",
+    "WAITFOR",
+    "WHEN",
+    "WHERE",
+    "WHILE",
+    "WITH",
+    "WRITETEXT",
+];
 
 impl ParserState<'_> {
     pub(super) fn parse_script(&mut self) -> Result<Script, EngineError> {
@@ -129,10 +364,7 @@ impl ParserState<'_> {
         if self.at_keyword("EXEC") || self.at_keyword("EXECUTE") {
             return self.parse_execute_statement();
         }
-        if ["OPEN", "CLOSE", "DEALLOCATE", "FETCH"]
-            .iter()
-            .any(|keyword| self.at_keyword(keyword))
-        {
+        if self.at_any_keyword(CURSOR_STARTERS) {
             return self.parse_cursor_statement();
         }
         if self.at_specialized_statement_starter() {
@@ -166,19 +398,13 @@ impl ParserState<'_> {
             );
             return Ok(self.recover_statement(self.current().span.start));
         }
-        if ["CREATE", "ALTER", "DROP"]
-            .iter()
-            .any(|keyword| self.at_keyword(keyword))
-        {
+        if self.at_any_keyword(DDL_STARTERS) {
             if self.starts_specialized_ddl() {
                 return self.parse_specialized_statement();
             }
             return self.parse_ddl_statement();
         }
-        if ["GRANT", "DENY", "REVOKE"]
-            .iter()
-            .any(|keyword| self.at_keyword(keyword))
-        {
+        if self.at_any_keyword(PERMISSION_STARTERS) {
             return self.parse_permission_statement();
         }
 
@@ -240,61 +466,33 @@ impl ParserState<'_> {
     }
 
     pub(super) fn at_statement_starter(&self) -> bool {
-        [
-            "SELECT",
-            "INSERT",
-            "UPDATE",
-            "DELETE",
-            "MERGE",
-            "DECLARE",
-            "SET",
-            "PRINT",
-            "RETURN",
-            "BEGIN",
-            "IF",
-            "WHILE",
-            "BREAK",
-            "CONTINUE",
-            "THROW",
-            "RAISERROR",
-            "COMMIT",
-            "ROLLBACK",
-            "SAVE",
-            "WAITFOR",
-            "GOTO",
-            "EXEC",
-            "EXECUTE",
-            "OPEN",
-            "CLOSE",
-            "DEALLOCATE",
-            "FETCH",
-            "CREATE",
-            "ALTER",
-            "DROP",
-            "GRANT",
-            "DENY",
-            "REVOKE",
-        ]
-        .iter()
-        .any(|keyword| self.at_keyword(keyword))
+        self.at_any_keyword(STATEMENT_STARTERS)
+            || self.at_any_keyword(CURSOR_STARTERS)
+            || self.at_any_keyword(DDL_STARTERS)
+            || self.at_any_keyword(PERMISSION_STARTERS)
             || self.at_specialized_statement_starter()
     }
 
+    /// Whether the current token can name a transaction or savepoint. Statement
+    /// boundaries after a bare `BEGIN TRAN` follow `ScriptDom`: every reserved word
+    /// ends the statement, and only nonreserved starters (`THROW`, `ENABLE`
+    /// and `DISABLE` outside `TRIGGER`) are names.
+    pub(super) fn at_transaction_name(&self) -> bool {
+        let token = self.current();
+        matches!(token.kind, TokenKind::Identifier | TokenKind::Keyword)
+            && !self.is_go_separator()
+            && !RESERVED_WORDS
+                .iter()
+                .any(|word| token.text.eq_ignore_ascii_case(word))
+            && !self.at_specialized_statement_starter()
+    }
+
+    fn at_any_keyword(&self, keywords: &[&str]) -> bool {
+        keywords.iter().any(|keyword| self.at_keyword(keyword))
+    }
+
     fn at_specialized_statement_starter(&self) -> bool {
-        [
-            "USE",
-            "BULK",
-            "BACKUP",
-            "RESTORE",
-            "DBCC",
-            "KILL",
-            "CHECKPOINT",
-            "RECONFIGURE",
-            "SHUTDOWN",
-            "TRUNCATE",
-        ]
-        .iter()
-        .any(|word| self.at_word(word))
+        SPECIALIZED_STARTERS.iter().any(|word| self.at_word(word))
             || (["ENABLE", "DISABLE"].iter().any(|word| self.at_word(word))
                 && self.peek_keyword(1, "TRIGGER"))
     }
@@ -403,4 +601,31 @@ fn comment_tail_only(mut tail: &str) -> bool {
 
 fn is_horizontal_space(character: char) -> bool {
     character.is_ascii_whitespace() && !matches!(character, '\r' | '\n')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        CURSOR_STARTERS, DDL_STARTERS, PERMISSION_STARTERS, RESERVED_WORDS, SPECIALIZED_STARTERS,
+        STATEMENT_STARTERS,
+    };
+
+    // A transaction name stops at every reserved statement starter. A starter
+    // that is not reserved must be a deliberate, reviewed exception.
+    #[test]
+    fn statement_starters_are_reserved_or_explicit_nonreserved_exceptions() {
+        const NONRESERVED: &[&str] = &["THROW"];
+        for word in STATEMENT_STARTERS
+            .iter()
+            .chain(CURSOR_STARTERS)
+            .chain(DDL_STARTERS)
+            .chain(PERMISSION_STARTERS)
+            .chain(SPECIALIZED_STARTERS)
+        {
+            assert!(
+                RESERVED_WORDS.contains(word) || NONRESERVED.contains(word),
+                "{word} starts a statement but is neither reserved nor a listed exception"
+            );
+        }
+    }
 }

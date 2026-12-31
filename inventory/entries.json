@@ -4754,43 +4754,43 @@
   {
     "id": "transactions-advanced",
     "family": "execution-cursors-transactions",
-    "title": "Distributed, marked, delayed durability, implicit, and isolation transaction variants",
+    "title": "Delayed durability, implicit, and isolation transaction variants",
     "status": "unsupported-gap",
-    "rationale": "Advanced transaction modifiers are intentionally excluded from the core AST and require explicit profile-specific rejection/support.",
+    "rationale": "Distributed and marked transactions are typed; delayed durability, implicit, and isolation transaction variants are not represented and recover with a diagnostic.",
     "assessments": [
       {
         "profile": "sql-server-2022",
         "applicability": "applicable",
         "status": "unsupported-gap",
-        "rationale": "Advanced transaction modifiers are intentionally excluded from the core AST and require explicit profile-specific rejection/support.",
+        "rationale": "Distributed and marked transactions are typed; delayed durability, implicit, and isolation transaction variants are not represented and recover with a diagnostic.",
         "test_status": "passing"
       },
       {
         "profile": "sql-server-2025",
         "applicability": "applicable",
         "status": "unsupported-gap",
-        "rationale": "Advanced transaction modifiers are intentionally excluded from the core AST and require explicit profile-specific rejection/support.",
+        "rationale": "Distributed and marked transactions are typed; delayed durability, implicit, and isolation transaction variants are not represented and recover with a diagnostic.",
         "test_status": "passing"
       },
       {
         "profile": "azure-sql",
         "applicability": "platform-specific",
         "status": "out-of-scope",
-        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Advanced transaction modifiers are intentionally excluded from the core AST and require explicit profile-specific rejection/support.",
+        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Distributed and marked transactions are typed; delayed durability, implicit, and isolation transaction variants are not represented and recover with a diagnostic.",
         "test_status": "untested"
       },
       {
         "profile": "azure-synapse",
         "applicability": "platform-specific",
         "status": "out-of-scope",
-        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Advanced transaction modifiers are intentionally excluded from the core AST and require explicit profile-specific rejection/support.",
+        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Distributed and marked transactions are typed; delayed durability, implicit, and isolation transaction variants are not represented and recover with a diagnostic.",
         "test_status": "untested"
       },
       {
         "profile": "microsoft-fabric",
         "applicability": "platform-specific",
         "status": "out-of-scope",
-        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Advanced transaction modifiers are intentionally excluded from the core AST and require explicit profile-specific rejection/support.",
+        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Distributed and marked transactions are typed; delayed durability, implicit, and isolation transaction variants are not represented and recover with a diagnostic.",
         "test_status": "untested"
       }
     ],
@@ -4816,9 +4816,9 @@
       "test_ids": [
         "crates/tsql-engine/tests/procedural_grammar.rs::session_set_support_and_waitfor_receive_are_explicit"
       ],
-      "original_sql": "BEGIN DISTRIBUTED TRANSACTION;",
-      "expected_semantics": "Advanced transaction grammar must recover with an explicit diagnostic until represented.",
-      "expected_diagnostic": "unsupported transaction syntax",
+      "original_sql": "COMMIT TRAN WITH (DELAYED_DURABILITY = ON);",
+      "expected_semantics": "Unrepresented transaction modifiers must recover with an explicit diagnostic until typed.",
+      "expected_diagnostic": "statement syntax is malformed or outside the current support profile",
       "observed_result": "recovered",
       "test_status": "passing"
     },

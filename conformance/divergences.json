@@ -148,6 +148,114 @@
         "sqlserver": { "result": "rejected", "errors": [102] }
       },
       "reason": "AT linked_server is only valid on EXECUTE ('string') AT; after a procedure call it is a syntax error (SQL Server 102 near AT, ScriptDom 46010). The parser accepts it."
+    },
+    {
+      "id": "transaction-enable-trigger-after-bare-begin",
+      "sql": "BEGIN TRAN\nENABLE TRIGGER t ON t2;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted", "statements": ["Transaction", "Specialized"] },
+        "scriptdom": { "result": "accepted", "statements": 2 },
+        "sqlserver": { "result": "rejected", "errors": [156] }
+      },
+      "reason": "ENABLE is not reserved. SQL Server takes it as the transaction name and fails at TRIGGER (156); ScriptDom ends the unnamed BEGIN TRAN and parses ENABLE TRIGGER as the next statement. The parser follows ScriptDom (PR 42, issue 24)."
+    },
+    {
+      "id": "transaction-disable-trigger-after-bare-begin",
+      "sql": "BEGIN TRAN\nDISABLE TRIGGER t ON t2;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted", "statements": ["Transaction", "Specialized"] },
+        "scriptdom": { "result": "accepted", "statements": 2 },
+        "sqlserver": { "result": "rejected", "errors": [156] }
+      },
+      "reason": "DISABLE is not reserved. SQL Server takes it as the transaction name and fails at TRIGGER (156); ScriptDom ends the unnamed BEGIN TRAN and parses DISABLE TRIGGER as the next statement. The parser follows ScriptDom (PR 42, issue 24)."
+    },
+    {
+      "id": "transaction-enable-trigger-after-commit",
+      "sql": "COMMIT TRAN\nENABLE TRIGGER t ON t2;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted", "statements": ["Transaction", "Specialized"] },
+        "scriptdom": { "result": "accepted", "statements": 2 },
+        "sqlserver": { "result": "rejected", "errors": [156] }
+      },
+      "reason": "ENABLE is not reserved. SQL Server takes it as the name after COMMIT TRAN and fails at TRIGGER (156); ScriptDom ends the unnamed COMMIT and parses ENABLE TRIGGER as the next statement. The parser follows ScriptDom (PR 42, issue 24)."
+    },
+    {
+      "id": "transaction-enable-trigger-after-named-begin",
+      "sql": "BEGIN TRAN x\nENABLE TRIGGER t ON t2;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted", "statements": ["Transaction", "Specialized"] },
+        "scriptdom": { "result": "accepted", "statements": 2 },
+        "sqlserver": { "result": "rejected", "errors": [102] }
+      },
+      "reason": "SQL Server needs a statement terminator before ENABLE after a named BEGIN TRAN and reports 102 at ENABLE; ScriptDom accepts the unterminated form as two statements. The parser follows ScriptDom (PR 42, issue 24)."
+    },
+    {
+      "id": "transaction-enable-trigger-after-nonreserved-enable-name",
+      "sql": "BEGIN TRAN enable\nENABLE TRIGGER t ON t2;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted", "statements": ["Transaction", "Specialized"] },
+        "scriptdom": { "result": "accepted", "statements": 2 },
+        "sqlserver": { "result": "rejected", "errors": [102] }
+      },
+      "reason": "A transaction named with the nonreserved word enable, followed by ENABLE TRIGGER without a terminator: SQL Server reports 102 at the second ENABLE; ScriptDom accepts two statements. The parser follows ScriptDom (PR 42, issue 24)."
+    },
+    {
+      "id": "transaction-enable-trigger-after-mark",
+      "sql": "BEGIN TRAN t WITH MARK 'd'\nENABLE TRIGGER t ON t2;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted", "statements": ["Transaction", "Specialized"] },
+        "scriptdom": { "result": "accepted", "statements": 2 },
+        "sqlserver": { "result": "rejected", "errors": [102] }
+      },
+      "reason": "SQL Server needs a statement terminator after WITH MARK 'd' before ENABLE and reports 102 at ENABLE; ScriptDom accepts the unterminated form as two statements. The parser follows ScriptDom (PR 42, issue 24)."
+    },
+    {
+      "id": "transaction-throw-after-named-begin",
+      "sql": "BEGIN TRAN t\nTHROW 50000, 'x', 1;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted", "statements": ["Transaction", "Throw"] },
+        "scriptdom": { "result": "accepted", "statements": 2 },
+        "sqlserver": { "result": "rejected", "errors": [102] }
+      },
+      "reason": "SQL Server requires the statement before THROW to be terminated and reports 102 at THROW; ScriptDom accepts the unterminated named BEGIN TRAN followed by THROW. The parser follows ScriptDom (PR 42, issue 24)."
+    },
+    {
+      "id": "transaction-throw-after-mark",
+      "sql": "BEGIN TRAN t WITH MARK 'd'\nTHROW 50000, 'x', 1;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted", "statements": ["Transaction", "Throw"] },
+        "scriptdom": { "result": "accepted", "statements": 2 },
+        "sqlserver": { "result": "rejected", "errors": [102] }
+      },
+      "reason": "SQL Server requires the statement before THROW to be terminated and reports 102 at THROW; ScriptDom accepts BEGIN TRAN ... WITH MARK 'd' followed by THROW. The parser follows ScriptDom (PR 42, issue 24)."
+    },
+    {
+      "id": "transaction-throw-after-bare-commit",
+      "sql": "COMMIT\nTHROW 50000, 'x', 1;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted", "statements": ["Transaction", "Throw"] },
+        "scriptdom": { "result": "accepted", "statements": 2 },
+        "sqlserver": { "result": "rejected", "errors": [102] }
+      },
+      "reason": "SQL Server requires the statement before THROW to be terminated and reports 102 at THROW; ScriptDom accepts a bare COMMIT followed by THROW. The parser follows ScriptDom (PR 42, issue 24)."
     }
   ]
 }

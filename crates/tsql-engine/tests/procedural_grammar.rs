@@ -44,6 +44,14 @@ fn remove_spans(value: &mut serde_json::Value) {
     }
 }
 
+fn description_text(description: &tsql_model::Expression) -> &str {
+    match description {
+        tsql_model::Expression::Literal(literal) => &literal.text,
+        tsql_model::Expression::Variable { text, .. } => text,
+        other => panic!("unexpected mark description {other:?}"),
+    }
+}
+
 fn assert_round_trip(sql: &str) {
     let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
     let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025);
@@ -222,6 +230,27 @@ fn transaction_begin_modifiers_have_independent_ast_expectations() {
                 Some("@tx"),
                 Some(Some("N'한글'")),
             ),
+            (
+                "BEGIN TRAN tx WITH MARK @d",
+                false,
+                Some("tx"),
+                Some(Some("@d")),
+            ),
+            ("BEGIN TRAN WITH MARK 'd'", false, None, Some(Some("'d'"))),
+            ("BEGIN TRAN WITH MARK", false, None, Some(None)),
+            (
+                "BEGIN DISTRIBUTED TRAN tx WITH MARK 'd'",
+                true,
+                Some("tx"),
+                Some(Some("'d'")),
+            ),
+            (
+                "BEGIN DISTRIBUTED TRANSACTION @tx WITH MARK @d",
+                true,
+                Some("@tx"),
+                Some(Some("@d")),
+            ),
+            ("BEGIN DISTRIBUTED TRAN WITH MARK", true, None, Some(None)),
         ] {
             let (script, diagnostics) = parse(sql, version);
             assert_eq!(diagnostics, [], "{sql}: {diagnostics:?}");
@@ -235,10 +264,10 @@ fn transaction_begin_modifiers_have_independent_ast_expectations() {
                 name
             );
             assert_eq!(
-                transaction.mark.as_ref().map(|mark| mark
-                    .description
+                transaction
+                    .mark
                     .as_ref()
-                    .map(|literal| literal.text.as_str())),
+                    .map(|mark| mark.description.as_ref().map(description_text)),
                 description
             );
             assert_eq!(
@@ -250,10 +279,14 @@ fn transaction_begin_modifiers_have_independent_ast_expectations() {
                     mark.span,
                     tsql_model::Span::new(sql.find("WITH").unwrap(), sql.len()).unwrap()
                 );
-                if let Some(literal) = &mark.description {
+                if let Some(description) = &mark.description {
                     assert_eq!(
-                        literal.span,
-                        tsql_model::Span::new(sql.find(&literal.text).unwrap(), sql.len()).unwrap()
+                        description.span(),
+                        tsql_model::Span::new(
+                            sql.find(description_text(description)).unwrap(),
+                            sql.len()
+                        )
+                        .unwrap()
                     );
                 }
             }
@@ -269,14 +302,14 @@ fn malformed_transaction_recovers_without_eating_next_statement_or_batch() {
         SqlServerVersion::SqlServer2025,
     ] {
         for prefix in [
-            "BEGIN TRAN WITH MARK",
             "BEGIN TRAN tx WITH",
             "BEGIN TRAN tx WITH nope",
             "BEGIN TRAN tx WITH MARK 123",
-            "BEGIN TRAN tx WITH MARK @description",
             "BEGIN TRAN tx WITH MARK '한글' extra",
             "BEGIN DISTRIBUTED",
-            "BEGIN DISTRIBUTED TRAN tx WITH MARK '한글'",
+            "COMMIT TRAN tx WITH MARK 'd'",
+            "SAVE TRAN",
+            "SAVE sp",
         ] {
             for suffix in ["; SELECT 1;", "\nSELECT 1;", "\nGO\nSELECT 1;", ""] {
                 let sql = format!("{prefix}{suffix}");
@@ -406,6 +439,142 @@ fn transaction_preserves_identifier_token_utility_boundaries() {
                     .collect::<Vec<_>>(),
                 ["CHECKPOINT", "5"]
             );
+        }
+    }
+}
+
+#[test]
+fn bare_system_utilities_after_transactions_are_following_statements() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for prefix in [
+            "BEGIN TRAN",
+            "BEGIN TRAN tx",
+            "BEGIN TRAN tx WITH MARK",
+            "BEGIN TRAN tx WITH MARK 'd'",
+            "BEGIN DISTRIBUTED TRAN",
+            "BEGIN DISTRIBUTED TRAN tx",
+            "BEGIN DISTRIBUTED TRAN tx WITH MARK 'd'",
+            "COMMIT TRAN",
+            "ROLLBACK TRAN tx",
+            "SAVE TRAN sp",
+        ] {
+            for utility in ["CHECKPOINT;", "RECONFIGURE;", "SHUTDOWN;"] {
+                let sql = format!("{prefix}\n{utility}");
+                let (script, diagnostics) = parse(&sql, version);
+                assert_eq!(diagnostics, [], "{sql}: {diagnostics:?}");
+                let statements = &script.batches[0].statements;
+                assert_eq!(statements.len(), 2, "{sql}: {statements:?}");
+                assert_eq!(
+                    statements[0].span(),
+                    tsql_model::Span::new(0, prefix.len()).unwrap(),
+                    "{sql}"
+                );
+                let Statement::Specialized(system) = &statements[1] else {
+                    panic!("{sql}: expected a system utility");
+                };
+                assert_eq!(system.kind, tsql_model::SpecializedKind::System);
+                assert_eq!(&sql[system.span.start..system.span.end], utility);
+            }
+        }
+    }
+}
+
+#[test]
+fn transaction_names_exclude_reserved_words_and_follow_scriptdom_boundaries() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for word in [
+            "name", "status", "mark", "source", "level", "action", "local", "[from]", "[tran]",
+        ] {
+            let sql = format!("BEGIN TRAN {word};\nSELECT 1;");
+            let (script, diagnostics) = parse(&sql, version);
+            assert_eq!(diagnostics, [], "{sql}");
+            let Statement::Transaction(transaction) = &script.batches[0].statements[0] else {
+                panic!("{sql}: expected transaction");
+            };
+            assert_eq!(transaction.name.as_ref().unwrap().text, word, "{sql}");
+        }
+        for word in [
+            "from",
+            "table",
+            "tran",
+            "trigger",
+            "distributed",
+            "user",
+            "order",
+            "key",
+            "public",
+        ] {
+            let sql = format!("BEGIN TRAN {word};\nSELECT 1;");
+            let (script, diagnostics) = parse(&sql, version);
+            assert_eq!(diagnostics.len(), 1, "{sql}: {diagnostics:?}");
+            let Statement::Transaction(transaction) = &script.batches[0].statements[0] else {
+                panic!("{sql}: expected a recovered transaction");
+            };
+            assert!(transaction.name.is_none(), "{sql}");
+            assert_eq!(
+                diagnostics[0].span.map(|span| span.start),
+                Some(11),
+                "{sql}"
+            );
+            assert!(script.batches[0]
+                .statements
+                .iter()
+                .any(|statement| matches!(statement, Statement::Select(_))));
+        }
+
+        // THROW is nonreserved: it is the name of a bare BEGIN TRAN, and ends a
+        // named one.
+        let (script, diagnostics) = parse("BEGIN TRAN\nTHROW 50000, 'x', 1;", version);
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert!(matches!(
+            &script.batches[0].statements[0],
+            Statement::Transaction(transaction) if transaction.name.as_ref().is_some_and(|name| name.text == "THROW")
+        ));
+        let (script, diagnostics) = parse("BEGIN TRAN t\nTHROW 50000, 'x', 1;", version);
+        assert_eq!(diagnostics, []);
+        assert!(matches!(
+            &script.batches[0].statements[1],
+            Statement::Throw(_)
+        ));
+    }
+}
+
+#[test]
+fn bare_commit_rollback_and_save_do_not_take_names() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for sql in ["COMMIT t1;\nSELECT 1;", "ROLLBACK @t1;\nSELECT 1;"] {
+            let (script, diagnostics) = parse(sql, version);
+            assert_eq!(diagnostics.len(), 1, "{sql}: {diagnostics:?}");
+            let Statement::Transaction(transaction) = &script.batches[0].statements[0] else {
+                panic!("{sql}: expected transaction");
+            };
+            assert!(transaction.name.is_none(), "{sql}");
+        }
+        for sql in [
+            "COMMIT TRAN t1;",
+            "COMMIT TRANSACTION @t1;",
+            "ROLLBACK TRAN t1;",
+            "ROLLBACK TRANSACTION @t1;",
+            "COMMIT WORK;",
+            "SAVE TRAN sp1;",
+            "SAVE TRANSACTION @sp1;",
+        ] {
+            let (script, diagnostics) = parse(sql, version);
+            assert_eq!(diagnostics, [], "{sql}");
+            assert!(matches!(
+                &script.batches[0].statements[0],
+                Statement::Transaction(_)
+            ));
+            assert_round_trip(sql);
         }
     }
 }

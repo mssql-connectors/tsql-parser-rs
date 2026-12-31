@@ -60,8 +60,10 @@ batches, explicit semicolon/empty boundaries, and line-leading case-insensitive
 comments, strings, identifiers, or non-leading line positions is ordinary input.
 Malformed supported framing produces ordered diagnostics and recoverable error
 nodes, while unsupported statement families fail explicitly. Transactions support
-`BEGIN DISTRIBUTED TRAN[SACTION]` and named `BEGIN TRAN[SACTION] ... WITH MARK`
-with an optional string description. Runtime transaction semantics are not
+`BEGIN [DISTRIBUTED] TRAN[SACTION] [name | @var] [WITH MARK [string | @var]]`,
+and `COMMIT`/`ROLLBACK`/`SAVE` with an optional name (required for `SAVE`). Names
+follow `ScriptDom`: any non-reserved word, and `ENABLE`/`DISABLE TRIGGER` or
+`THROW` on the next statement ends a bare transaction statement. Runtime transaction semantics are not
 validated. Other transaction modifiers, WAITFOR/RECEIVE, and cursor `CURRENT OF`
 DML targets remain outside this tranche. Standalone EXEC supports
 stored procedure names, dynamic strings/variables, optional return status,

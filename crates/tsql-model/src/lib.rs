@@ -809,10 +809,10 @@ pub struct TransactionStatement {
     pub span: Span,
 }
 
-/// A transaction log mark and its optional description.
+/// A transaction log mark and its optional string-literal or variable description.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TransactionMark {
-    pub description: Option<Literal>,
+    pub description: Option<Expression>,
     pub span: Span,
 }
 

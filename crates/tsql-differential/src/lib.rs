@@ -1430,13 +1430,7 @@ impl From<&Statement> for StatementFingerprint {
                     .mark
                     .as_ref()
                     .map(|mark| TransactionMarkFingerprint {
-                        description: mark.description.as_ref().map(|literal| {
-                            ExpressionFingerprint::Literal {
-                                literal_kind: format!("{:?}", literal.kind),
-                                text: literal.text.clone(),
-                                span: literal.span.into(),
-                            }
-                        }),
+                        description: mark.description.as_ref().map(ExpressionFingerprint::from),
                         span: mark.span.into(),
                     }),
                 span: statement.span.into(),

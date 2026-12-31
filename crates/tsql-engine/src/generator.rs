@@ -296,16 +296,23 @@ fn render_statement(statement: &Statement) -> Result<String, EngineError> {
             Ok(output)
         }
         Statement::Transaction(statement) => {
-            if (statement.distributed && statement.action != TransactionAction::Begin)
-                || (statement.mark.is_some()
-                    && (statement.action != TransactionAction::Begin
-                        || statement.distributed
-                        || statement.name.is_none()))
+            if ((statement.distributed || statement.mark.is_some())
+                && statement.action != TransactionAction::Begin)
+                || (statement.action == TransactionAction::Save && statement.name.is_none())
                 || statement
                     .mark
                     .as_ref()
                     .and_then(|mark| mark.description.as_ref())
-                    .is_some_and(|literal| literal.kind != tsql_model::LiteralKind::String)
+                    .is_some_and(|description| {
+                        !matches!(
+                            description,
+                            Expression::Variable { .. }
+                                | Expression::Literal(Literal {
+                                    kind: tsql_model::LiteralKind::String,
+                                    ..
+                                })
+                        )
+                    })
             {
                 return Err(EngineError::InvalidInput(
                     "invalid transaction modifiers".to_owned(),
@@ -329,7 +336,7 @@ fn render_statement(statement: &Statement) -> Result<String, EngineError> {
                 output.push_str(" WITH MARK");
                 if let Some(description) = &mark.description {
                     output.push(' ');
-                    output.push_str(&render_literal(description));
+                    output.push_str(&render_expression(description, 0)?);
                 }
             }
             Ok(output)

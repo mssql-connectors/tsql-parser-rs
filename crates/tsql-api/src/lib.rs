@@ -477,7 +477,7 @@ fn walk_statement(visitor: &mut dyn AstVisitor, statement: &Statement) {
                 .as_ref()
                 .and_then(|mark| mark.description.as_ref())
             {
-                visitor.visit_literal(description);
+                walk_expression(visitor, description);
             }
         }
         Statement::WaitFor(statement) => {
