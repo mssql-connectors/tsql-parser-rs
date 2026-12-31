@@ -234,7 +234,7 @@ fn malformed_and_unsupported_dml_forms_diagnose_and_recover() {
 #[test]
 fn parses_all_merge_match_types_actions_output_and_options() {
     let sql = "WITH source AS (SELECT id, value FROM dbo.staging) \
-               MERGE TOP (25) PERCENT INTO dbo.target AS t WITH (HOLDLOCK) \
+               MERGE TOP (25) PERCENT INTO dbo.target WITH (HOLDLOCK) AS t \
                USING (VALUES (1, 'one'), (2, 'two')) AS s(id, value) \
                ON t.id = s.id \
                WHEN MATCHED AND s.value <> t.value THEN \

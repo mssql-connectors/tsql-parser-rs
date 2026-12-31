@@ -1,5 +1,6 @@
 CREATE SCHEMA reporting AUTHORIZATION dbo;
-ALTER SCHEMA reporting TRANSFER TABLE dbo.legacy_report;
+GO
+ALTER SCHEMA reporting TRANSFER OBJECT::dbo.legacy_report;
 GO
 CREATE UNIQUE NONCLUSTERED INDEX ix_order_amount
 ON sales.[Order](amount DESC) INCLUDE (id)
