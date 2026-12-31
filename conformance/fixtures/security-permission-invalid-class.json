@@ -1,0 +1,22 @@
+{
+  "case_id": "security-permission-invalid-class",
+  "corpus_revision": "2026.12.6",
+  "dialect": "sqlserver-2022",
+  "expected_acceptance": "rejected",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 6,
+  "provenance_classification": "hand_authored",
+  "review": {
+    "ip_review_id": "public-ip-review-v1",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "reviewers": [
+      "repository-review"
+    ],
+    "status": "approved"
+  },
+  "schema_version": 1,
+  "snapshot_file": "snapshots/security-permission-invalid-class.json",
+  "source_sha256": "6b1c299a9c82533ac63621d6f44b41ee282ad1c45f98973de33e4313eb8a3423",
+  "sql_file": "sql/security-permission-invalid-class.sql"
+}

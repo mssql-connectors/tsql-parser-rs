@@ -193,7 +193,7 @@ fn parses_transaction_waitfor_and_cursor_lifecycle() {
 
 #[test]
 fn parses_stored_dynamic_and_insert_execute_forms() {
-    let sql = "EXECUTE @status = dbo.proc @id = 7, @answer OUTPUT; \
+    let sql = "EXECUTE @status = dbo.proc @id = 7, @answer = @answer OUTPUT; \
                EXEC ('SELECT ' + CAST(@column AS nvarchar(128)) + ' FROM dbo.t'); \
                INSERT dbo.audit(id, note) EXECUTE dbo.capture @id, @note = 'x';";
     let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025);
@@ -225,7 +225,7 @@ fn parses_stored_dynamic_and_insert_execute_forms() {
 
 #[test]
 fn parses_shared_execute_at_linked_server_and_round_trips() {
-    let sql = "EXECUTE @status = dbo.remote_proc @id = 1 AT ReportingServer; \
+    let sql = "EXECUTE (@statement) AT ReportingServer; \
                INSERT dbo.remote_rows EXECUTE ('SELECT 1') AT Linked01;";
     let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2022);
     assert_eq!(diagnostics, [], "{diagnostics:?}");
@@ -301,12 +301,12 @@ fn procedural_round_trips_are_semantically_stable() {
     for sql in [
         "DECLARE @i int = 1; SET @i += 2; SELECT @i = id FROM dbo.t;",
         "IF @i = 1 BEGIN PRINT 'yes'; RETURN; END ELSE WHILE @i < 3 SET @i += 1;",
-        "BEGIN TRY EXEC @status = dbo.p @id = 1, @out OUTPUT; END TRY BEGIN CATCH THROW; END CATCH",
+        "BEGIN TRY EXEC @status = dbo.p @id = 1, @out = @out OUTPUT; END TRY BEGIN CATCH THROW; END CATCH",
         "BEGIN TRANSACTION tx; SAVE TRANSACTION point_1; ROLLBACK TRANSACTION tx;",
         "WAITFOR TIME '12:00:00'; target: GOTO target;",
         "DECLARE c CURSOR GLOBAL SCROLL FOR SELECT id FROM dbo.t; OPEN c; FETCH ABSOLUTE 2 FROM c INTO @id; CLOSE c; DEALLOCATE c;",
         "EXECUTE ('SELECT 1'); INSERT dbo.t(id) EXEC dbo.load @id = 1;",
-        "EXECUTE @status = dbo.remote_proc @id = 1 AT ReportingServer;",
+        "EXECUTE (@statement) AT ReportingServer;",
     ] {
         assert_round_trip(sql);
     }

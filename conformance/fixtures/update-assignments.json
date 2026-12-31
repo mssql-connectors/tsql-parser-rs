@@ -17,6 +17,6 @@
   },
   "schema_version": 1,
   "snapshot_file": "snapshots/update-assignments.json",
-  "source_sha256": "caf772cbe69dc268c96fcc178f7a6d1e12f0b4b661be08dc8e532767ca4074d9",
+  "source_sha256": "3b399884857b64971ade84ccba2f7914faf2fd61cc324fdf791559325ff9355a",
   "sql_file": "sql/update-assignments.sql"
 }

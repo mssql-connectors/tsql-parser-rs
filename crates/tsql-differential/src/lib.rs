@@ -1273,6 +1273,8 @@ pub struct PermissionFingerprint {
 pub struct PermissionTargetFingerprint {
     pub class: Option<IdentifierFingerprint>,
     pub name: NameFingerprint,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<IdentifierFingerprint>,
     pub span: SpanFingerprint,
 }
 
@@ -1500,6 +1502,11 @@ impl From<&Statement> for StatementFingerprint {
                     .map(|target| PermissionTargetFingerprint {
                         class: target.class.as_ref().map(IdentifierFingerprint::from),
                         name: (&target.name).into(),
+                        columns: target
+                            .columns
+                            .iter()
+                            .map(IdentifierFingerprint::from)
+                            .collect(),
                         span: target.span.into(),
                     }),
                 principals: statement

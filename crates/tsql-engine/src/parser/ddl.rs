@@ -11,6 +11,39 @@ use tsql_model::{
 
 use super::ParserState;
 
+const MAX_SECURABLE_CLASS_WORDS: usize = 4;
+
+/// Classes parsed by both SQL Server 2022 and 2025 and by `ScriptDom`'s TSql160/170 parsers.
+/// SQL Server also parses DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE, but `ScriptDom`
+/// rejects them and is the reference behavior.
+const SECURABLE_CLASSES: [&str; 25] = [
+    "APPLICATION ROLE",
+    "ASSEMBLY",
+    "ASYMMETRIC KEY",
+    "AVAILABILITY GROUP",
+    "CERTIFICATE",
+    "CONTRACT",
+    "DATABASE",
+    "ENDPOINT",
+    "FULLTEXT CATALOG",
+    "FULLTEXT STOPLIST",
+    "LOGIN",
+    "MESSAGE TYPE",
+    "OBJECT",
+    "REMOTE SERVICE BINDING",
+    "ROLE",
+    "ROUTE",
+    "SCHEMA",
+    "SEARCH PROPERTY LIST",
+    "SERVER",
+    "SERVER ROLE",
+    "SERVICE",
+    "SYMMETRIC KEY",
+    "TYPE",
+    "USER",
+    "XML SCHEMA COLLECTION",
+];
+
 impl ParserState<'_> {
     pub(super) fn parse_ddl_statement(&mut self) -> Result<Statement, EngineError> {
         let start = self.current().span.start;
@@ -179,20 +212,18 @@ impl ParserState<'_> {
             });
         }
         let transfer = if action == DdlAction::Alter && self.take_word("TRANSFER").is_some() {
-            let saved = self.position;
-            let class = if let Some(candidate) = self.take_identifier_or_ddl_keyword() {
-                if candidate.text.eq_ignore_ascii_case("TABLE")
-                    || candidate.text.eq_ignore_ascii_case("VIEW")
-                    || candidate.text.eq_ignore_ascii_case("TYPE")
-                {
-                    Some(candidate)
-                } else {
-                    self.position = saved;
-                    None
-                }
-            } else {
-                None
-            };
+            let class = self.take_schema_transfer_class();
+            if class.is_none()
+                && (self.at_word("TABLE") || self.at_word("VIEW"))
+                && !self.peek_punctuation(1, ".")
+            {
+                self.expected_token(
+                    "OBJECT::, TYPE:: or XML SCHEMA COLLECTION::",
+                    self.current().span,
+                );
+                self.advance();
+                self.take_operator("::");
+            }
             let target = self
                 .parse_ddl_name("ALTER SCHEMA transfer target")
                 .unwrap_or_else(|| self.missing_name());
@@ -224,6 +255,37 @@ impl ParserState<'_> {
             name,
             authorization,
             transfer,
+        })
+    }
+
+    /// Parses the optional `OBJECT::`, `TYPE::`, or `XML SCHEMA COLLECTION::`
+    /// securable class of `ALTER SCHEMA ... TRANSFER`.
+    fn take_schema_transfer_class(&mut self) -> Option<Identifier> {
+        let words =
+            if (self.at_word("OBJECT") || self.at_word("TYPE")) && self.peek_operator(1, "::") {
+                1
+            } else if self.at_word("XML")
+                && self.peek_word(1, "SCHEMA")
+                && self.peek_word(2, "COLLECTION")
+                && self.peek_operator(3, "::")
+            {
+                3
+            } else {
+                return None;
+            };
+        let first = self.advance();
+        let mut text = first.text;
+        let mut end = first.span.end;
+        for _ in 1..words {
+            let word = self.advance();
+            text.push(' ');
+            text.push_str(&word.text);
+            end = word.span.end;
+        }
+        self.advance();
+        Some(Identifier {
+            text,
+            span: Span::new(first.span.start, end).expect("class words preserve order"),
         })
     }
 
@@ -856,6 +918,7 @@ impl ParserState<'_> {
         let mut predicate = None;
         let mut drop_columns = Vec::new();
         let mut operation = None;
+        let mut partition_option = None;
         if action != DdlAction::Drop {
             let _ = self.expect_keyword("ON");
             table = self.parse_ddl_name("index table");
@@ -867,19 +930,25 @@ impl ParserState<'_> {
                     ("RESUME", IndexOperation::Resume),
                     ("PAUSE", IndexOperation::Pause),
                     ("ABORT", IndexOperation::Abort),
+                    ("SET", IndexOperation::Set),
                 ]
                 .iter()
                 .find_map(|(word, operation)| self.take_word(word).map(|_| *operation));
+                if operation.is_none() {
+                    self.expected_token("ALTER INDEX operation", self.current().span);
+                } else if operation.is_some_and(IndexOperation::takes_partition) {
+                    partition_option = self.parse_index_partition();
+                }
             } else if self.take_punctuation("(").is_some() {
                 columns = self.parse_index_columns_inside()?;
                 let _ = self.expect_punctuation(")");
             }
-            if self.take_keyword("INCLUDE").is_some() {
+            if action != DdlAction::Alter && self.take_keyword("INCLUDE").is_some() {
                 let _ = self.expect_punctuation("(");
                 include = self.parse_identifier_list()?;
                 let _ = self.expect_punctuation(")");
             }
-            if self.take_keyword("WHERE").is_some() {
+            if action != DdlAction::Alter && self.take_keyword("WHERE").is_some() {
                 predicate = self.parse_predicate_expression()?;
             }
         } else {
@@ -891,7 +960,29 @@ impl ParserState<'_> {
                 let _ = self.expect_punctuation(")");
             }
         }
-        let options = self.parse_parenthesized_ddl_options()?;
+        let mut options = match operation {
+            Some(operation) if operation.takes_options() => {
+                let scope = partition_option.as_ref().map_or(
+                    tsql_model::IndexPartitionScope::Absent,
+                    |option| {
+                        tsql_model::IndexPartitionScope::of_options(std::slice::from_ref(option))
+                    },
+                );
+                self.parse_index_options(operation, scope)
+            }
+            Some(_) => {
+                if self.at_word("WITH") {
+                    self.expected_token("end of the ALTER INDEX operation", self.current().span);
+                    while !self.index_set_boundary() {
+                        self.advance();
+                    }
+                }
+                Vec::new()
+            }
+            None if action == DdlAction::Alter => Vec::new(),
+            None => self.parse_parenthesized_ddl_options()?,
+        };
+        options.splice(0..0, partition_option);
         Ok(IndexDefinition {
             span: Span::new(name.span.start, self.previous_span().end.max(name.span.end))
                 .expect("index tokens preserve order"),
@@ -906,6 +997,477 @@ impl ParserState<'_> {
             drop_columns,
             operation,
         })
+    }
+
+    fn parse_index_partition(&mut self) -> Option<DdlOption> {
+        let keyword = self.take_word("PARTITION")?;
+        if self.take_operator("=").is_none() {
+            self.expected_token("`=` after PARTITION", self.current().span);
+        }
+        let span = self.current().span;
+        let value = if let Some(all) = self.take_word("ALL") {
+            Some(Expression::Name(Name {
+                parts: vec![Identifier {
+                    text: all.text,
+                    span: all.span,
+                }],
+                span: all.span,
+            }))
+        } else if let Ok(Some(number)) = self.parse_scalar_expression(0) {
+            Some(number)
+        } else {
+            self.expected_token("ALL or a partition number", span);
+            None
+        };
+        Some(DdlOption {
+            words: vec![Identifier {
+                text: keyword.text,
+                span: keyword.span,
+            }],
+            value,
+            enabled: None,
+            preceded_by_comma: false,
+            parenthesized: false,
+            nested: Vec::new(),
+            span: Span::new(
+                keyword.span.start,
+                self.previous_span().end.max(keyword.span.start),
+            )
+            .expect("partition tokens preserve order"),
+        })
+    }
+
+    fn parse_index_options(
+        &mut self,
+        operation: IndexOperation,
+        partition: tsql_model::IndexPartitionScope,
+    ) -> Vec<DdlOption> {
+        let mut options = Vec::new();
+        if operation == IndexOperation::Set {
+            if self.expect_punctuation("(").is_none() {
+                return options;
+            }
+        } else {
+            if self.take_keyword("WITH").is_none() {
+                return options;
+            }
+            if self.expect_punctuation("(").is_none() {
+                self.synchronize_set_index_option();
+                return options;
+            }
+        }
+        loop {
+            if self.at_punctuation(")") || self.index_set_boundary() {
+                self.expected_token("index option", self.current().span);
+                break;
+            }
+            let start = self.current().span.start;
+            let Some(name) = self.take_identifier_or_ddl_keyword() else {
+                self.expected_token("index option", self.current().span);
+                self.synchronize_set_index_option();
+                if self.take_punctuation(",").is_some() {
+                    continue;
+                }
+                break;
+            };
+            let kind = tsql_model::IndexOptionKind::lookup(operation, partition, &name.text);
+            if kind.is_none() {
+                self.expected_token(
+                    if operation == IndexOperation::Set {
+                        "known SET index option"
+                    } else {
+                        "index option valid for this operation"
+                    },
+                    name.span,
+                );
+            }
+            let (words, value, nested) = self.parse_index_option_body(
+                kind,
+                name,
+                partition != tsql_model::IndexPartitionScope::Absent,
+            );
+            options.push(DdlOption {
+                words,
+                value,
+                enabled: None,
+                preceded_by_comma: !options.is_empty(),
+                parenthesized: true,
+                nested,
+                span: Span::new(start, self.previous_span().end.max(start))
+                    .expect("index option tokens preserve order"),
+            });
+            if !self.at_punctuation(",") && !self.at_punctuation(")") && !self.index_set_boundary()
+            {
+                self.expected_token("`,` or `)` after index option", self.current().span);
+                self.synchronize_set_index_option();
+            }
+            if self.take_punctuation(",").is_none() {
+                break;
+            }
+        }
+        let _ = self.expect_punctuation(")");
+        options
+    }
+
+    fn parse_index_option_body(
+        &mut self,
+        kind: Option<tsql_model::IndexOptionKind>,
+        name: Identifier,
+        has_partition: bool,
+    ) -> (Vec<Identifier>, Option<Expression>, Vec<DdlOption>) {
+        use tsql_model::IndexOptionKind as Kind;
+        let name_span = name.span;
+        let mut words = vec![name];
+        let mut nested = Vec::new();
+        if kind == Some(Kind::WaitAtLowPriority) {
+            nested = self.parse_wait_at_low_priority_body();
+            return (words, None, nested);
+        }
+        if self.take_operator("=").is_none() {
+            self.expected_token("`=` after index option", self.current().span);
+        }
+        let value = match kind {
+            Some(Kind::CompressionDelay | Kind::MaxDuration) => {
+                let kind = kind.expect("matched a kind");
+                let value = self.parse_index_integer(0, tsql_model::IndexOptionKind::MAX_INTEGER);
+                if value.is_some() {
+                    self.take_index_unit(kind, &mut words);
+                }
+                value
+            }
+            Some(Kind::FillFactor) => self.parse_index_integer(1, Kind::MAX_FILL_FACTOR),
+            Some(Kind::MaxDop) => self.parse_index_integer(0, Kind::MAX_MAXDOP),
+            Some(Kind::DataCompression) => {
+                let value = self.parse_index_word_value(
+                    &["NONE", "ROW", "PAGE", "COLUMNSTORE", "COLUMNSTORE_ARCHIVE"],
+                    "NONE, ROW, PAGE, COLUMNSTORE, or COLUMNSTORE_ARCHIVE",
+                );
+                nested = self.parse_index_partition_ranges(has_partition, name_span);
+                value
+            }
+            Some(Kind::XmlCompression) => {
+                let value = self.parse_index_word_value(&["ON", "OFF"], "ON or OFF");
+                nested = self.parse_index_partition_ranges(has_partition, name_span);
+                value
+            }
+            Some(Kind::IgnoreDupKey) => {
+                let value = self.parse_index_word_value(&["ON", "OFF"], "ON or OFF");
+                if value
+                    .as_ref()
+                    .is_some_and(|value| expression_is_word(value, "ON"))
+                    && self.at_punctuation("(")
+                {
+                    nested = self.parse_suppress_messages_body();
+                }
+                value
+            }
+            Some(Kind::Online) => {
+                let value = self.parse_index_word_value(&["ON", "OFF"], "ON or OFF");
+                if value
+                    .as_ref()
+                    .is_some_and(|value| expression_is_word(value, "ON"))
+                    && self.take_punctuation("(").is_some()
+                {
+                    let start = self.current().span.start;
+                    if let Some(wait) = self.take_identifier_or_ddl_keyword() {
+                        if wait.text.eq_ignore_ascii_case("WAIT_AT_LOW_PRIORITY") {
+                            let body = self.parse_wait_at_low_priority_body();
+                            nested.push(DdlOption {
+                                words: vec![wait],
+                                value: None,
+                                enabled: None,
+                                preceded_by_comma: false,
+                                parenthesized: true,
+                                nested: body,
+                                span: Span::new(start, self.previous_span().end.max(start))
+                                    .expect("index option tokens preserve order"),
+                            });
+                        } else {
+                            self.expected_token("WAIT_AT_LOW_PRIORITY", wait.span);
+                            self.synchronize_index_group();
+                        }
+                    } else {
+                        self.expected_token("WAIT_AT_LOW_PRIORITY", self.current().span);
+                    }
+                    let _ = self.expect_punctuation(")");
+                }
+                value
+            }
+            Some(Kind::Switch | Kind::WaitAtLowPriority) | None => {
+                self.parse_index_word_value(&["ON", "OFF"], "ON or OFF")
+            }
+        };
+        (words, value, nested)
+    }
+
+    fn parse_index_word_value(&mut self, allowed: &[&str], expected: &str) -> Option<Expression> {
+        if allowed.iter().any(|word| self.at_word(word)) {
+            let token = self.advance();
+            Some(Expression::Name(Name {
+                parts: vec![Identifier {
+                    text: token.text,
+                    span: token.span,
+                }],
+                span: token.span,
+            }))
+        } else {
+            self.expected_token(expected, self.current().span);
+            None
+        }
+    }
+
+    fn parse_index_integer(&mut self, minimum: u32, maximum: u32) -> Option<Expression> {
+        let is_integer = self.current().kind == tsql_model::TokenKind::Number
+            && self
+                .current()
+                .text
+                .bytes()
+                .all(|byte| byte.is_ascii_digit());
+        if !is_integer {
+            self.expected_token("nonnegative integer", self.current().span);
+            return None;
+        }
+        let token = self.advance();
+        let in_range = token
+            .text
+            .parse::<u32>()
+            .is_ok_and(|number| (minimum..=maximum).contains(&number));
+        if !in_range {
+            self.expected_token(&format!("integer from {minimum} to {maximum}"), token.span);
+            return None;
+        }
+        Some(Expression::Literal(tsql_model::Literal {
+            kind: tsql_model::LiteralKind::Number,
+            text: token.text,
+            span: token.span,
+        }))
+    }
+
+    fn take_index_unit(&mut self, kind: tsql_model::IndexOptionKind, words: &mut Vec<Identifier>) {
+        if matches!(
+            self.current().kind,
+            tsql_model::TokenKind::Keyword | tsql_model::TokenKind::Identifier
+        ) && kind.is_unit_word(&self.current().text)
+        {
+            let token = self.advance();
+            words.push(Identifier {
+                text: token.text,
+                span: token.span,
+            });
+        }
+    }
+
+    fn parse_index_partition_ranges(
+        &mut self,
+        has_partition: bool,
+        name_span: Span,
+    ) -> Vec<DdlOption> {
+        let mut ranges = Vec::new();
+        if !self.at_word("ON") {
+            return ranges;
+        }
+        if !has_partition {
+            self.expected_token("PARTITION clause before ON PARTITIONS", name_span);
+        }
+        self.advance();
+        if self.take_word("PARTITIONS").is_none() {
+            self.expected_token("PARTITIONS", self.current().span);
+            return ranges;
+        }
+        if self.expect_punctuation("(").is_none() {
+            return ranges;
+        }
+        loop {
+            let start = self.current().span.start;
+            let Ok(Some(from)) = self.parse_scalar_expression(0) else {
+                self.expected_token("partition number", self.current().span);
+                self.synchronize_index_group();
+                break;
+            };
+            let mut nested = Vec::new();
+            if self.take_word("TO").is_some() {
+                let to_start = self.current().span.start;
+                if let Ok(Some(to)) = self.parse_scalar_expression(0) {
+                    nested.push(plain_index_option(
+                        Vec::new(),
+                        Some(to),
+                        Vec::new(),
+                        false,
+                        to_start,
+                        self.previous_span().end,
+                    ));
+                } else {
+                    self.expected_token("partition number", self.current().span);
+                    self.synchronize_index_group();
+                    break;
+                }
+            }
+            ranges.push(plain_index_option(
+                Vec::new(),
+                Some(from),
+                nested,
+                !ranges.is_empty(),
+                start,
+                self.previous_span().end,
+            ));
+            if self.take_punctuation(",").is_none() {
+                break;
+            }
+        }
+        let _ = self.expect_punctuation(")");
+        ranges
+    }
+
+    fn parse_suppress_messages_body(&mut self) -> Vec<DdlOption> {
+        let mut nested = Vec::new();
+        if self.expect_punctuation("(").is_none() {
+            return nested;
+        }
+        let start = self.current().span.start;
+        if let Some(name) = self.take_word("SUPPRESS_MESSAGES") {
+            if self.take_operator("=").is_none() {
+                self.expected_token("`=` after SUPPRESS_MESSAGES", self.current().span);
+            }
+            let value = self.parse_index_word_value(&["ON", "OFF"], "ON or OFF");
+            nested.push(plain_index_option(
+                vec![Identifier {
+                    text: name.text,
+                    span: name.span,
+                }],
+                value,
+                Vec::new(),
+                false,
+                start,
+                self.previous_span().end,
+            ));
+        } else {
+            self.expected_token("SUPPRESS_MESSAGES", self.current().span);
+            self.synchronize_index_group();
+        }
+        let _ = self.expect_punctuation(")");
+        nested
+    }
+
+    fn parse_wait_at_low_priority_body(&mut self) -> Vec<DdlOption> {
+        let mut nested = Vec::new();
+        if self.expect_punctuation("(").is_none() {
+            return nested;
+        }
+        let start = self.current().span.start;
+        let Some(duration) = self.take_word("MAX_DURATION") else {
+            self.expected_token("MAX_DURATION", self.current().span);
+            self.synchronize_index_group();
+            let _ = self.take_punctuation(")");
+            return nested;
+        };
+        let mut words = vec![Identifier {
+            text: duration.text,
+            span: duration.span,
+        }];
+        if self.take_operator("=").is_none() {
+            self.expected_token("`=` after MAX_DURATION", self.current().span);
+        }
+        let value = self.parse_index_integer(0, tsql_model::IndexOptionKind::MAX_INTEGER);
+        if value.is_some() {
+            self.take_index_unit(tsql_model::IndexOptionKind::MaxDuration, &mut words);
+        }
+        nested.push(plain_index_option(
+            words,
+            value,
+            Vec::new(),
+            false,
+            start,
+            self.previous_span().end,
+        ));
+        if self.expect_punctuation(",").is_none() {
+            self.synchronize_index_group();
+            let _ = self.take_punctuation(")");
+            return nested;
+        }
+        let start = self.current().span.start;
+        if let Some(abort) = self.take_word("ABORT_AFTER_WAIT") {
+            if self.take_operator("=").is_none() {
+                self.expected_token("`=` after ABORT_AFTER_WAIT", self.current().span);
+            }
+            let value = self
+                .parse_index_word_value(&["NONE", "SELF", "BLOCKERS"], "NONE, SELF, or BLOCKERS");
+            nested.push(plain_index_option(
+                vec![Identifier {
+                    text: abort.text,
+                    span: abort.span,
+                }],
+                value,
+                Vec::new(),
+                true,
+                start,
+                self.previous_span().end,
+            ));
+        } else {
+            self.expected_token("ABORT_AFTER_WAIT", self.current().span);
+            self.synchronize_index_group();
+        }
+        let _ = self.expect_punctuation(")");
+        nested
+    }
+
+    fn synchronize_index_group(&mut self) {
+        while !self.at_punctuation(")") && !self.index_set_boundary() {
+            self.advance();
+        }
+    }
+
+    fn index_set_boundary(&self) -> bool {
+        self.is_statement_boundary_for_ddl()
+            || [
+                "END",
+                "ELSE",
+                "BEGIN",
+                "IF",
+                "WHILE",
+                "INSERT",
+                "UPDATE",
+                "DELETE",
+                "MERGE",
+                "DECLARE",
+                "SET",
+                "PRINT",
+                "RETURN",
+                "BREAK",
+                "CONTINUE",
+                "THROW",
+                "RAISERROR",
+                "COMMIT",
+                "ROLLBACK",
+                "SAVE",
+                "WAITFOR",
+                "GOTO",
+                "EXEC",
+                "EXECUTE",
+                "OPEN",
+                "CLOSE",
+                "DEALLOCATE",
+                "FETCH",
+                "USE",
+                "BULK",
+                "BACKUP",
+                "RESTORE",
+                "DBCC",
+                "KILL",
+                "CHECKPOINT",
+                "RECONFIGURE",
+                "SHUTDOWN",
+                "TRUNCATE",
+                "ENABLE",
+                "DISABLE",
+            ]
+            .iter()
+            .any(|word| self.at_keyword(word))
+    }
+
+    fn synchronize_set_index_option(&mut self) {
+        while !self.at_punctuation(",") && !self.at_punctuation(")") && !self.index_set_boundary() {
+            self.advance();
+        }
     }
 
     fn parse_index_columns(&mut self) -> Result<Vec<IndexColumn>, EngineError> {
@@ -1760,14 +2322,7 @@ impl ParserState<'_> {
             "REVOKE" => PermissionAction::Revoke,
             _ => unreachable!("permission dispatch guarantees an action"),
         };
-        let mut revoke_grant_option = false;
-        if action == PermissionAction::Revoke
-            && self.take_keyword("GRANT").is_some()
-            && self.take_keyword("OPTION").is_some()
-            && self.take_keyword("FOR").is_some()
-        {
-            revoke_grant_option = true;
-        }
+        let revoke_grant_option = self.parse_revoke_grant_option(action);
         let mut permissions = Vec::new();
         while !self.at_keyword("ON") && !self.at_keyword("TO") && !self.at_keyword("FROM") {
             let permission_start = self.current().span.start;
@@ -1782,7 +2337,6 @@ impl ParserState<'_> {
                     || self.at_keyword("ON")
                     || self.at_keyword("TO")
                     || self.at_keyword("FROM")
-                    || !self.current_is_ddl_keyword()
                 {
                     break;
                 }
@@ -1815,8 +2369,21 @@ impl ParserState<'_> {
         } else {
             None
         };
+        if let Some(column) = target.as_ref().and_then(|target| target.columns.first()) {
+            if permissions
+                .iter()
+                .any(|permission| !permission.columns.is_empty())
+            {
+                self.error(
+                    super::DUPLICATE_PERMISSION_COLUMNS,
+                    "a column list cannot appear on both the permission and the target".to_owned(),
+                    column.span,
+                );
+            }
+        }
         let principal_keyword = if action == PermissionAction::Revoke {
             self.take_keyword("FROM")
+                .or_else(|| self.take_keyword("TO"))
         } else {
             self.take_keyword("TO")
         };
@@ -1831,16 +2398,8 @@ impl ParserState<'_> {
             );
         }
         let principals = self.parse_name_list("permission principal", ",")?;
-        let cascade = self.take_keyword("CASCADE").is_some();
-        let grant_option = revoke_grant_option
-            || (self.take_keyword("WITH").is_some()
-                && self.take_keyword("GRANT").is_some()
-                && self.take_keyword("OPTION").is_some());
-        let as_principal = if self.take_keyword("AS").is_some() {
-            self.parse_ddl_name("grantor")
-        } else {
-            None
-        };
+        let (grant_option, cascade, as_principal) =
+            self.parse_permission_trailing_options(action, revoke_grant_option);
         Ok(Statement::Permission(PermissionStatement {
             action,
             permissions,
@@ -1854,28 +2413,169 @@ impl ParserState<'_> {
         }))
     }
 
+    fn parse_permission_trailing_options(
+        &mut self,
+        action: PermissionAction,
+        revoke_grant_option: bool,
+    ) -> (bool, bool, Option<Name>) {
+        let cascade_token = self.take_keyword("CASCADE");
+        let with_token = self.take_keyword("WITH");
+        let with_grant_option = if let Some(with) = with_token {
+            let grant = self.expect_keyword("GRANT");
+            let option = self.expect_keyword("OPTION");
+            match (grant, option) {
+                (Some(_), Some(option)) => {
+                    if action != PermissionAction::Grant {
+                        self.error(
+                            super::EXPECTED_TOKEN,
+                            "WITH GRANT OPTION is valid only with GRANT".to_owned(),
+                            Span::new(with.span.start, option.span.end)
+                                .expect("grant-option tokens preserve order"),
+                        );
+                    }
+                    true
+                }
+                _ => false,
+            }
+        } else {
+            false
+        };
+        if let Some(cascade) = &cascade_token {
+            if action == PermissionAction::Grant {
+                self.error(
+                    super::EXPECTED_TOKEN,
+                    "CASCADE is not valid with GRANT".to_owned(),
+                    cascade.span,
+                );
+            }
+        }
+        let as_principal = if self.take_keyword("AS").is_some() {
+            self.parse_ddl_name("grantor")
+        } else {
+            None
+        };
+        let cascade = cascade_token.is_some();
+        let grant_option =
+            revoke_grant_option || (action == PermissionAction::Grant && with_grant_option);
+        (grant_option, cascade, as_principal)
+    }
+
+    fn parse_revoke_grant_option(&mut self, action: PermissionAction) -> bool {
+        if self.at_keyword("GRANT")
+            && self.peek_keyword(1, "OPTION")
+            && !self.peek_keyword(2, "FOR")
+        {
+            let start = self.advance().span.start;
+            let end = self.advance().span.end;
+            self.error(
+                super::EXPECTED_TOKEN,
+                "GRANT OPTION must be followed by FOR".to_owned(),
+                Span::new(start, end).expect("grant-option tokens preserve order"),
+            );
+            return false;
+        }
+        if !self.at_keyword("GRANT")
+            || !self.peek_keyword(1, "OPTION")
+            || !self.peek_keyword(2, "FOR")
+        {
+            return false;
+        }
+        let start = self.advance().span.start;
+        self.advance();
+        let end = self.advance().span.end;
+        if action != PermissionAction::Revoke {
+            self.error(
+                super::EXPECTED_TOKEN,
+                "GRANT OPTION FOR is valid only with REVOKE".to_owned(),
+                Span::new(start, end).expect("grant-option tokens preserve order"),
+            );
+        }
+        action == PermissionAction::Revoke
+    }
+
     #[allow(clippy::unnecessary_wraps)]
     fn parse_permission_target(&mut self) -> Result<PermissionTarget, EngineError> {
         let start = self.current().span.start;
         let mut class = None;
-        let saved = self.position;
-        if let Some(candidate) = self.take_identifier_or_ddl_keyword() {
-            if self.current().kind == tsql_model::TokenKind::Operator && self.current().text == "::"
-            {
-                self.advance();
-                class = Some(candidate);
-            } else {
-                self.position = saved;
+        if let Some(word_count) = self.permission_class_word_count() {
+            let first = self.current().span;
+            let mut words = Vec::with_capacity(word_count);
+            for _ in 0..word_count {
+                words.push(self.advance());
             }
+            self.advance();
+            let last = words.last().expect("class has a word").span;
+            let class_span = Span::new(first.start, last.end).expect("class words preserve order");
+            let text = words
+                .iter()
+                .map(|word| word.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if !self.is_supported_securable_class(&text) {
+                self.error(
+                    super::INVALID_SECURABLE_CLASS,
+                    format!(
+                        "`{text}` is not a securable class in SQL Server {}",
+                        match self.sql_server_version {
+                            tsql_model::SqlServerVersion::SqlServer2022 => "2022",
+                            tsql_model::SqlServerVersion::SqlServer2025 => "2025",
+                        }
+                    ),
+                    class_span,
+                );
+            }
+            class = Some(Identifier {
+                text,
+                span: class_span,
+            });
         }
         let name = self
             .parse_ddl_name("permission target")
             .unwrap_or_else(|| self.missing_name());
+        let mut columns = Vec::new();
+        if self.take_punctuation("(").is_some() {
+            columns = self.parse_identifier_list()?;
+            let _ = self.expect_punctuation(")");
+        }
+        let end = if columns.is_empty() {
+            name.span.end
+        } else {
+            self.previous_span().end
+        };
         Ok(PermissionTarget {
             class,
-            span: Span::new(start, name.span.end).expect("permission target tokens preserve order"),
+            span: Span::new(start, end).expect("permission target tokens preserve order"),
             name,
+            columns,
         })
+    }
+
+    /// Counts the words of an explicit `class ::` prefix, if the target has one.
+    fn permission_class_word_count(&self) -> Option<usize> {
+        for count in 1..=MAX_SECURABLE_CLASS_WORDS {
+            let word = self.tokens.get(self.position + count - 1)?;
+            if !matches!(
+                word.kind,
+                tsql_model::TokenKind::Identifier | tsql_model::TokenKind::Keyword
+            ) || ["TO", "FROM"]
+                .iter()
+                .any(|stop| word.text.eq_ignore_ascii_case(stop))
+            {
+                return None;
+            }
+            let next = self.tokens.get(self.position + count)?;
+            if next.kind == tsql_model::TokenKind::Operator && next.text == "::" {
+                return Some(count);
+            }
+        }
+        None
+    }
+
+    fn is_supported_securable_class(&self, class: &str) -> bool {
+        let normalized = class.to_ascii_uppercase();
+        SECURABLE_CLASSES.contains(&normalized.as_str())
+            || (normalized == "EXTERNAL MODEL"
+                && self.sql_server_version == tsql_model::SqlServerVersion::SqlServer2025)
     }
 
     fn parse_clustered_modifier(&mut self) -> Option<bool> {
@@ -2084,5 +2784,29 @@ trait SpanBetween {
 impl SpanBetween for Span {
     fn span_between(self, start: usize) -> Span {
         Span::new(start, self.end).expect("span offsets preserve order")
+    }
+}
+
+fn expression_is_word(expression: &Expression, word: &str) -> bool {
+    matches!(expression, Expression::Name(name)
+        if name.parts.len() == 1 && name.parts[0].text.eq_ignore_ascii_case(word))
+}
+
+fn plain_index_option(
+    words: Vec<Identifier>,
+    value: Option<Expression>,
+    nested: Vec<DdlOption>,
+    preceded_by_comma: bool,
+    start: usize,
+    end: usize,
+) -> DdlOption {
+    DdlOption {
+        words,
+        value,
+        enabled: None,
+        preceded_by_comma,
+        parenthesized: true,
+        nested,
+        span: Span::new(start, end.max(start)).expect("index option tokens preserve order"),
     }
 }

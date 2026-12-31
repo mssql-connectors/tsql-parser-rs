@@ -25,7 +25,7 @@ impl ParserState<'_> {
             );
         }
         let _ = self.take_keyword("INTO");
-        let Some(target) = self.parse_dml_target("MERGE target")? else {
+        let Some(target) = self.parse_dml_target("MERGE target", true)? else {
             return Ok(self.recover_statement(start));
         };
         if self.expect_keyword("USING").is_none() {
