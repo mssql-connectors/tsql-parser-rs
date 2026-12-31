@@ -197,7 +197,7 @@ fn openjson_forms_follow_scriptdom_grammar() {
     let FromSource::OpenJson(open_json) = first_source(&script) else {
         panic!("expected OPENJSON");
     };
-    assert!(open_json.columns.is_empty());
+    assert_eq!(open_json.columns, Vec::new());
     assert!(open_json.path.is_none());
     assert!(open_json.alias.is_none());
 }
