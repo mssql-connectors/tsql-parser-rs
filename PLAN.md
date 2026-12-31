@@ -210,16 +210,23 @@ Implementation/evidence status is deliberately separate from platform availabili
 | --- | --- | --- |
 | CTAS | Excluded by existing diagnostics; no production change | `ctas_is_rejected_and_following_statements_survive`: Fabric bare form, Synapse distribution form, comments and malformed form; `PARSER_EXPECTED_TOKEN: expected table element` |
 | COPY INTO | Existing recovered error, no generic successful AST; no production change | `copy_into_is_rejected_and_following_statements_survive`: CSV/Parquet, mixed case/comments and malformed forms; initial `Statement::Error` and `PARSER_RECOVERED_ERROR` |
-| WITH clause in a parenthesized subquery (CTE body, derived table, scalar subquery, `EXISTS`, `IN`) | Previously accepted accidentally; now `PARSER_EXPECTED_TOKEN` at the inner WITH from the single `parse_subquery_select` guard, matching SQL Server 2022/2025 (Msg 156/319/102) | `nested_cte_is_not_successful_sql_server_syntax`: direct nesting, trivia, deeper nesting, malformed body, no-semicolon form; `with_clause_in_any_subquery_is_rejected` covers each placement |
+| WITH clause in a parenthesized subquery (CTE body, derived table/`APPLY`, scalar subquery, `EXISTS`, `IN`) and in view-body, cursor-`FOR` or `INSERT` queries that nest or place a WITH | Previously accepted accidentally; now `PARSER_EXPECTED_TOKEN` from the single `parse_subquery_select` guard. Reference: Microsoft SqlScriptDom (`Microsoft.SqlServer.TransactSql.ScriptDom` 180.154.0), error 46010 at the WITH token for CTE bodies/`EXISTS` and at the opening parenthesis elsewhere; the parser reports at the same offset. Live SQL Server 2022/2025 agree on every case (Msg 156/319/102) | `nested_cte_is_not_successful_sql_server_syntax` (direct nesting, trivia, depth, malformed body, no semicolon); `with_clause_in_any_subquery_is_rejected_at_scriptdom_offsets` (each placement plus nested WITH in view/cursor and `INSERT ... WITH`, exact ScriptDom offsets); `scriptdom_accepted_with_placements_parse_without_diagnostics` (view, cursor, `WITH ... INSERT`) |
 | Shared SQL Server syntax / boundaries | Preserved; no global keyword bans | `shared_sql_server_controls_remain_typed_and_generate`: typed CREATE TABLE, SELECT INTO, sequential/recursive CTE, derived SELECT, table hint, quoted names/strings and generation/reparse. Exclusion tests assert following SELECT 901/902 source spans and GO repeat count 2; `platform_exclusions_preserve_eof_and_unterminated_batch_boundaries` tests EOF and direct GO without semicolons. |
 
 Tests live in
 [`crates/tsql-engine/tests/platform_exclusions.rs`](crates/tsql-engine/tests/platform_exclusions.rs).
 Diagnostics make the nested query unsuccessful; the parser still traverses it
 to retain source spans and following statements. A diagnostic-bearing partial
-typed AST is not platform support. Every parenthesized-subquery position routed
-through `parse_subquery_select` is covered; top-level statement forms (view
-bodies, cursor `FOR` queries, `INSERT ... SELECT`) are unchanged.
+typed AST is not platform support. SqlScriptDom (the owner-selected reference,
+package 180.154.0, `TSql160Parser`/`TSql170Parser` with quoted identifiers on)
+differs in recovery: it returns a `TSqlScript` fragment whose statement list
+omits the rejected statement (earlier complete statements are kept) and reports
+only the first error, whereas this parser keeps a diagnostic-bearing recovered
+statement and reports each nested WITH. The repo recovery contract is unchanged.
+The package (the latest on NuGet, built from commit `bbfdd03c`, which the
+public GitHub repository does not expose) was not compared with GitHub `main`
+(`7ab66e5`, 2026-12-29), so unreleased grammar changes are unverified. `INSERT ... WITH ... SELECT` is rejected by
+SqlScriptDom and SQL Server and by this parser.
 
 #### Author handoff and validation
 

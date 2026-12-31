@@ -165,31 +165,79 @@ fn nested_cte_is_not_successful_sql_server_syntax() {
     }
 }
 
+// Offsets are the first error offsets reported by Microsoft SqlScriptDom
+// (Microsoft.SqlServer.TransactSql.ScriptDom 180.154.0, TSql160Parser and
+// TSql170Parser, initialQuotedIdentifiers = true): CTE bodies and EXISTS report
+// the WITH token, other subquery positions report the opening parenthesis.
 #[test]
-fn with_clause_in_any_subquery_is_rejected() {
+fn with_clause_in_any_subquery_is_rejected_at_scriptdom_offsets() {
     for version in VERSIONS {
-        for nested in [
-            "WITH o AS (SELECT id FROM (WITH i AS (SELECT 1 AS id) SELECT id FROM i) d) \
-             SELECT id FROM o;",
-            "SELECT id FROM (WITH i AS (SELECT 1 AS id) SELECT id FROM i) AS d;",
-            "SELECT (WITH i AS (SELECT 1 AS id) SELECT id FROM i);",
-            "SELECT 1 WHERE EXISTS (WITH i AS (SELECT 1 AS id) SELECT id FROM i);",
-            "SELECT 1 WHERE 1 IN (WITH i AS (SELECT 1 AS id) SELECT id FROM i);",
-            "SELECT 1 FROM sys.objects AS o CROSS APPLY \
-             (WITH i AS (SELECT 1 AS id) SELECT id FROM i) AS d;",
+        for (nested, offset) in [
+            (
+                "WITH o AS (SELECT id FROM (WITH i AS (SELECT 1 AS id) SELECT id FROM i) d) \
+                 SELECT id FROM o;",
+                26,
+            ),
+            (
+                "SELECT id FROM (WITH i AS (SELECT 1 AS id) SELECT id FROM i) AS d;",
+                15,
+            ),
+            ("SELECT (WITH i AS (SELECT 1 AS id) SELECT id FROM i);", 7),
+            (
+                "SELECT 1 WHERE EXISTS (WITH i AS (SELECT 1 AS id) SELECT id FROM i);",
+                23,
+            ),
+            (
+                "SELECT 1 WHERE 1 IN (WITH i AS (SELECT 1 AS id) SELECT id FROM i);",
+                20,
+            ),
+            (
+                "SELECT 1 FROM sys.objects AS o CROSS APPLY \
+                 (WITH i AS (SELECT 1 AS id) SELECT id FROM i) AS d;",
+                43,
+            ),
+            (
+                "CREATE VIEW dbo.v AS WITH o AS (WITH i AS (SELECT 1 AS id) SELECT id FROM i) \
+                 SELECT id FROM o;",
+                32,
+            ),
+            (
+                "DECLARE k CURSOR FOR WITH o AS (WITH i AS (SELECT 1 AS id) SELECT id FROM i) \
+                 SELECT id FROM o;",
+                32,
+            ),
+            (
+                "CREATE TABLE #t(id int); INSERT #t WITH c AS (SELECT 1 AS id) SELECT id FROM c;",
+                35,
+            ),
         ] {
             let sql = format!("{nested}\nSELECT 901;\nGO 2\nSELECT 902;");
             let (script, diagnostics) = parse(&sql, version);
             assert!(
                 diagnostics.iter().any(|diagnostic| {
                     diagnostic.code == "PARSER_EXPECTED_TOKEN"
-                        && diagnostic.span.is_some_and(|span| {
-                            sql[span.start..span.end].eq_ignore_ascii_case("WITH") && span.start > 0
-                        })
+                        && diagnostic.span.is_some_and(|span| span.start == offset)
                 }),
                 "{version:?}: {nested}: {diagnostics:#?}"
             );
             assert_retained(&script, &sql);
+        }
+    }
+}
+
+#[test]
+fn scriptdom_accepted_with_placements_parse_without_diagnostics() {
+    for version in VERSIONS {
+        for sql in [
+            "CREATE VIEW dbo.v AS WITH c AS (SELECT 1 AS id) SELECT id FROM c;",
+            "DECLARE k CURSOR FOR WITH c AS (SELECT 1 AS id) SELECT id FROM c;",
+            "CREATE TABLE #v (id int); WITH c AS (SELECT 1 AS id) INSERT #v SELECT id FROM c;",
+        ] {
+            let (_, diagnostics) = parse(sql, version);
+            assert!(
+                diagnostics.is_empty(),
+                "{version:?}: {sql}: {diagnostics:#?}"
+            );
         }
     }
 }
