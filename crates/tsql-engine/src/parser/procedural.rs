@@ -2,10 +2,10 @@ use tsql_api::EngineError;
 use tsql_model::{
     BlockStatement, CursorAction, CursorOption, CursorStatement, CursorType, Declaration,
     DeclareStatement, ExecuteArgument, ExecuteSource, ExecuteStatement, ExecuteTarget, Expression,
-    FetchDirection, GotoStatement, Identifier, IfStatement, LabelStatement, PrintStatement,
-    RaiserrorStatement, ReturnStatement, SetStatement, Span, Statement, ThrowStatement, TokenKind,
-    TransactionAction, TransactionStatement, TryCatchStatement, WaitForKind, WaitForStatement,
-    WhileStatement,
+    FetchDirection, GotoStatement, Identifier, IfStatement, LabelStatement, LiteralKind, Name,
+    PrintStatement, RaiserrorStatement, ReturnStatement, SetStatement, Span, Statement,
+    ThrowStatement, TokenKind, TransactionAction, TransactionStatement, TryCatchStatement,
+    WaitForKind, WaitForStatement, WhileStatement,
 };
 
 use super::ParserState;
@@ -474,16 +474,7 @@ impl ParserState<'_> {
             } else {
                 None
             };
-        let (target, arguments) = self.parse_execute_body()?;
-        let end = arguments
-            .last()
-            .map_or(target.span().end, |argument| argument.span.end);
-        let at_server = if self.take_keyword("AT").is_some() {
-            self.parse_name("EXECUTE AT linked server")
-        } else {
-            None
-        };
-        let end = at_server.as_ref().map_or(end, |server| server.span.end);
+        let (target, arguments, at_server, end) = self.parse_execute_body()?;
         let span = Span::new(
             return_status
                 .as_ref()
@@ -503,9 +494,15 @@ impl ParserState<'_> {
         }))
     }
 
+    /// Parses the procedure or dynamic-string call after EXEC. Only a
+    /// parenthesized dynamic string takes `AT linked_server`, and positional
+    /// arguments may not follow a named one (DEFAULT excepted). Returns the
+    /// end offset of the consumed tokens.
+    #[allow(clippy::type_complexity)]
     pub(super) fn parse_execute_body(
         &mut self,
-    ) -> Result<(ExecuteTarget, Vec<ExecuteArgument>), EngineError> {
+    ) -> Result<(ExecuteTarget, Vec<ExecuteArgument>, Option<Name>, usize), EngineError> {
+        let linked_server_form = self.at_punctuation("(");
         let target = if self.current().kind == TokenKind::Variable {
             let token = self.advance();
             ExecuteTarget::Dynamic(Expression::Variable {
@@ -520,6 +517,8 @@ impl ParserState<'_> {
                         span: self.current().span,
                     }),
                     Vec::new(),
+                    None,
+                    self.current().span.start,
                 ));
             };
             ExecuteTarget::Dynamic(expression)
@@ -531,12 +530,17 @@ impl ParserState<'_> {
                         span: self.current().span,
                     }),
                     Vec::new(),
+                    None,
+                    self.current().span.start,
                 ));
             };
             ExecuteTarget::Procedure(procedure)
         };
         let mut arguments = Vec::new();
-        while !self.is_statement_boundary() && !self.at_keyword("OPTION") && !self.at_keyword("AT")
+        let mut named = false;
+        while !self.is_statement_boundary()
+            && !self.at_keyword("OPTION")
+            && (!linked_server_form || !self.at_keyword("AT"))
         {
             let parameter =
                 if self.current().kind == TokenKind::Variable && self.peek_operator(1, "=") {
@@ -546,9 +550,23 @@ impl ParserState<'_> {
                 } else {
                     None
                 };
+            let value_start = self.current().span.start;
             let Some(value) = self.parse_dml_value_expression()? else {
                 break;
             };
+            if parameter.is_some() {
+                named = true;
+            } else if named
+                && !matches!(&value, Expression::Literal(literal) if literal.kind == LiteralKind::Default)
+            {
+                self.error(
+                    super::EXPECTED_TOKEN,
+                    "parameters after a named parameter must also be named (@name = value)"
+                        .to_owned(),
+                    Span::new(value_start, value.span().end)
+                        .expect("EXECUTE argument tokens preserve order"),
+                );
+            }
             let output = self.take_keyword("OUTPUT").is_some();
             let start = parameter
                 .as_ref()
@@ -568,7 +586,16 @@ impl ParserState<'_> {
                 break;
             }
         }
-        Ok((target, arguments))
+        let end = arguments
+            .last()
+            .map_or(target.span().end, |argument| argument.span.end);
+        let at_server = if linked_server_form && self.take_keyword("AT").is_some() {
+            self.parse_name("EXECUTE AT linked server")
+        } else {
+            None
+        };
+        let end = at_server.as_ref().map_or(end, |server| server.span.end);
+        Ok((target, arguments, at_server, end))
     }
 
     pub(super) fn parse_cursor_statement(&mut self) -> Result<Statement, EngineError> {

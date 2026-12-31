@@ -99,7 +99,7 @@ fn parses_values_default_select_and_execute_sources() {
         InsertSource::Select(_)
     ));
     let InsertSource::Execute(execute) =
-        insert("INSERT t EXECUTE dbo.load_rows @id = 7, @output OUTPUT").source
+        insert("INSERT t EXECUTE dbo.load_rows @id = 7, @out = @output OUTPUT").source
     else {
         panic!("expected EXEC source");
     };
@@ -117,7 +117,7 @@ fn parses_output_target_cte_and_outer_option() {
     let statement = insert(
         "WITH source AS (SELECT 1 AS id) \
          INSERT TOP (3) INTO dbo.target(id) \
-         OUTPUT source_id = inserted.id, inserted.id AS id \
+         OUTPUT inserted.id AS source_id, inserted.id AS id \
          INTO dbo.audit(source_id) \
          SELECT id FROM source OPTION (MAXDOP 1)",
     );
@@ -183,7 +183,7 @@ fn all_insert_sources_round_trip_in_both_dialects() {
             "INSERT INTO t VALUES (1), (2)",
             "INSERT t(a) DEFAULT VALUES",
             "INSERT t(a) SELECT a FROM src",
-            "INSERT t(a) EXEC dbo.load_rows @id = 1, 2",
+            "INSERT t(a) EXEC dbo.load_rows @id = 1, @n = 2",
             "INSERT t OUTPUT inserted.a INTO log(a) VALUES (1) OPTION (RECOMPILE)",
         ] {
             let (_, diagnostics) = parse(sql, version);
@@ -195,7 +195,7 @@ fn all_insert_sources_round_trip_in_both_dialects() {
         "INSERT INTO dbo.t(a, b) VALUES (1, 'x'), (2, 'y')",
         "INSERT t DEFAULT VALUES",
         "WITH q AS (SELECT 1 AS a) INSERT t(a) SELECT a FROM q OPTION (MAXDOP 2)",
-        "INSERT t(a) EXECUTE dbo.load_rows @id = 1, 2 OUTPUT",
+        "INSERT t(a) EXECUTE dbo.load_rows @id = 1, @n = 2 OUTPUT",
         "INSERT t OUTPUT inserted.a AS a INTO @audit(a) VALUES (1) OPTION (RECOMPILE)",
     ] {
         assert_round_trip(sql);

@@ -30,7 +30,17 @@ impl ParserState<'_> {
                 open_paren.unwrap_or(self.current().span),
             );
         }
-        self.parse_select()
+        if self.subquery_depth >= super::MAX_SUBQUERY_NESTING {
+            return Err(EngineError::InvalidInput(format!(
+                "subquery nesting limit exceeded (maximum depth {}) at byte {}",
+                super::MAX_SUBQUERY_NESTING,
+                self.current().span.start
+            )));
+        }
+        self.subquery_depth += 1;
+        let result = self.parse_select();
+        self.subquery_depth -= 1;
+        result
     }
 
     pub(super) fn parse_select_without_option(&mut self) -> Result<SelectStatement, EngineError> {
@@ -401,12 +411,11 @@ impl ParserState<'_> {
                 span: self.current().span,
             });
             if self.at_punctuation("(") {
-                let expression = self
+                let function = self
                     .parse_function(name, FunctionContext::Table)?
-                    .expect("function token has a parsed expression");
-                let Expression::Function(function) = expression else {
-                    unreachable!("parse_function returns a function")
-                };
+                    .expect("function token has a parsed expression")
+                    .take_function()
+                    .expect("parse_function returns a function");
                 let mut schema = Vec::new();
                 if function.name.parts.last().is_some_and(|part| {
                     part.text.eq_ignore_ascii_case("OPENJSON")

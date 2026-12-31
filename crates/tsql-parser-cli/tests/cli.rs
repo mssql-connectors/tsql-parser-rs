@@ -131,7 +131,7 @@ fn corpus_verification_executes_the_concrete_pipeline() {
     assert!(stdout.contains("VALID select-literal"));
     assert!(stdout.contains("VALID procedural-execute-dynamic"));
     assert!(stdout.contains("VALID specialized-graph"));
-    assert!(stdout.contains("verified 71 fixture(s)"));
+    assert!(stdout.contains("verified 75 fixture(s)"));
 }
 
 #[test]
