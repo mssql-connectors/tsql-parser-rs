@@ -7,7 +7,7 @@
     "dialect": "sqlserver-2022",
     "expected_acceptance": "accepted",
     "source_sha256": "72b8875da6fd82ad1b0d3293905d473d716c058a84a4b23c1ffede755ec8fa3d",
-    "observation_sha256": "af9bda1688b639826a50876537defce7f3cbbc76f67dd2296aaf1473cfdf702c",
+    "observation_sha256": "81ef4a9f4be369b902d127ab023ca30da2b0a33972d5ea973394299cc160a05a",
     "corpus_revision": "2026.12.6",
     "normalizer_revision": "public-neutral-normalizer-v7",
     "generated_at_utc": "2026-12-06T00:00:00Z",
@@ -155,48 +155,31 @@
             {
               "kind": "specialized",
               "specialized_kind": "Utility",
-              "tokens": [
-                {
-                  "token_kind": "Word",
-                  "text": "TRUNCATE",
-                  "span": {
-                    "start": 82,
-                    "end": 90
-                  }
-                },
-                {
-                  "token_kind": "Word",
-                  "text": "TABLE",
-                  "span": {
-                    "start": 91,
-                    "end": 96
-                  }
-                },
-                {
-                  "token_kind": "Word",
-                  "text": "dbo",
+              "command": {
+                "kind": "truncate_table",
+                "table": {
+                  "parts": [
+                    {
+                      "text": "dbo",
+                      "span": {
+                        "start": 97,
+                        "end": 100
+                      }
+                    },
+                    {
+                      "text": "Staging",
+                      "span": {
+                        "start": 101,
+                        "end": 108
+                      }
+                    }
+                  ],
                   "span": {
                     "start": 97,
-                    "end": 100
-                  }
-                },
-                {
-                  "token_kind": "Punctuation",
-                  "text": ".",
-                  "span": {
-                    "start": 100,
-                    "end": 101
-                  }
-                },
-                {
-                  "token_kind": "Word",
-                  "text": "Staging",
-                  "span": {
-                    "start": 101,
                     "end": 108
                   }
                 }
-              ],
+              },
               "span": {
                 "start": 82,
                 "end": 109

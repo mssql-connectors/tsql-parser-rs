@@ -35,7 +35,8 @@ use tsql_api::{EngineError, LexOutput, ParseOutput};
 use tsql_model::{
     Assignment, Batch, DeleteStatement, Dialect, DmlTarget, ExecuteSource, Expression, FromSource,
     GoSeparator, Identifier, InValues, InsertSource, InsertStatement, Name, OrderByItem,
-    SelectItem, SelectStatement, Source, Span, Statement, UpdateStatement, VectorSearchTable,
+    SelectItem, SelectStatement, Source, Span, SpecializedBody, Statement, UpdateStatement,
+    VectorSearchTable,
 };
 
 pub use corpus::{
@@ -1249,11 +1250,22 @@ pub enum StatementFingerprint {
     Transaction {
         action: String,
         name: Option<IdentifierFingerprint>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        distributed: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mark: Option<TransactionMarkFingerprint>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        delayed_durability: Option<String>,
         span: SpanFingerprint,
     },
     WaitFor {
         wait_for_kind: String,
         value: ExpressionFingerprint,
+        span: SpanFingerprint,
+    },
+    BeginConversationTimer {
+        handle: ExpressionFingerprint,
+        timeout: ExpressionFingerprint,
         span: SpanFingerprint,
     },
     Goto {
@@ -1293,9 +1305,44 @@ pub enum StatementFingerprint {
     },
     Specialized {
         specialized_kind: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         tokens: Vec<SpecializedTokenFingerprint>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        command: Option<SpecializedCommandFingerprint>,
         span: SpanFingerprint,
     },
+}
+
+/// Normalized transaction log mark.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TransactionMarkFingerprint {
+    pub description: Option<ExpressionFingerprint>,
+    pub span: SpanFingerprint,
+}
+
+/// Normalized typed representation of a grammar-aware specialized command.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SpecializedCommandFingerprint {
+    /// Database selected by a `USE` statement.
+    Use { database: IdentifierFingerprint },
+    /// Qualified table targeted by `TRUNCATE TABLE`.
+    TruncateTable {
+        table: NameFingerprint,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        partitions: Vec<PartitionRangeFingerprint>,
+    },
+}
+
+/// Normalized partition number or range of `TRUNCATE TABLE ... WITH (PARTITIONS ...)`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PartitionRangeFingerprint {
+    pub from: ExpressionFingerprint,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<ExpressionFingerprint>,
+    pub span: SpanFingerprint,
 }
 
 /// Normalized token retained in a specialized statement.
@@ -1322,6 +1369,8 @@ pub struct PermissionFingerprint {
 pub struct PermissionTargetFingerprint {
     pub class: Option<IdentifierFingerprint>,
     pub name: NameFingerprint,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<IdentifierFingerprint>,
     pub span: SpanFingerprint,
 }
 
@@ -1489,11 +1538,25 @@ impl From<&Statement> for StatementFingerprint {
             Statement::Transaction(statement) => Self::Transaction {
                 action: format!("{:?}", statement.action),
                 name: statement.name.as_ref().map(IdentifierFingerprint::from),
+                distributed: statement.distributed.then_some(true),
+                mark: statement
+                    .mark
+                    .as_ref()
+                    .map(|mark| TransactionMarkFingerprint {
+                        description: mark.description.as_ref().map(ExpressionFingerprint::from),
+                        span: mark.span.into(),
+                    }),
+                delayed_durability: statement.delayed_durability.map(|mode| format!("{mode:?}")),
                 span: statement.span.into(),
             },
             Statement::WaitFor(statement) => Self::WaitFor {
                 wait_for_kind: format!("{:?}", statement.kind),
                 value: (&statement.value).into(),
+                span: statement.span.into(),
+            },
+            Statement::BeginConversationTimer(statement) => Self::BeginConversationTimer {
+                handle: (&statement.handle).into(),
+                timeout: (&statement.timeout).into(),
                 span: statement.span.into(),
             },
             Statement::Goto(statement) => Self::Goto {
@@ -1549,6 +1612,11 @@ impl From<&Statement> for StatementFingerprint {
                     .map(|target| PermissionTargetFingerprint {
                         class: target.class.as_ref().map(IdentifierFingerprint::from),
                         name: (&target.name).into(),
+                        columns: target
+                            .columns
+                            .iter()
+                            .map(IdentifierFingerprint::from)
+                            .collect(),
                         span: target.span.into(),
                     }),
                 principals: statement
@@ -1561,19 +1629,47 @@ impl From<&Statement> for StatementFingerprint {
                 as_principal: statement.as_principal.as_ref().map(NameFingerprint::from),
                 span: statement.span.into(),
             },
-            Statement::Specialized(statement) => Self::Specialized {
-                specialized_kind: format!("{:?}", statement.kind),
-                tokens: statement
-                    .tokens
-                    .iter()
-                    .map(|token| SpecializedTokenFingerprint {
-                        token_kind: format!("{:?}", token.kind),
-                        text: token.text.clone(),
-                        span: token.span.into(),
-                    })
-                    .collect(),
-                span: statement.span.into(),
-            },
+            Statement::Specialized(statement) => {
+                let (tokens, command) = match &statement.body {
+                    SpecializedBody::Tokens { tokens, .. } => (
+                        tokens
+                            .iter()
+                            .map(|token| SpecializedTokenFingerprint {
+                                token_kind: format!("{:?}", token.kind),
+                                text: token.text.clone(),
+                                span: token.span.into(),
+                            })
+                            .collect(),
+                        None,
+                    ),
+                    SpecializedBody::Use { database } => (
+                        Vec::new(),
+                        Some(SpecializedCommandFingerprint::Use {
+                            database: database.into(),
+                        }),
+                    ),
+                    SpecializedBody::TruncateTable { table, partitions } => (
+                        Vec::new(),
+                        Some(SpecializedCommandFingerprint::TruncateTable {
+                            table: table.into(),
+                            partitions: partitions
+                                .iter()
+                                .map(|range| PartitionRangeFingerprint {
+                                    from: (&range.from).into(),
+                                    to: range.to.as_ref().map(Into::into),
+                                    span: range.span.into(),
+                                })
+                                .collect(),
+                        }),
+                    ),
+                };
+                Self::Specialized {
+                    specialized_kind: format!("{:?}", statement.kind()),
+                    tokens,
+                    command,
+                    span: statement.span.into(),
+                }
+            }
         }
     }
 }

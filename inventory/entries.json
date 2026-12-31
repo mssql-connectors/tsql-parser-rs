@@ -2665,10 +2665,12 @@
       ],
       "fixture_ids": [
         "merge-all-actions",
-        "merge-values-source"
+        "merge-values-source",
+        "merge-hint-before-alias"
       ],
       "test_ids": [
-        "crates/tsql-engine/tests/dml_grammar.rs::parses_all_merge_match_types_actions_output_and_options"
+        "crates/tsql-engine/tests/dml_grammar.rs::parses_all_merge_match_types_actions_output_and_options",
+        "crates/tsql-engine/tests/oracle_rejections.rs::valid_neighbours_are_accepted"
       ],
       "original_sql": "MERGE INTO t USING (VALUES(1)) s(id) ON t.id=s.id WHEN MATCHED THEN UPDATE SET v=1 WHEN NOT MATCHED THEN INSERT(id) VALUES(s.id);",
       "expected_semantics": "Match type, condition, valid action category, source, OUTPUT, and required terminator are explicit.",
@@ -2958,10 +2960,12 @@
       ],
       "fixture_ids": [
         "ddl-table-core",
-        "ddl-temporal-2025"
+        "ddl-temporal-2025",
+        "ddl-schema-transfer-object"
       ],
       "test_ids": [
-        "crates/tsql-engine/tests/ddl_security_grammar.rs::table_definition_round_trips_constraints_and_temporal_options"
+        "crates/tsql-engine/tests/ddl_security_grammar.rs::table_definition_round_trips_constraints_and_temporal_options",
+        "crates/tsql-engine/tests/oracle_rejections.rs::invalid_forms_are_rejected_at_the_scriptdom_offset"
       ],
       "original_sql": "CREATE TABLE dbo.t(id int IDENTITY PRIMARY KEY, value varchar(20) DEFAULT ('x'));",
       "expected_semantics": "Schema/table/column/constraint/options are separate typed AST structures.",
@@ -4738,7 +4742,9 @@
         "crates/tsql-engine/src/parser/procedural.rs"
       ],
       "fixture_ids": [
-        "procedural-transactions"
+        "procedural-transactions",
+        "procedural-transactions-forms",
+        "procedural-transactions-malformed"
       ],
       "test_ids": [
         "crates/tsql-engine/tests/procedural_grammar.rs::parses_transaction_waitfor_and_cursor_lifecycle"
@@ -4756,41 +4762,41 @@
     "family": "execution-cursors-transactions",
     "title": "Distributed, marked, delayed durability, implicit, and isolation transaction variants",
     "status": "unsupported-gap",
-    "rationale": "Advanced transaction modifiers are intentionally excluded from the core AST and require explicit profile-specific rejection/support.",
+    "rationale": "Distributed, marked, and delayed-durability transactions are typed and oracle-checked; SET TRANSACTION ISOLATION LEVEL is not yet supported and recovers with a diagnostic.",
     "assessments": [
       {
         "profile": "sql-server-2022",
         "applicability": "applicable",
         "status": "unsupported-gap",
-        "rationale": "Advanced transaction modifiers are intentionally excluded from the core AST and require explicit profile-specific rejection/support.",
+        "rationale": "Distributed, marked, and delayed-durability transactions are typed and oracle-checked; SET TRANSACTION ISOLATION LEVEL is not yet supported and recovers with a diagnostic.",
         "test_status": "passing"
       },
       {
         "profile": "sql-server-2025",
         "applicability": "applicable",
         "status": "unsupported-gap",
-        "rationale": "Advanced transaction modifiers are intentionally excluded from the core AST and require explicit profile-specific rejection/support.",
+        "rationale": "Distributed, marked, and delayed-durability transactions are typed and oracle-checked; SET TRANSACTION ISOLATION LEVEL is not yet supported and recovers with a diagnostic.",
         "test_status": "passing"
       },
       {
         "profile": "azure-sql",
         "applicability": "platform-specific",
         "status": "out-of-scope",
-        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Advanced transaction modifiers are intentionally excluded from the core AST and require explicit profile-specific rejection/support.",
+        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Distributed, marked, and delayed-durability transactions are typed and oracle-checked; SET TRANSACTION ISOLATION LEVEL is not yet supported and recovers with a diagnostic.",
         "test_status": "untested"
       },
       {
         "profile": "azure-synapse",
         "applicability": "platform-specific",
         "status": "out-of-scope",
-        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Advanced transaction modifiers are intentionally excluded from the core AST and require explicit profile-specific rejection/support.",
+        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Distributed, marked, and delayed-durability transactions are typed and oracle-checked; SET TRANSACTION ISOLATION LEVEL is not yet supported and recovers with a diagnostic.",
         "test_status": "untested"
       },
       {
         "profile": "microsoft-fabric",
         "applicability": "platform-specific",
         "status": "out-of-scope",
-        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Advanced transaction modifiers are intentionally excluded from the core AST and require explicit profile-specific rejection/support.",
+        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Distributed, marked, and delayed-durability transactions are typed and oracle-checked; SET TRANSACTION ISOLATION LEVEL is not yet supported and recovers with a diagnostic.",
         "test_status": "untested"
       }
     ],
@@ -4812,13 +4818,16 @@
       "parser_paths": [
         "crates/tsql-engine/src/parser/procedural.rs"
       ],
-      "fixture_ids": [],
-      "test_ids": [
-        "crates/tsql-engine/tests/procedural_grammar.rs::session_set_support_and_waitfor_receive_are_explicit"
+      "fixture_ids": [
+        "procedural-transactions-forms",
+        "procedural-transactions-malformed"
       ],
-      "original_sql": "BEGIN DISTRIBUTED TRANSACTION;",
-      "expected_semantics": "Advanced transaction grammar must recover with an explicit diagnostic until represented.",
-      "expected_diagnostic": "unsupported transaction syntax",
+      "test_ids": [
+        "crates/tsql-engine/tests/procedural_grammar.rs::commit_delayed_durability_is_typed_and_round_trips"
+      ],
+      "original_sql": "SET TRANSACTION ISOLATION LEVEL SNAPSHOT;",
+      "expected_semantics": "Isolation-level SET must recover with an explicit diagnostic until typed; distributed, marked, and delayed-durability forms are accepted.",
+      "expected_diagnostic": "specialized statement syntax is malformed",
       "observed_result": "recovered",
       "test_status": "passing"
     },
@@ -4904,41 +4913,41 @@
     "family": "security",
     "title": "GRANT, DENY, REVOKE, classes, columns, grant options, cascades, grantors",
     "status": "covered",
-    "rationale": "Permission statements retain action/class/target/principal/columns/options and are visitor-tested.",
+    "rationale": "Permission statements retain action/class/target/principal/columns/options and are visitor-tested. Securable classes are limited to those parsed by both SQL Server and ScriptDom TSql160/TSql170 (EXTERNAL MODEL only on 2025); other classes report PARSER_INVALID_SECURABLE_CLASS and recover. ScriptDom is the reference where it differs from SQL Server (it rejects DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE, which SQL Server parses). Column lists are modeled on both the permission and the OBJECT:: target. Class/permission pairing, four-part target names, and Msg 1020 column lists on entity-level permissions are not validated; these divergences are listed in conformance/divergences.json.",
     "assessments": [
       {
         "profile": "sql-server-2022",
         "applicability": "applicable",
         "status": "covered",
-        "rationale": "Permission statements retain action/class/target/principal/columns/options and are visitor-tested.",
+        "rationale": "Permission statements retain action/class/target/principal/columns/options and are visitor-tested. Securable classes are limited to those parsed by both SQL Server and ScriptDom TSql160/TSql170 (EXTERNAL MODEL only on 2025); other classes report PARSER_INVALID_SECURABLE_CLASS and recover. ScriptDom is the reference where it differs from SQL Server (it rejects DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE, which SQL Server parses). Column lists are modeled on both the permission and the OBJECT:: target. Class/permission pairing, four-part target names, and Msg 1020 column lists on entity-level permissions are not validated; these divergences are listed in conformance/divergences.json.",
         "test_status": "passing"
       },
       {
         "profile": "sql-server-2025",
         "applicability": "applicable",
         "status": "covered",
-        "rationale": "Permission statements retain action/class/target/principal/columns/options and are visitor-tested.",
+        "rationale": "Permission statements retain action/class/target/principal/columns/options and are visitor-tested. Securable classes are limited to those parsed by both SQL Server and ScriptDom TSql160/TSql170 (EXTERNAL MODEL only on 2025); other classes report PARSER_INVALID_SECURABLE_CLASS and recover. ScriptDom is the reference where it differs from SQL Server (it rejects DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE, which SQL Server parses). Column lists are modeled on both the permission and the OBJECT:: target. Class/permission pairing, four-part target names, and Msg 1020 column lists on entity-level permissions are not validated; these divergences are listed in conformance/divergences.json.",
         "test_status": "passing"
       },
       {
         "profile": "azure-sql",
         "applicability": "platform-specific",
         "status": "out-of-scope",
-        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Permission statements retain action/class/target/principal/columns/options and are visitor-tested.",
+        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Permission statements retain action/class/target/principal/columns/options and are visitor-tested. Securable classes are limited to those parsed by both SQL Server and ScriptDom TSql160/TSql170 (EXTERNAL MODEL only on 2025); other classes report PARSER_INVALID_SECURABLE_CLASS and recover. ScriptDom is the reference where it differs from SQL Server (it rejects DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE, which SQL Server parses). Column lists are modeled on both the permission and the OBJECT:: target. Class/permission pairing, four-part target names, and Msg 1020 column lists on entity-level permissions are not validated; these divergences are listed in conformance/divergences.json.",
         "test_status": "untested"
       },
       {
         "profile": "azure-synapse",
         "applicability": "platform-specific",
         "status": "out-of-scope",
-        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Permission statements retain action/class/target/principal/columns/options and are visitor-tested.",
+        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Permission statements retain action/class/target/principal/columns/options and are visitor-tested. Securable classes are limited to those parsed by both SQL Server and ScriptDom TSql160/TSql170 (EXTERNAL MODEL only on 2025); other classes report PARSER_INVALID_SECURABLE_CLASS and recover. ScriptDom is the reference where it differs from SQL Server (it rejects DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE, which SQL Server parses). Column lists are modeled on both the permission and the OBJECT:: target. Class/permission pairing, four-part target names, and Msg 1020 column lists on entity-level permissions are not validated; these divergences are listed in conformance/divergences.json.",
         "test_status": "untested"
       },
       {
         "profile": "microsoft-fabric",
         "applicability": "platform-specific",
         "status": "out-of-scope",
-        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Permission statements retain action/class/target/principal/columns/options and are visitor-tested.",
+        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Permission statements retain action/class/target/principal/columns/options and are visitor-tested. Securable classes are limited to those parsed by both SQL Server and ScriptDom TSql160/TSql170 (EXTERNAL MODEL only on 2025); other classes report PARSER_INVALID_SECURABLE_CLASS and recover. ScriptDom is the reference where it differs from SQL Server (it rejects DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE, which SQL Server parses). Column lists are modeled on both the permission and the OBJECT:: target. Class/permission pairing, four-part target names, and Msg 1020 column lists on entity-level permissions are not validated; these divergences are listed in conformance/divergences.json.",
         "test_status": "untested"
       }
     ],
@@ -4961,13 +4970,18 @@
         "crates/tsql-engine/src/parser/ddl.rs"
       ],
       "fixture_ids": [
-        "security-permissions"
+        "security-permissions",
+        "security-permission-classes",
+        "security-permission-invalid-class"
       ],
       "test_ids": [
-        "crates/tsql-engine/tests/ddl_security_grammar.rs::principal_role_and_permission_families_round_trip"
+        "crates/tsql-engine/tests/ddl_security_grammar.rs::principal_role_and_permission_families_round_trip",
+        "crates/tsql-engine/tests/ddl_security_grammar.rs::securable_classes_match_sql_server_2022_and_2025_parsers",
+        "crates/tsql-engine/tests/ddl_security_grammar.rs::unknown_securable_classes_diagnose_and_recover",
+        "crates/tsql-engine/tests/ddl_security_grammar.rs::column_lists_on_permissions_and_object_targets_match_references"
       ],
       "original_sql": "GRANT SELECT (a) ON dbo.t TO u WITH GRANT OPTION;",
-      "expected_semantics": "Action, columns, securable class/target, grantee, options, and AS grantor are explicit.",
+      "expected_semantics": "Action, columns, securable class/target, grantee, options, and AS grantor are explicit; classes SQL Server does not parse are diagnosed.",
       "expected_diagnostic": null,
       "observed_result": "accepted",
       "test_status": "passing"

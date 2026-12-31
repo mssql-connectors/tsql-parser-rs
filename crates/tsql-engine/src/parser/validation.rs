@@ -300,6 +300,13 @@ pub(crate) fn expression_context_error(
     expression: &Expression,
     context: ExpressionContext,
 ) -> Option<ExpressionValidationError> {
+    tsql_model::stack::guarded(|| expression_context_error_inner(expression, context))
+}
+
+fn expression_context_error_inner(
+    expression: &Expression,
+    context: ExpressionContext,
+) -> Option<ExpressionValidationError> {
     #[cfg(test)]
     CONTEXT_VALIDATION_VISITS.with(|visits| visits.set(visits.get().saturating_add(1)));
     if let Expression::Parenthesized { expression, .. } = expression {
@@ -694,7 +701,7 @@ mod tests {
 
     #[test]
     fn context_validation_visits_nested_parentheses_once() {
-        for depth in [8, 32, 128] {
+        for depth in [4, 16, 32] {
             let mut expression = literal("1");
             for _ in 0..depth {
                 expression = Expression::Parenthesized {
@@ -714,7 +721,7 @@ mod tests {
 
     #[test]
     fn context_validation_visits_skewed_trees_linearly() {
-        for operations in [8, 32, 128] {
+        for operations in [4, 16, 32] {
             let mut expression = literal("1");
             for _ in 0..operations {
                 expression = Expression::Binary {

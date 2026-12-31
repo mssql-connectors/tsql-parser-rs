@@ -98,9 +98,14 @@ fn committed_corpus_loads_in_case_order() {
         case_ids,
         [
             "comment-leading",
+            "ddl-alter-index-maintenance",
+            "ddl-alter-index-maintenance-malformed",
+            "ddl-alter-index-set",
+            "ddl-alter-index-set-malformed",
             "ddl-malformed-recovery",
             "ddl-object-storage",
             "ddl-programs",
+            "ddl-schema-transfer-object",
             "ddl-security-principals",
             "ddl-table-core",
             "ddl-temporal-2025",
@@ -121,11 +126,14 @@ fn committed_corpus_loads_in_case_order() {
             "insert-values-single",
             "merge-all-actions",
             "merge-derived-source",
+            "merge-hint-before-alias",
             "merge-malformed-action",
             "merge-missing-terminator",
             "merge-values-source",
             "procedural-batches",
             "procedural-control-flow",
+            "procedural-conversation-timer",
+            "procedural-conversation-timer-malformed",
             "procedural-cursors",
             "procedural-execute-at",
             "procedural-execute-dynamic",
@@ -139,6 +147,8 @@ fn committed_corpus_loads_in_case_order() {
             "procedural-malformed-recovery",
             "procedural-nesting-comments",
             "procedural-transactions",
+            "procedural-transactions-forms",
+            "procedural-transactions-malformed",
             "procedural-try-catch",
             "procedural-variables",
             "procedural-waitfor-goto",
@@ -152,6 +162,8 @@ fn committed_corpus_loads_in_case_order() {
             "query-predicates-subqueries",
             "query-projection-tails",
             "query-window-functions",
+            "security-permission-classes",
+            "security-permission-invalid-class",
             "security-permissions",
             "select-literal",
             "specialized-backup",
@@ -163,7 +175,10 @@ fn committed_corpus_loads_in_case_order() {
             "specialized-malformed-recovery",
             "specialized-restore",
             "specialized-system-utility",
+            "specialized-truncate-invalid",
             "specialized-types-2025",
+            "specialized-use-invalid",
+            "specialized-use-truncate",
             "unterminated-string",
             "update-assignments",
             "update-comments-trivia",
@@ -187,7 +202,7 @@ fn committed_corpus_loads_in_case_order() {
             "vector-search-table-variable",
         ]
     );
-    assert_eq!(loaded.verification_report().fixture_count, 88);
+    assert_eq!(loaded.verification_report().fixture_count, 103);
 }
 
 #[test]

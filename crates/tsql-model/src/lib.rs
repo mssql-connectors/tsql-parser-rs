@@ -19,6 +19,9 @@
 //! [`Dialect::sql_server`]; callers should not infer global version support
 //! from the existence of a model variant.
 
+mod expression_impl;
+pub mod stack;
+
 use std::sync::Arc;
 
 /// Stable identity assigned to one logical source independently of its path or
@@ -263,6 +266,7 @@ pub enum Statement {
     Throw(ThrowStatement),
     Raiserror(RaiserrorStatement),
     Transaction(TransactionStatement),
+    BeginConversationTimer(BeginConversationTimerStatement),
     WaitFor(WaitForStatement),
     Goto(GotoStatement),
     Label(LabelStatement),
@@ -299,6 +303,7 @@ impl Statement {
             Self::Throw(statement) => statement.span,
             Self::Raiserror(statement) => statement.span,
             Self::Transaction(statement) => statement.span,
+            Self::BeginConversationTimer(statement) => statement.span,
             Self::WaitFor(statement) => statement.span,
             Self::Goto(statement) => statement.span,
             Self::Label(statement) => statement.span,
@@ -538,7 +543,11 @@ pub struct WindowFrame {
 }
 
 /// Supported scalar, predicate, query, and specialized expression form.
-#[derive(Clone, Debug, Eq, PartialEq)]
+///
+/// `Clone`, `PartialEq` and `Drop` are implemented by hand so that expression
+/// trees of any depth the parser accepts can be copied, compared and dropped on
+/// a default thread stack; see [`stack`].
+#[derive(Debug)]
 pub enum Expression {
     Literal(Literal),
     Name(Name),
@@ -804,6 +813,35 @@ pub enum TransactionAction {
 pub struct TransactionStatement {
     pub action: TransactionAction,
     pub name: Option<Identifier>,
+    pub distributed: bool,
+    pub mark: Option<TransactionMark>,
+    /// `COMMIT ... WITH (DELAYED_DURABILITY = ON | OFF)`.
+    pub delayed_durability: Option<DelayedDurability>,
+    pub span: Span,
+}
+
+/// `DELAYED_DURABILITY` setting on `COMMIT`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DelayedDurability {
+    Off,
+    On,
+}
+
+/// A transaction log mark and its optional string-literal or variable description.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TransactionMark {
+    pub description: Option<Expression>,
+    pub span: Span,
+}
+
+/// Service Broker timer with explicit conversation handle and timeout operands.
+///
+/// Both operands are scalar expressions, as in `ScriptDom`; types, ranges, and
+/// context restrictions (such as column references) are not validated.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BeginConversationTimerStatement {
+    pub handle: Expression,
+    pub timeout: Expression,
     pub span: Span,
 }
 
@@ -1067,6 +1105,16 @@ pub enum TableConstraintKind {
 }
 
 /// Index definition or maintenance operation.
+///
+/// For an `ALTER INDEX` operation, `options` start with the optional
+/// `PARTITION = ...` clause (see [`IndexPartitionScope`]); the rest follow
+/// [`IndexOptionKind`]: each
+/// option has its name as the first word, an optional `MINUTE`/`MINUTES` unit
+/// as the second word, and an `ON`/`OFF`/level name or decimal number in
+/// `value`. `nested` holds `SUPPRESS_MESSAGES`, `WAIT_AT_LOW_PRIORITY`
+/// (itself holding `MAX_DURATION` and `ABORT_AFTER_WAIT`), or the
+/// `ON PARTITIONS` ranges: one option per range whose `value` is the first
+/// bound and whose single nested option, if any, carries the `TO` bound.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IndexDefinition {
     pub name: Identifier,
@@ -1091,6 +1139,22 @@ pub enum IndexOperation {
     Resume,
     Pause,
     Abort,
+    /// Set index options without rebuilding the index.
+    Set,
+}
+
+impl IndexOperation {
+    /// Returns whether the operation takes a `PARTITION = ...` clause.
+    #[must_use]
+    pub fn takes_partition(self) -> bool {
+        matches!(self, Self::Rebuild | Self::Reorganize | Self::Resume)
+    }
+
+    /// Returns whether the operation takes a `WITH (...)` or `SET (...)` option list.
+    #[must_use]
+    pub fn takes_options(self) -> bool {
+        !matches!(self, Self::Disable | Self::Pause | Self::Abort)
+    }
 }
 
 /// Indexed expression or column with optional sort direction.
@@ -1238,6 +1302,175 @@ pub struct DdlOption {
     pub span: Span,
 }
 
+/// Whether an `ALTER INDEX` operation has a `PARTITION = ...` clause.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IndexPartitionScope {
+    /// No `PARTITION` clause.
+    Absent,
+    /// `PARTITION = ALL`.
+    All,
+    /// `PARTITION = <expression>`.
+    Single,
+}
+
+impl IndexPartitionScope {
+    /// Reads the scope from the leading `PARTITION` option of an operation's options.
+    ///
+    /// The `PARTITION = ...` clause is stored as the first, unparenthesized
+    /// option with the single word `PARTITION`; its value is `ALL` or an expression.
+    #[must_use]
+    pub fn of_options(options: &[DdlOption]) -> Self {
+        match options.first() {
+            Some(option) if Self::is_partition_option(option) => match &option.value {
+                Some(Expression::Name(name))
+                    if name.parts.len() == 1 && name.parts[0].text.eq_ignore_ascii_case("ALL") =>
+                {
+                    Self::All
+                }
+                _ => Self::Single,
+            },
+            _ => Self::Absent,
+        }
+    }
+
+    /// Returns whether `option` is the `PARTITION = ...` clause.
+    #[must_use]
+    pub fn is_partition_option(option: &DdlOption) -> bool {
+        !option.parenthesized
+            && option.words.len() == 1
+            && option.words[0].text.eq_ignore_ascii_case("PARTITION")
+    }
+}
+
+/// Value shape of an `ALTER INDEX` operation option.
+///
+/// [`IndexOptionKind::lookup`] is the single list of options each operation
+/// accepts, shared by the parser and generator.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IndexOptionKind {
+    /// A name whose value is `ON` or `OFF`.
+    Switch,
+    /// `IGNORE_DUP_KEY`: `ON` with an optional `(SUPPRESS_MESSAGES = ON|OFF)`, or `OFF`.
+    IgnoreDupKey,
+    /// `COMPRESSION_DELAY`: a decimal number with an optional `MINUTE`/`MINUTES`.
+    CompressionDelay,
+    /// `FILLFACTOR`: an integer from 1 to 100.
+    FillFactor,
+    /// `MAXDOP`: an integer from 0 to 32767.
+    MaxDop,
+    /// `MAX_DURATION`: a non-negative integer with an optional `MINUTES`.
+    MaxDuration,
+    /// `ONLINE`: `ON` with an optional `(WAIT_AT_LOW_PRIORITY (...))`, or `OFF`.
+    Online,
+    /// `DATA_COMPRESSION`: a compression level with optional `ON PARTITIONS (...)`.
+    DataCompression,
+    /// `XML_COMPRESSION`: `ON` or `OFF` with optional `ON PARTITIONS (...)`.
+    XmlCompression,
+    /// `WAIT_AT_LOW_PRIORITY (MAX_DURATION = n [MINUTES], ABORT_AFTER_WAIT = ...)`.
+    WaitAtLowPriority,
+}
+
+impl IndexOptionKind {
+    /// Largest `FILLFACTOR` value.
+    pub const MAX_FILL_FACTOR: u32 = 100;
+    /// Largest `MAXDOP` value.
+    pub const MAX_MAXDOP: u32 = 32767;
+    /// Largest integer option value other than `FILLFACTOR` and `MAXDOP`.
+    pub const MAX_INTEGER: u32 = 2_147_483_647;
+
+    /// Classifies an option name case-insensitively for an operation and its
+    /// `PARTITION` clause; `None` means the option is not valid there.
+    #[must_use]
+    pub fn lookup(
+        operation: IndexOperation,
+        partition: IndexPartitionScope,
+        name: &str,
+    ) -> Option<Self> {
+        let is = |word: &str| name.eq_ignore_ascii_case(word);
+        let any = |words: &[&str]| words.iter().any(|word| is(word));
+        match operation {
+            IndexOperation::Set => {
+                if is("COMPRESSION_DELAY") {
+                    Some(Self::CompressionDelay)
+                } else if is("IGNORE_DUP_KEY") {
+                    Some(Self::IgnoreDupKey)
+                } else if any(&[
+                    "ALLOW_ROW_LOCKS",
+                    "ALLOW_PAGE_LOCKS",
+                    "OPTIMIZE_FOR_SEQUENTIAL_KEY",
+                    "STATISTICS_NORECOMPUTE",
+                ]) {
+                    Some(Self::Switch)
+                } else {
+                    None
+                }
+            }
+            IndexOperation::Rebuild => {
+                let single = partition == IndexPartitionScope::Single;
+                if any(&["SORT_IN_TEMPDB", "RESUMABLE"]) {
+                    Some(Self::Switch)
+                } else if is("ONLINE") {
+                    Some(Self::Online)
+                } else if is("MAXDOP") {
+                    Some(Self::MaxDop)
+                } else if is("MAX_DURATION") {
+                    Some(Self::MaxDuration)
+                } else if is("DATA_COMPRESSION") {
+                    Some(Self::DataCompression)
+                } else if is("XML_COMPRESSION") {
+                    Some(Self::XmlCompression)
+                } else if single {
+                    None
+                } else if any(&[
+                    "PAD_INDEX",
+                    "STATISTICS_NORECOMPUTE",
+                    "STATISTICS_INCREMENTAL",
+                    "ALLOW_ROW_LOCKS",
+                    "ALLOW_PAGE_LOCKS",
+                    "COMPRESS_ALL_ROW_GROUPS",
+                ]) {
+                    Some(Self::Switch)
+                } else if is("IGNORE_DUP_KEY") {
+                    Some(Self::IgnoreDupKey)
+                } else if is("FILLFACTOR") {
+                    Some(Self::FillFactor)
+                } else if is("WAIT_AT_LOW_PRIORITY") {
+                    Some(Self::WaitAtLowPriority)
+                } else {
+                    None
+                }
+            }
+            IndexOperation::Reorganize => {
+                any(&["LOB_COMPACTION", "COMPRESS_ALL_ROW_GROUPS"]).then_some(Self::Switch)
+            }
+            IndexOperation::Resume => {
+                if is("MAXDOP") {
+                    Some(Self::MaxDop)
+                } else if is("MAX_DURATION") {
+                    Some(Self::MaxDuration)
+                } else if is("WAIT_AT_LOW_PRIORITY") {
+                    Some(Self::WaitAtLowPriority)
+                } else {
+                    None
+                }
+            }
+            IndexOperation::Disable | IndexOperation::Pause | IndexOperation::Abort => None,
+        }
+    }
+
+    /// Returns whether `word` is a unit word allowed after this numeric option.
+    #[must_use]
+    pub fn is_unit_word(self, word: &str) -> bool {
+        match self {
+            Self::CompressionDelay => {
+                word.eq_ignore_ascii_case("MINUTE") || word.eq_ignore_ascii_case("MINUTES")
+            }
+            Self::MaxDuration => word.eq_ignore_ascii_case("MINUTES"),
+            _ => false,
+        }
+    }
+}
+
 /// Permission operation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PermissionAction {
@@ -1272,6 +1505,8 @@ pub struct Permission {
 pub struct PermissionTarget {
     pub class: Option<Identifier>,
     pub name: Name,
+    /// Column list written after the target name, as in `ON OBJECT::t(c1, c2)`.
+    pub columns: Vec<Identifier>,
     pub span: Span,
 }
 
@@ -1287,11 +1522,48 @@ pub enum SpecializedKind {
     Utility,
 }
 
-/// Typed utility statement retaining its recognized specialized tokens.
+/// Typed utility statement; the body is either opaque tokens or a typed command.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SpecializedStatement {
-    pub kind: SpecializedKind,
-    pub tokens: Vec<SpecializedToken>,
+    pub body: SpecializedBody,
+    pub span: Span,
+}
+
+impl SpecializedStatement {
+    /// Family of the statement; typed commands imply their own family.
+    #[must_use]
+    pub fn kind(&self) -> SpecializedKind {
+        match &self.body {
+            SpecializedBody::Tokens { kind, .. } => *kind,
+            SpecializedBody::Use { .. } => SpecializedKind::Database,
+            SpecializedBody::TruncateTable { .. } => SpecializedKind::Utility,
+        }
+    }
+}
+
+/// Mutually exclusive payload of a specialized statement, so a typed command
+/// can never also carry opaque tokens or a conflicting family.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum SpecializedBody {
+    /// Statement family without a dedicated grammar, retained as opaque tokens.
+    Tokens {
+        kind: SpecializedKind,
+        tokens: Vec<SpecializedToken>,
+    },
+    /// `USE database`: switches the current database context.
+    Use { database: Identifier },
+    /// `TRUNCATE TABLE name [WITH (PARTITIONS (range, ...))]`.
+    TruncateTable {
+        table: Name,
+        partitions: Vec<PartitionRange>,
+    },
+}
+
+/// One partition number or `from TO to` range in `TRUNCATE TABLE ... WITH (PARTITIONS ...)`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PartitionRange {
+    pub from: Expression,
+    pub to: Option<Expression>,
     pub span: Span,
 }
 

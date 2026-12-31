@@ -61,7 +61,11 @@ FACTS = {
 # outside a procedure). The text parsed, so they are recorded as binding errors
 # and do not make the server verdict a rejection.
 BINDING_ERRORS = {137, 178, 207, 208, 911, 1087, 2812, 4104, 4121, 15007, 15151}
-MESSAGE = re.compile(r"^Msg (\d+), Level \d+, State \d+", re.MULTILINE)
+# sqlcmd prints some parse errors (for example 102, 1019 and 1020) as
+# "HResult 0x66, Level 15, State 1" without a "Msg" line; the number is the hex value.
+MESSAGE = re.compile(
+    r"^(?:Msg (\d+)|HResult 0x([0-9A-Fa-f]+)), Level \d+, State \d+", re.MULTILINE
+)
 UNDECLARED = re.compile(r'Must declare the scalar variable "(@[^"]+)"')
 GO_LINE = re.compile(r"^[ \t]*GO[ \t]*(\d+)?[ \t]*$", re.IGNORECASE | re.MULTILINE)
 MAX_DECLARE_ROUNDS = 5
@@ -131,14 +135,22 @@ def prepare_preview_database(container: str) -> str:
     return PREVIEW_DATABASE
 
 
+def error_numbers(output: str) -> list[int]:
+    return [
+        int(decimal) if decimal else int(hexadecimal, 16)
+        for decimal, hexadecimal in MESSAGE.findall(output)
+    ]
+
+
 def run_parseonly(container: str, sql: str, database: str | None = None) -> str:
-    args = ["-d", database] if database else []
+    # -I sets QUOTED_IDENTIFIER ON, matching ScriptDom's initialQuotedIdentifiers=true.
+    args = ["-I", "-d", database] if database else ["-I"]
     return sqlcmd(container, args, f"SET PARSEONLY ON;\nGO\n{sql}\n", 120)
 
 
 def server_verdict(container: str, sql: str, database: str | None = None) -> dict[str, Any]:
     output = run_parseonly(container, sql, database)
-    numbers = [int(number) for number in MESSAGE.findall(output)]
+    numbers = error_numbers(output)
     if 137 in numbers:
         # An undeclared variable makes SQL Server skip the rest of the statement
         # and report follow-on syntax errors (e.g. 156 at ELSE, 319 at WITH) or
@@ -157,7 +169,7 @@ def server_verdict(container: str, sql: str, database: str | None = None) -> dic
                     break
                 declared.extend(sorted(set(missing)))
             numbers.extend(
-                n for n in (int(m) for m in MESSAGE.findall(output)) if n != 137
+                n for n in error_numbers(output) if n != 137
             )
             numbers.extend([137] * len(declared))
     parse_errors = sorted({n for n in numbers if n not in BINDING_ERRORS})

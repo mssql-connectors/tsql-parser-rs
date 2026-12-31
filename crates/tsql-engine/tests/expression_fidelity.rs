@@ -527,9 +527,11 @@ fn full_text_functions_are_predicates_not_arbitrary_scalar_conditions() {
     ));
 
     let generic = select("SELECT placeholder(body, 'word')");
-    let Expression::Function(mut function) = generic.items[0].expression.clone() else {
-        panic!("expected generic function");
-    };
+    let mut function = generic.items[0]
+        .expression
+        .clone()
+        .take_function()
+        .expect("expected generic function");
     function.name.parts[0].text = "CONTAINS".to_owned();
     function.distinct = true;
     let (mut script, diagnostics) = parse("SELECT 1 WHERE a = b", SqlServerVersion::SqlServer2025)
