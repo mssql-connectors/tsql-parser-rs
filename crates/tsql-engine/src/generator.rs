@@ -1032,6 +1032,18 @@ fn render_permission(statement: &PermissionStatement) -> Result<String, EngineEr
             output.push_str("::");
         }
         output.push_str(&try_render!(render_name(&target.name)));
+        if !target.columns.is_empty() {
+            output.push('(');
+            output.push_str(
+                &target
+                    .columns
+                    .iter()
+                    .map(|column| column.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            );
+            output.push(')');
+        }
     }
     output.push_str(if action == "REVOKE" { " FROM " } else { " TO " });
     output.push_str(

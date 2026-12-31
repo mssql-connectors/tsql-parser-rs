@@ -65,6 +65,8 @@
     "fixtures/ddl-temporal-2025.json",
     "fixtures/ddl-security-principals.json",
     "fixtures/security-permissions.json",
+    "fixtures/security-permission-classes.json",
+    "fixtures/security-permission-invalid-class.json",
     "fixtures/ddl-malformed-recovery.json",
     "fixtures/specialized-bulk-import.json",
     "fixtures/specialized-bulk-native.json",

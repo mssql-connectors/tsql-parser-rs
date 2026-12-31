@@ -1,0 +1,6 @@
+GRANT CONTROL ON EXTERNAL MODEL::model1 TO report_user;
+DENY CONTROL ON TABLE::sales.[Order] TO report_user;
+REVOKE CONTROL ON SCHEMAS::sales FROM report_user;
+GRANT CONTROL ON FOO BAR BAZ::x TO report_user;
+GRANT CONTROL ON DATABASE SCOPED CREDENTIAL::credential1 TO report_user;
+SELECT 1;

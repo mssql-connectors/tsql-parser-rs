@@ -1,0 +1,1175 @@
+{
+  "manifest": {
+    "case_id": "security-permission-invalid-class",
+    "corpus_revision": "2026.12.6",
+    "dialect": "sqlserver-2022",
+    "expected_acceptance": "rejected",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "normalizer_revision": "public-neutral-normalizer-v6",
+    "observation_sha256": "fdb6445d97398b30cb512b61ebd3c09cf3f4204ccc9024d8bb4cdee7c042a2b4",
+    "profile_id": "public-neutral-v1",
+    "profile_version": 6,
+    "review": {
+      "ip_review_id": "public-ip-review-v1",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "reviewers": [
+        "repository-review"
+      ],
+      "status": "approved"
+    },
+    "schema_version": 5,
+    "source_sha256": "6b1c299a9c82533ac63621d6f44b41ee282ad1c45f98973de33e4313eb8a3423"
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "separator": null,
+          "span": {
+            "end": 291,
+            "start": 0
+          },
+          "statements": [
+            {
+              "action": "Grant",
+              "as_principal": null,
+              "cascade": false,
+              "grant_option": false,
+              "kind": "permission",
+              "permissions": [
+                {
+                  "columns": [],
+                  "name": {
+                    "span": {
+                      "end": 13,
+                      "start": 6
+                    },
+                    "text": "CONTROL"
+                  },
+                  "span": {
+                    "end": 13,
+                    "start": 6
+                  }
+                }
+              ],
+              "principals": [
+                {
+                  "parts": [
+                    {
+                      "span": {
+                        "end": 54,
+                        "start": 43
+                      },
+                      "text": "report_user"
+                    }
+                  ],
+                  "span": {
+                    "end": 54,
+                    "start": 43
+                  }
+                }
+              ],
+              "span": {
+                "end": 54,
+                "start": 0
+              },
+              "target": {
+                "class": {
+                  "span": {
+                    "end": 31,
+                    "start": 17
+                  },
+                  "text": "EXTERNAL MODEL"
+                },
+                "name": {
+                  "parts": [
+                    {
+                      "span": {
+                        "end": 39,
+                        "start": 33
+                      },
+                      "text": "model1"
+                    }
+                  ],
+                  "span": {
+                    "end": 39,
+                    "start": 33
+                  }
+                },
+                "span": {
+                  "end": 39,
+                  "start": 17
+                }
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "end": 55,
+                "start": 54
+              }
+            },
+            {
+              "action": "Deny",
+              "as_principal": null,
+              "cascade": false,
+              "grant_option": false,
+              "kind": "permission",
+              "permissions": [
+                {
+                  "columns": [],
+                  "name": {
+                    "span": {
+                      "end": 68,
+                      "start": 61
+                    },
+                    "text": "CONTROL"
+                  },
+                  "span": {
+                    "end": 68,
+                    "start": 61
+                  }
+                }
+              ],
+              "principals": [
+                {
+                  "parts": [
+                    {
+                      "span": {
+                        "end": 107,
+                        "start": 96
+                      },
+                      "text": "report_user"
+                    }
+                  ],
+                  "span": {
+                    "end": 107,
+                    "start": 96
+                  }
+                }
+              ],
+              "span": {
+                "end": 107,
+                "start": 56
+              },
+              "target": {
+                "class": {
+                  "span": {
+                    "end": 77,
+                    "start": 72
+                  },
+                  "text": "TABLE"
+                },
+                "name": {
+                  "parts": [
+                    {
+                      "span": {
+                        "end": 84,
+                        "start": 79
+                      },
+                      "text": "sales"
+                    },
+                    {
+                      "span": {
+                        "end": 92,
+                        "start": 85
+                      },
+                      "text": "[Order]"
+                    }
+                  ],
+                  "span": {
+                    "end": 92,
+                    "start": 79
+                  }
+                },
+                "span": {
+                  "end": 92,
+                  "start": 72
+                }
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "end": 108,
+                "start": 107
+              }
+            },
+            {
+              "action": "Revoke",
+              "as_principal": null,
+              "cascade": false,
+              "grant_option": false,
+              "kind": "permission",
+              "permissions": [
+                {
+                  "columns": [],
+                  "name": {
+                    "span": {
+                      "end": 123,
+                      "start": 116
+                    },
+                    "text": "CONTROL"
+                  },
+                  "span": {
+                    "end": 123,
+                    "start": 116
+                  }
+                }
+              ],
+              "principals": [
+                {
+                  "parts": [
+                    {
+                      "span": {
+                        "end": 158,
+                        "start": 147
+                      },
+                      "text": "report_user"
+                    }
+                  ],
+                  "span": {
+                    "end": 158,
+                    "start": 147
+                  }
+                }
+              ],
+              "span": {
+                "end": 158,
+                "start": 109
+              },
+              "target": {
+                "class": {
+                  "span": {
+                    "end": 134,
+                    "start": 127
+                  },
+                  "text": "SCHEMAS"
+                },
+                "name": {
+                  "parts": [
+                    {
+                      "span": {
+                        "end": 141,
+                        "start": 136
+                      },
+                      "text": "sales"
+                    }
+                  ],
+                  "span": {
+                    "end": 141,
+                    "start": 136
+                  }
+                },
+                "span": {
+                  "end": 141,
+                  "start": 127
+                }
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "end": 159,
+                "start": 158
+              }
+            },
+            {
+              "action": "Grant",
+              "as_principal": null,
+              "cascade": false,
+              "grant_option": false,
+              "kind": "permission",
+              "permissions": [
+                {
+                  "columns": [],
+                  "name": {
+                    "span": {
+                      "end": 173,
+                      "start": 166
+                    },
+                    "text": "CONTROL"
+                  },
+                  "span": {
+                    "end": 173,
+                    "start": 166
+                  }
+                }
+              ],
+              "principals": [
+                {
+                  "parts": [
+                    {
+                      "span": {
+                        "end": 206,
+                        "start": 195
+                      },
+                      "text": "report_user"
+                    }
+                  ],
+                  "span": {
+                    "end": 206,
+                    "start": 195
+                  }
+                }
+              ],
+              "span": {
+                "end": 206,
+                "start": 160
+              },
+              "target": {
+                "class": {
+                  "span": {
+                    "end": 188,
+                    "start": 177
+                  },
+                  "text": "FOO BAR BAZ"
+                },
+                "name": {
+                  "parts": [
+                    {
+                      "span": {
+                        "end": 191,
+                        "start": 190
+                      },
+                      "text": "x"
+                    }
+                  ],
+                  "span": {
+                    "end": 191,
+                    "start": 190
+                  }
+                },
+                "span": {
+                  "end": 191,
+                  "start": 177
+                }
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "end": 207,
+                "start": 206
+              }
+            },
+            {
+              "action": "Grant",
+              "as_principal": null,
+              "cascade": false,
+              "grant_option": false,
+              "kind": "permission",
+              "permissions": [
+                {
+                  "columns": [],
+                  "name": {
+                    "span": {
+                      "end": 221,
+                      "start": 214
+                    },
+                    "text": "CONTROL"
+                  },
+                  "span": {
+                    "end": 221,
+                    "start": 214
+                  }
+                }
+              ],
+              "principals": [
+                {
+                  "parts": [
+                    {
+                      "span": {
+                        "end": 279,
+                        "start": 268
+                      },
+                      "text": "report_user"
+                    }
+                  ],
+                  "span": {
+                    "end": 279,
+                    "start": 268
+                  }
+                }
+              ],
+              "span": {
+                "end": 279,
+                "start": 208
+              },
+              "target": {
+                "class": {
+                  "span": {
+                    "end": 251,
+                    "start": 225
+                  },
+                  "text": "DATABASE SCOPED CREDENTIAL"
+                },
+                "name": {
+                  "parts": [
+                    {
+                      "span": {
+                        "end": 264,
+                        "start": 253
+                      },
+                      "text": "credential1"
+                    }
+                  ],
+                  "span": {
+                    "end": 264,
+                    "start": 253
+                  }
+                },
+                "span": {
+                  "end": 264,
+                  "start": 225
+                }
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "end": 280,
+                "start": 279
+              }
+            },
+            {
+              "for_clause": null,
+              "from": [],
+              "group_by": [],
+              "having": null,
+              "into": null,
+              "items": [
+                {
+                  "alias": null,
+                  "expression": {
+                    "kind": "literal",
+                    "literal_kind": "Number",
+                    "span": {
+                      "end": 289,
+                      "start": 288
+                    },
+                    "text": "1"
+                  },
+                  "span": {
+                    "end": 289,
+                    "start": 288
+                  }
+                }
+              ],
+              "kind": "select",
+              "modifier": null,
+              "offset_fetch": null,
+              "option": [],
+              "order_by": [],
+              "set_operands": [],
+              "span": {
+                "end": 289,
+                "start": 281
+              },
+              "top": null,
+              "where_clause": null,
+              "with_clause": null
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "end": 290,
+                "start": 289
+              }
+            }
+          ]
+        }
+      ],
+      "span": {
+        "end": 291,
+        "start": 0
+      }
+    },
+    "diagnostics": [
+      {
+        "code": "PARSER_INVALID_SECURABLE_CLASS",
+        "end": 31,
+        "severity": "Error",
+        "start": 17
+      },
+      {
+        "code": "PARSER_INVALID_SECURABLE_CLASS",
+        "end": 77,
+        "severity": "Error",
+        "start": 72
+      },
+      {
+        "code": "PARSER_INVALID_SECURABLE_CLASS",
+        "end": 134,
+        "severity": "Error",
+        "start": 127
+      },
+      {
+        "code": "PARSER_INVALID_SECURABLE_CLASS",
+        "end": 188,
+        "severity": "Error",
+        "start": 177
+      },
+      {
+        "code": "PARSER_INVALID_SECURABLE_CLASS",
+        "end": 251,
+        "severity": "Error",
+        "start": 225
+      }
+    ],
+    "tokens": [
+      {
+        "end": 5,
+        "kind": "Keyword",
+        "leading_trivia": [],
+        "start": 0,
+        "text": "GRANT"
+      },
+      {
+        "end": 13,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 6,
+            "kind": "Whitespace",
+            "start": 5,
+            "text": " "
+          }
+        ],
+        "start": 6,
+        "text": "CONTROL"
+      },
+      {
+        "end": 16,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 14,
+            "kind": "Whitespace",
+            "start": 13,
+            "text": " "
+          }
+        ],
+        "start": 14,
+        "text": "ON"
+      },
+      {
+        "end": 25,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 17,
+            "kind": "Whitespace",
+            "start": 16,
+            "text": " "
+          }
+        ],
+        "start": 17,
+        "text": "EXTERNAL"
+      },
+      {
+        "end": 31,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 26,
+            "kind": "Whitespace",
+            "start": 25,
+            "text": " "
+          }
+        ],
+        "start": 26,
+        "text": "MODEL"
+      },
+      {
+        "end": 33,
+        "kind": "Operator",
+        "leading_trivia": [],
+        "start": 31,
+        "text": "::"
+      },
+      {
+        "end": 39,
+        "kind": "Identifier",
+        "leading_trivia": [],
+        "start": 33,
+        "text": "model1"
+      },
+      {
+        "end": 42,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 40,
+            "kind": "Whitespace",
+            "start": 39,
+            "text": " "
+          }
+        ],
+        "start": 40,
+        "text": "TO"
+      },
+      {
+        "end": 54,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 43,
+            "kind": "Whitespace",
+            "start": 42,
+            "text": " "
+          }
+        ],
+        "start": 43,
+        "text": "report_user"
+      },
+      {
+        "end": 55,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 54,
+        "text": ";"
+      },
+      {
+        "end": 60,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 56,
+            "kind": "Newline",
+            "start": 55,
+            "text": "\n"
+          }
+        ],
+        "start": 56,
+        "text": "DENY"
+      },
+      {
+        "end": 68,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 61,
+            "kind": "Whitespace",
+            "start": 60,
+            "text": " "
+          }
+        ],
+        "start": 61,
+        "text": "CONTROL"
+      },
+      {
+        "end": 71,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 69,
+            "kind": "Whitespace",
+            "start": 68,
+            "text": " "
+          }
+        ],
+        "start": 69,
+        "text": "ON"
+      },
+      {
+        "end": 77,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 72,
+            "kind": "Whitespace",
+            "start": 71,
+            "text": " "
+          }
+        ],
+        "start": 72,
+        "text": "TABLE"
+      },
+      {
+        "end": 79,
+        "kind": "Operator",
+        "leading_trivia": [],
+        "start": 77,
+        "text": "::"
+      },
+      {
+        "end": 84,
+        "kind": "Identifier",
+        "leading_trivia": [],
+        "start": 79,
+        "text": "sales"
+      },
+      {
+        "end": 85,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 84,
+        "text": "."
+      },
+      {
+        "end": 92,
+        "kind": "Identifier",
+        "leading_trivia": [],
+        "start": 85,
+        "text": "[Order]"
+      },
+      {
+        "end": 95,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 93,
+            "kind": "Whitespace",
+            "start": 92,
+            "text": " "
+          }
+        ],
+        "start": 93,
+        "text": "TO"
+      },
+      {
+        "end": 107,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 96,
+            "kind": "Whitespace",
+            "start": 95,
+            "text": " "
+          }
+        ],
+        "start": 96,
+        "text": "report_user"
+      },
+      {
+        "end": 108,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 107,
+        "text": ";"
+      },
+      {
+        "end": 115,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 109,
+            "kind": "Newline",
+            "start": 108,
+            "text": "\n"
+          }
+        ],
+        "start": 109,
+        "text": "REVOKE"
+      },
+      {
+        "end": 123,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 116,
+            "kind": "Whitespace",
+            "start": 115,
+            "text": " "
+          }
+        ],
+        "start": 116,
+        "text": "CONTROL"
+      },
+      {
+        "end": 126,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 124,
+            "kind": "Whitespace",
+            "start": 123,
+            "text": " "
+          }
+        ],
+        "start": 124,
+        "text": "ON"
+      },
+      {
+        "end": 134,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 127,
+            "kind": "Whitespace",
+            "start": 126,
+            "text": " "
+          }
+        ],
+        "start": 127,
+        "text": "SCHEMAS"
+      },
+      {
+        "end": 136,
+        "kind": "Operator",
+        "leading_trivia": [],
+        "start": 134,
+        "text": "::"
+      },
+      {
+        "end": 141,
+        "kind": "Identifier",
+        "leading_trivia": [],
+        "start": 136,
+        "text": "sales"
+      },
+      {
+        "end": 146,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 142,
+            "kind": "Whitespace",
+            "start": 141,
+            "text": " "
+          }
+        ],
+        "start": 142,
+        "text": "FROM"
+      },
+      {
+        "end": 158,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 147,
+            "kind": "Whitespace",
+            "start": 146,
+            "text": " "
+          }
+        ],
+        "start": 147,
+        "text": "report_user"
+      },
+      {
+        "end": 159,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 158,
+        "text": ";"
+      },
+      {
+        "end": 165,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 160,
+            "kind": "Newline",
+            "start": 159,
+            "text": "\n"
+          }
+        ],
+        "start": 160,
+        "text": "GRANT"
+      },
+      {
+        "end": 173,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 166,
+            "kind": "Whitespace",
+            "start": 165,
+            "text": " "
+          }
+        ],
+        "start": 166,
+        "text": "CONTROL"
+      },
+      {
+        "end": 176,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 174,
+            "kind": "Whitespace",
+            "start": 173,
+            "text": " "
+          }
+        ],
+        "start": 174,
+        "text": "ON"
+      },
+      {
+        "end": 180,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 177,
+            "kind": "Whitespace",
+            "start": 176,
+            "text": " "
+          }
+        ],
+        "start": 177,
+        "text": "FOO"
+      },
+      {
+        "end": 184,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 181,
+            "kind": "Whitespace",
+            "start": 180,
+            "text": " "
+          }
+        ],
+        "start": 181,
+        "text": "BAR"
+      },
+      {
+        "end": 188,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 185,
+            "kind": "Whitespace",
+            "start": 184,
+            "text": " "
+          }
+        ],
+        "start": 185,
+        "text": "BAZ"
+      },
+      {
+        "end": 190,
+        "kind": "Operator",
+        "leading_trivia": [],
+        "start": 188,
+        "text": "::"
+      },
+      {
+        "end": 191,
+        "kind": "Identifier",
+        "leading_trivia": [],
+        "start": 190,
+        "text": "x"
+      },
+      {
+        "end": 194,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 192,
+            "kind": "Whitespace",
+            "start": 191,
+            "text": " "
+          }
+        ],
+        "start": 192,
+        "text": "TO"
+      },
+      {
+        "end": 206,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 195,
+            "kind": "Whitespace",
+            "start": 194,
+            "text": " "
+          }
+        ],
+        "start": 195,
+        "text": "report_user"
+      },
+      {
+        "end": 207,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 206,
+        "text": ";"
+      },
+      {
+        "end": 213,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 208,
+            "kind": "Newline",
+            "start": 207,
+            "text": "\n"
+          }
+        ],
+        "start": 208,
+        "text": "GRANT"
+      },
+      {
+        "end": 221,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 214,
+            "kind": "Whitespace",
+            "start": 213,
+            "text": " "
+          }
+        ],
+        "start": 214,
+        "text": "CONTROL"
+      },
+      {
+        "end": 224,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 222,
+            "kind": "Whitespace",
+            "start": 221,
+            "text": " "
+          }
+        ],
+        "start": 222,
+        "text": "ON"
+      },
+      {
+        "end": 233,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 225,
+            "kind": "Whitespace",
+            "start": 224,
+            "text": " "
+          }
+        ],
+        "start": 225,
+        "text": "DATABASE"
+      },
+      {
+        "end": 240,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 234,
+            "kind": "Whitespace",
+            "start": 233,
+            "text": " "
+          }
+        ],
+        "start": 234,
+        "text": "SCOPED"
+      },
+      {
+        "end": 251,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 241,
+            "kind": "Whitespace",
+            "start": 240,
+            "text": " "
+          }
+        ],
+        "start": 241,
+        "text": "CREDENTIAL"
+      },
+      {
+        "end": 253,
+        "kind": "Operator",
+        "leading_trivia": [],
+        "start": 251,
+        "text": "::"
+      },
+      {
+        "end": 264,
+        "kind": "Identifier",
+        "leading_trivia": [],
+        "start": 253,
+        "text": "credential1"
+      },
+      {
+        "end": 267,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 265,
+            "kind": "Whitespace",
+            "start": 264,
+            "text": " "
+          }
+        ],
+        "start": 265,
+        "text": "TO"
+      },
+      {
+        "end": 279,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 268,
+            "kind": "Whitespace",
+            "start": 267,
+            "text": " "
+          }
+        ],
+        "start": 268,
+        "text": "report_user"
+      },
+      {
+        "end": 280,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 279,
+        "text": ";"
+      },
+      {
+        "end": 287,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 281,
+            "kind": "Newline",
+            "start": 280,
+            "text": "\n"
+          }
+        ],
+        "start": 281,
+        "text": "SELECT"
+      },
+      {
+        "end": 289,
+        "kind": "Number",
+        "leading_trivia": [
+          {
+            "end": 288,
+            "kind": "Whitespace",
+            "start": 287,
+            "text": " "
+          }
+        ],
+        "start": 288,
+        "text": "1"
+      },
+      {
+        "end": 290,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 289,
+        "text": ";"
+      },
+      {
+        "end": 291,
+        "kind": "Eof",
+        "leading_trivia": [
+          {
+            "end": 291,
+            "kind": "Newline",
+            "start": 290,
+            "text": "\n"
+          }
+        ],
+        "start": 291,
+        "text": ""
+      }
+    ]
+  }
+}
