@@ -145,7 +145,8 @@ Expression nesting is not limited to SQL Server's thresholds. Live SQL Server
 2022 and 2025 reject parentheses beyond 1015 levels, function calls beyond 1013,
 `CAST` beyond 1011, `NOT` beyond 1006, scalar subqueries beyond 168 and
 `EXISTS` beyond 83 (error 191), `CASE` (including `IIF`, `CHOOSE`, `COALESCE`)
-beyond 10 (error 125), and operator chains beyond about 27,000 (error 8631).
+beyond 10 (error 125), and operator chains beyond about 27,000 when only parsed
+(about 3,000 when compiled; error 8631).
 Microsoft `ScriptDom` enforces none of these, so the parser follows it: it
 accepts up to 4096 recursive expression parses beyond the initial call and
 longer operator chains. Deeper input returns `EngineError::InvalidInput` with the
