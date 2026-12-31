@@ -19,11 +19,12 @@
 //! This binary has no library API. Library consumers should use `tsql-parser`,
 //! `tsql-differential`, or `tsql-fuzz` directly.
 
-use std::{env, process::ExitCode};
+use std::{env, path::Path, process::ExitCode};
 
 use tsql_differential::{
-    ComparisonCase, ComparisonOutcome, Corpus, DifferentialHarness, FrozenSnapshot,
-    NormalizedObservation, SnapshotStore, Subject,
+    ComparisonCase, ComparisonOutcome, Corpus, DifferentialHarness, FrozenSnapshot, Inventory,
+    InventoryEntry, InventoryProfile, InventoryStatus, InventoryTestStatus, NormalizedObservation,
+    ObservedResult, SnapshotStore, Subject,
 };
 use tsql_parser::{
     Dialect, EngineError, HandwrittenParser, Lexer, Parser, Script, Source, SqlServerVersion,
@@ -35,6 +36,9 @@ fn main() -> ExitCode {
     match arguments.as_slice() {
         [command] if command == "verify" => usage(),
         [command, manifest] if command == "verify" => verify_corpus(manifest),
+        [command, manifest, corpus] if command == "inventory" || command == "inventory-report" => {
+            verify_inventory(manifest, corpus, command == "inventory-report")
+        }
         [sql] => parse_sql(sql),
         [command, sql] if command == "parse" => parse_sql(sql),
         [command, sql] if command == "generate" => generate_sql(sql),
@@ -44,7 +48,7 @@ fn main() -> ExitCode {
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage:\n  tsql-parser-cli <T-SQL>\n  tsql-parser-cli parse <T-SQL>\n  tsql-parser-cli generate <T-SQL>\n  tsql-parser-cli verify <CORPUS-MANIFEST>"
+        "usage:\n  tsql-parser-cli <T-SQL>\n  tsql-parser-cli parse <T-SQL>\n  tsql-parser-cli generate <T-SQL>\n  tsql-parser-cli verify <CORPUS-MANIFEST>\n  tsql-parser-cli inventory <INVENTORY-MANIFEST> <CORPUS-MANIFEST>\n  tsql-parser-cli inventory-report <INVENTORY-MANIFEST> <CORPUS-MANIFEST>"
     );
     ExitCode::from(2)
 }
@@ -97,6 +101,107 @@ fn verify_corpus(manifest: &str) -> ExitCode {
 
     println!("{}", corpus.verification_report().render());
     ExitCode::SUCCESS
+}
+
+fn verify_inventory(manifest: &str, corpus: &str, render_report: bool) -> ExitCode {
+    let Some(root) = inventory_repository_root(manifest) else {
+        eprintln!("inventory verification failed: could not determine repository root");
+        return ExitCode::FAILURE;
+    };
+    let inventory = match Inventory::load(manifest, corpus, root) {
+        Ok(inventory) => inventory,
+        Err(error) => {
+            eprintln!("inventory verification failed: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Err(error) = validate_inventory_runtime(&inventory) {
+        eprintln!("inventory verification failed: {error}");
+        return ExitCode::FAILURE;
+    }
+    let report = inventory.report();
+    if render_report {
+        print!("{}", report.render());
+    } else {
+        println!(
+            "verified syntax inventory revision {} with {} entries",
+            report.revision, report.entry_count
+        );
+    }
+    ExitCode::SUCCESS
+}
+
+fn validate_inventory_runtime(inventory: &Inventory) -> Result<(), EngineError> {
+    for entry in inventory.entries() {
+        validate_inventory_entry_runtime(entry)?;
+    }
+    Ok(())
+}
+
+fn validate_inventory_entry_runtime(entry: &InventoryEntry) -> Result<(), EngineError> {
+    for assessment in &entry.assessments {
+        if assessment.status == InventoryStatus::OutOfScope
+            || assessment.test_status == InventoryTestStatus::Untested
+        {
+            continue;
+        }
+        let version = match assessment.profile {
+            InventoryProfile::SqlServer2022 => SqlServerVersion::SqlServer2022,
+            InventoryProfile::SqlServer2025 => SqlServerVersion::SqlServer2025,
+            InventoryProfile::AzureSql
+            | InventoryProfile::AzureSynapse
+            | InventoryProfile::MicrosoftFabric => continue,
+        };
+        let dialect = Dialect::sql_server(version);
+        let source = Source::new(
+            entry.id.clone(),
+            format!("inventory/{}.sql", entry.id),
+            entry.evidence.original_sql.clone(),
+        );
+        let result = TsqlParser::default().parse(&source, &dialect);
+        match (entry.evidence.observed_result, result) {
+            (ObservedResult::Accepted, Ok(output)) if output.diagnostics.is_empty() => {}
+            (ObservedResult::Recovered, Ok(output)) if !output.diagnostics.is_empty() => {}
+            (ObservedResult::Unsupported, Err(EngineError::Unsupported(_))) => {}
+            (observed, actual) => {
+                return Err(EngineError::InvalidInput(format!(
+                    "inventory entry {} expected {observed:?} for {:?}, actual {}",
+                    entry.id,
+                    assessment.profile,
+                    match actual {
+                        Ok(output) if output.diagnostics.is_empty() => "accepted".to_owned(),
+                        Ok(_) => "recovered with diagnostics".to_owned(),
+                        Err(error) => error.to_string(),
+                    }
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn inventory_repository_root(manifest: &str) -> Option<std::path::PathBuf> {
+    let manifest = Path::new(manifest);
+    let mut candidate = if manifest.is_absolute() {
+        manifest.parent()?.to_path_buf()
+    } else {
+        env::current_dir()
+            .ok()?
+            .join(manifest)
+            .parent()?
+            .to_path_buf()
+    };
+    loop {
+        if candidate.join("Cargo.toml").is_file()
+            && candidate.join("conformance/manifest.json").is_file()
+            && candidate.join("inventory").is_dir()
+        {
+            return Some(candidate);
+        }
+        if !candidate.pop() {
+            return None;
+        }
+    }
 }
 
 fn render_comparison_with(
@@ -223,8 +328,9 @@ mod tests {
     use tsql_parser::{walk_script, AstVisitor, EngineError, LexOutput, Lexer, Source, Statement};
 
     use super::{
-        emit_generated, observe_with_lexer, render_comparison_with, ComparisonOutcome, Dialect,
-        Script, SqlServerVersion, TsqlParser,
+        emit_generated, observe_with_lexer, render_comparison_with,
+        validate_inventory_entry_runtime, ComparisonOutcome, Dialect, Script, SqlServerVersion,
+        TsqlParser,
     };
 
     struct FailingLexer;
@@ -297,6 +403,24 @@ mod tests {
             Err(EngineError::InvalidInput("renderer failed".to_owned()))
         });
         assert!(failure.contains("could not render mismatch"));
+    }
+
+    #[test]
+    fn inventory_runtime_validation_rejects_false_covered_sql() {
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let inventory = tsql_differential::Inventory::load(
+            repository.join("inventory/manifest.json"),
+            repository.join("conformance/manifest.json"),
+            &repository,
+        )
+        .expect("committed inventory loads");
+        let mut false_claim = inventory.entries()[0].clone();
+        false_claim.evidence.original_sql =
+            "CREATE ASSEMBLY false_claim FROM 'app.dll';".to_owned();
+
+        let error =
+            validate_inventory_entry_runtime(&false_claim).expect_err("false claim must fail");
+        assert!(error.to_string().contains("expected Accepted"));
     }
 
     #[test]
