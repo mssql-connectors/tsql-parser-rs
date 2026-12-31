@@ -11,6 +11,39 @@ use tsql_model::{
 
 use super::ParserState;
 
+const MAX_SECURABLE_CLASS_WORDS: usize = 4;
+
+/// Classes parsed by both SQL Server 2022 and 2025 and by `ScriptDom`'s TSql160/170 parsers.
+/// SQL Server also parses DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE, but `ScriptDom`
+/// rejects them and is the reference behavior.
+const SECURABLE_CLASSES: [&str; 25] = [
+    "APPLICATION ROLE",
+    "ASSEMBLY",
+    "ASYMMETRIC KEY",
+    "AVAILABILITY GROUP",
+    "CERTIFICATE",
+    "CONTRACT",
+    "DATABASE",
+    "ENDPOINT",
+    "FULLTEXT CATALOG",
+    "FULLTEXT STOPLIST",
+    "LOGIN",
+    "MESSAGE TYPE",
+    "OBJECT",
+    "REMOTE SERVICE BINDING",
+    "ROLE",
+    "ROUTE",
+    "SCHEMA",
+    "SEARCH PROPERTY LIST",
+    "SERVER",
+    "SERVER ROLE",
+    "SERVICE",
+    "SYMMETRIC KEY",
+    "TYPE",
+    "USER",
+    "XML SCHEMA COLLECTION",
+];
+
 impl ParserState<'_> {
     pub(super) fn parse_ddl_statement(&mut self) -> Result<Statement, EngineError> {
         let start = self.current().span.start;
@@ -179,20 +212,18 @@ impl ParserState<'_> {
             });
         }
         let transfer = if action == DdlAction::Alter && self.take_word("TRANSFER").is_some() {
-            let saved = self.position;
-            let class = if let Some(candidate) = self.take_identifier_or_ddl_keyword() {
-                if candidate.text.eq_ignore_ascii_case("TABLE")
-                    || candidate.text.eq_ignore_ascii_case("VIEW")
-                    || candidate.text.eq_ignore_ascii_case("TYPE")
-                {
-                    Some(candidate)
-                } else {
-                    self.position = saved;
-                    None
-                }
-            } else {
-                None
-            };
+            let class = self.take_schema_transfer_class();
+            if class.is_none()
+                && (self.at_word("TABLE") || self.at_word("VIEW"))
+                && !self.peek_punctuation(1, ".")
+            {
+                self.expected_token(
+                    "OBJECT::, TYPE:: or XML SCHEMA COLLECTION::",
+                    self.current().span,
+                );
+                self.advance();
+                self.take_operator("::");
+            }
             let target = self
                 .parse_ddl_name("ALTER SCHEMA transfer target")
                 .unwrap_or_else(|| self.missing_name());
@@ -224,6 +255,37 @@ impl ParserState<'_> {
             name,
             authorization,
             transfer,
+        })
+    }
+
+    /// Parses the optional `OBJECT::`, `TYPE::`, or `XML SCHEMA COLLECTION::`
+    /// securable class of `ALTER SCHEMA ... TRANSFER`.
+    fn take_schema_transfer_class(&mut self) -> Option<Identifier> {
+        let words =
+            if (self.at_word("OBJECT") || self.at_word("TYPE")) && self.peek_operator(1, "::") {
+                1
+            } else if self.at_word("XML")
+                && self.peek_word(1, "SCHEMA")
+                && self.peek_word(2, "COLLECTION")
+                && self.peek_operator(3, "::")
+            {
+                3
+            } else {
+                return None;
+            };
+        let first = self.advance();
+        let mut text = first.text;
+        let mut end = first.span.end;
+        for _ in 1..words {
+            let word = self.advance();
+            text.push(' ');
+            text.push_str(&word.text);
+            end = word.span.end;
+        }
+        self.advance();
+        Some(Identifier {
+            text,
+            span: Span::new(first.span.start, end).expect("class words preserve order"),
         })
     }
 
@@ -2260,14 +2322,7 @@ impl ParserState<'_> {
             "REVOKE" => PermissionAction::Revoke,
             _ => unreachable!("permission dispatch guarantees an action"),
         };
-        let mut revoke_grant_option = false;
-        if action == PermissionAction::Revoke
-            && self.take_keyword("GRANT").is_some()
-            && self.take_keyword("OPTION").is_some()
-            && self.take_keyword("FOR").is_some()
-        {
-            revoke_grant_option = true;
-        }
+        let revoke_grant_option = self.parse_revoke_grant_option(action);
         let mut permissions = Vec::new();
         while !self.at_keyword("ON") && !self.at_keyword("TO") && !self.at_keyword("FROM") {
             let permission_start = self.current().span.start;
@@ -2282,7 +2337,6 @@ impl ParserState<'_> {
                     || self.at_keyword("ON")
                     || self.at_keyword("TO")
                     || self.at_keyword("FROM")
-                    || !self.current_is_ddl_keyword()
                 {
                     break;
                 }
@@ -2315,8 +2369,21 @@ impl ParserState<'_> {
         } else {
             None
         };
+        if let Some(column) = target.as_ref().and_then(|target| target.columns.first()) {
+            if permissions
+                .iter()
+                .any(|permission| !permission.columns.is_empty())
+            {
+                self.error(
+                    super::DUPLICATE_PERMISSION_COLUMNS,
+                    "a column list cannot appear on both the permission and the target".to_owned(),
+                    column.span,
+                );
+            }
+        }
         let principal_keyword = if action == PermissionAction::Revoke {
             self.take_keyword("FROM")
+                .or_else(|| self.take_keyword("TO"))
         } else {
             self.take_keyword("TO")
         };
@@ -2331,16 +2398,8 @@ impl ParserState<'_> {
             );
         }
         let principals = self.parse_name_list("permission principal", ",")?;
-        let cascade = self.take_keyword("CASCADE").is_some();
-        let grant_option = revoke_grant_option
-            || (self.take_keyword("WITH").is_some()
-                && self.take_keyword("GRANT").is_some()
-                && self.take_keyword("OPTION").is_some());
-        let as_principal = if self.take_keyword("AS").is_some() {
-            self.parse_ddl_name("grantor")
-        } else {
-            None
-        };
+        let (grant_option, cascade, as_principal) =
+            self.parse_permission_trailing_options(action, revoke_grant_option);
         Ok(Statement::Permission(PermissionStatement {
             action,
             permissions,
@@ -2354,28 +2413,169 @@ impl ParserState<'_> {
         }))
     }
 
+    fn parse_permission_trailing_options(
+        &mut self,
+        action: PermissionAction,
+        revoke_grant_option: bool,
+    ) -> (bool, bool, Option<Name>) {
+        let cascade_token = self.take_keyword("CASCADE");
+        let with_token = self.take_keyword("WITH");
+        let with_grant_option = if let Some(with) = with_token {
+            let grant = self.expect_keyword("GRANT");
+            let option = self.expect_keyword("OPTION");
+            match (grant, option) {
+                (Some(_), Some(option)) => {
+                    if action != PermissionAction::Grant {
+                        self.error(
+                            super::EXPECTED_TOKEN,
+                            "WITH GRANT OPTION is valid only with GRANT".to_owned(),
+                            Span::new(with.span.start, option.span.end)
+                                .expect("grant-option tokens preserve order"),
+                        );
+                    }
+                    true
+                }
+                _ => false,
+            }
+        } else {
+            false
+        };
+        if let Some(cascade) = &cascade_token {
+            if action == PermissionAction::Grant {
+                self.error(
+                    super::EXPECTED_TOKEN,
+                    "CASCADE is not valid with GRANT".to_owned(),
+                    cascade.span,
+                );
+            }
+        }
+        let as_principal = if self.take_keyword("AS").is_some() {
+            self.parse_ddl_name("grantor")
+        } else {
+            None
+        };
+        let cascade = cascade_token.is_some();
+        let grant_option =
+            revoke_grant_option || (action == PermissionAction::Grant && with_grant_option);
+        (grant_option, cascade, as_principal)
+    }
+
+    fn parse_revoke_grant_option(&mut self, action: PermissionAction) -> bool {
+        if self.at_keyword("GRANT")
+            && self.peek_keyword(1, "OPTION")
+            && !self.peek_keyword(2, "FOR")
+        {
+            let start = self.advance().span.start;
+            let end = self.advance().span.end;
+            self.error(
+                super::EXPECTED_TOKEN,
+                "GRANT OPTION must be followed by FOR".to_owned(),
+                Span::new(start, end).expect("grant-option tokens preserve order"),
+            );
+            return false;
+        }
+        if !self.at_keyword("GRANT")
+            || !self.peek_keyword(1, "OPTION")
+            || !self.peek_keyword(2, "FOR")
+        {
+            return false;
+        }
+        let start = self.advance().span.start;
+        self.advance();
+        let end = self.advance().span.end;
+        if action != PermissionAction::Revoke {
+            self.error(
+                super::EXPECTED_TOKEN,
+                "GRANT OPTION FOR is valid only with REVOKE".to_owned(),
+                Span::new(start, end).expect("grant-option tokens preserve order"),
+            );
+        }
+        action == PermissionAction::Revoke
+    }
+
     #[allow(clippy::unnecessary_wraps)]
     fn parse_permission_target(&mut self) -> Result<PermissionTarget, EngineError> {
         let start = self.current().span.start;
         let mut class = None;
-        let saved = self.position;
-        if let Some(candidate) = self.take_identifier_or_ddl_keyword() {
-            if self.current().kind == tsql_model::TokenKind::Operator && self.current().text == "::"
-            {
-                self.advance();
-                class = Some(candidate);
-            } else {
-                self.position = saved;
+        if let Some(word_count) = self.permission_class_word_count() {
+            let first = self.current().span;
+            let mut words = Vec::with_capacity(word_count);
+            for _ in 0..word_count {
+                words.push(self.advance());
             }
+            self.advance();
+            let last = words.last().expect("class has a word").span;
+            let class_span = Span::new(first.start, last.end).expect("class words preserve order");
+            let text = words
+                .iter()
+                .map(|word| word.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if !self.is_supported_securable_class(&text) {
+                self.error(
+                    super::INVALID_SECURABLE_CLASS,
+                    format!(
+                        "`{text}` is not a securable class in SQL Server {}",
+                        match self.sql_server_version {
+                            tsql_model::SqlServerVersion::SqlServer2022 => "2022",
+                            tsql_model::SqlServerVersion::SqlServer2025 => "2025",
+                        }
+                    ),
+                    class_span,
+                );
+            }
+            class = Some(Identifier {
+                text,
+                span: class_span,
+            });
         }
         let name = self
             .parse_ddl_name("permission target")
             .unwrap_or_else(|| self.missing_name());
+        let mut columns = Vec::new();
+        if self.take_punctuation("(").is_some() {
+            columns = self.parse_identifier_list()?;
+            let _ = self.expect_punctuation(")");
+        }
+        let end = if columns.is_empty() {
+            name.span.end
+        } else {
+            self.previous_span().end
+        };
         Ok(PermissionTarget {
             class,
-            span: Span::new(start, name.span.end).expect("permission target tokens preserve order"),
+            span: Span::new(start, end).expect("permission target tokens preserve order"),
             name,
+            columns,
         })
+    }
+
+    /// Counts the words of an explicit `class ::` prefix, if the target has one.
+    fn permission_class_word_count(&self) -> Option<usize> {
+        for count in 1..=MAX_SECURABLE_CLASS_WORDS {
+            let word = self.tokens.get(self.position + count - 1)?;
+            if !matches!(
+                word.kind,
+                tsql_model::TokenKind::Identifier | tsql_model::TokenKind::Keyword
+            ) || ["TO", "FROM"]
+                .iter()
+                .any(|stop| word.text.eq_ignore_ascii_case(stop))
+            {
+                return None;
+            }
+            let next = self.tokens.get(self.position + count)?;
+            if next.kind == tsql_model::TokenKind::Operator && next.text == "::" {
+                return Some(count);
+            }
+        }
+        None
+    }
+
+    fn is_supported_securable_class(&self, class: &str) -> bool {
+        let normalized = class.to_ascii_uppercase();
+        SECURABLE_CLASSES.contains(&normalized.as_str())
+            || (normalized == "EXTERNAL MODEL"
+                && self.sql_server_version == tsql_model::SqlServerVersion::SqlServer2025)
     }
 
     fn parse_clustered_modifier(&mut self) -> Option<bool> {

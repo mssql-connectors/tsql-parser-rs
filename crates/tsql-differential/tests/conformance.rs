@@ -104,6 +104,7 @@ fn committed_corpus_loads_in_case_order() {
             "ddl-malformed-recovery",
             "ddl-object-storage",
             "ddl-programs",
+            "ddl-schema-transfer-object",
             "ddl-security-principals",
             "ddl-table-core",
             "ddl-temporal-2025",
@@ -124,6 +125,7 @@ fn committed_corpus_loads_in_case_order() {
             "insert-values-single",
             "merge-all-actions",
             "merge-derived-source",
+            "merge-hint-before-alias",
             "merge-malformed-action",
             "merge-missing-terminator",
             "merge-values-source",
@@ -155,6 +157,8 @@ fn committed_corpus_loads_in_case_order() {
             "query-predicates-subqueries",
             "query-projection-tails",
             "query-window-functions",
+            "security-permission-classes",
+            "security-permission-invalid-class",
             "security-permissions",
             "select-literal",
             "specialized-backup",
@@ -173,7 +177,7 @@ fn committed_corpus_loads_in_case_order() {
             "update-malformed-recovery",
         ]
     );
-    assert_eq!(loaded.verification_report().fixture_count, 75);
+    assert_eq!(loaded.verification_report().fixture_count, 79);
 }
 
 #[test]

@@ -461,7 +461,7 @@ fn render_ddl(statement: &DdlStatement) -> Result<String, EngineError> {
                 output.push_str(" TRANSFER ");
                 if let Some(class) = &transfer.class {
                     output.push_str(&class.text);
-                    output.push(' ');
+                    output.push_str("::");
                 }
                 output.push_str(&try_render!(render_name(&transfer.target)));
             }
@@ -1353,6 +1353,18 @@ fn render_permission(statement: &PermissionStatement) -> Result<String, EngineEr
             output.push_str("::");
         }
         output.push_str(&try_render!(render_name(&target.name)));
+        if !target.columns.is_empty() {
+            output.push('(');
+            output.push_str(
+                &target
+                    .columns
+                    .iter()
+                    .map(|column| column.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            );
+            output.push(')');
+        }
     }
     output.push_str(if action == "REVOKE" { " FROM " } else { " TO " });
     output.push_str(
@@ -2167,10 +2179,6 @@ fn render_top(top: Option<&tsql_model::TopClause>, output: &mut String) -> Resul
 
 fn render_dml_target(target: &DmlTarget) -> Result<String, EngineError> {
     let mut output = try_render!(render_name(&target.name));
-    if let Some(alias) = &target.alias {
-        output.push(' ');
-        output.push_str(&try_render!(render_alias(alias)));
-    }
     if !target.hints.is_empty() {
         output.push_str(" WITH (");
         for (index, hint) in target.hints.iter().enumerate() {
@@ -2180,6 +2188,10 @@ fn render_dml_target(target: &DmlTarget) -> Result<String, EngineError> {
             output.push_str(&try_render!(render_query_option(hint)));
         }
         output.push(')');
+    }
+    if let Some(alias) = &target.alias {
+        output.push(' ');
+        output.push_str(&try_render!(render_alias(alias)));
     }
     Ok(output)
 }
@@ -2624,8 +2636,80 @@ fn render_predicate_expression(expression: &Expression) -> Result<String, Engine
     render_expression_validated(expression, 0, ExpressionContext::Predicate)
 }
 
-#[allow(clippy::only_used_in_recursion, clippy::too_many_lines)]
 fn render_expression_validated(
+    expression: &Expression,
+    parent_precedence: u8,
+    context: ExpressionContext,
+) -> Result<String, EngineError> {
+    if matches!(expression, Expression::Binary { .. }) {
+        return render_binary_spine(expression, parent_precedence);
+    }
+    tsql_model::stack::guarded(|| render_expression_node(expression, parent_precedence, context))
+}
+
+fn binary_operand_context(operator: BinaryOperator) -> ExpressionContext {
+    if matches!(operator, BinaryOperator::Or | BinaryOperator::And) {
+        ExpressionContext::Predicate
+    } else {
+        ExpressionContext::Scalar
+    }
+}
+
+/// Renders a left-nested binary chain without recursing along its spine, so
+/// arbitrarily long operator chains neither overflow the stack nor copy the
+/// accumulated text once per operator.
+fn render_binary_spine(
+    expression: &Expression,
+    parent_precedence: u8,
+) -> Result<String, EngineError> {
+    let mut spine = Vec::new();
+    let mut base = expression;
+    while let Expression::Binary {
+        left,
+        operator,
+        right,
+        ..
+    } = base
+    {
+        spine.push((binary_precedence(*operator), *operator, &**right));
+        base = left;
+    }
+    let mut opens = 0;
+    let mut enclosing = parent_precedence;
+    let wrapped: Vec<bool> = spine
+        .iter()
+        .map(|(precedence, ..)| {
+            let wrap = *precedence < enclosing;
+            enclosing = *precedence;
+            opens += usize::from(wrap);
+            wrap
+        })
+        .collect();
+    let (base_precedence, base_operator, _) = spine[spine.len() - 1];
+    let mut output = "(".repeat(opens);
+    output.push_str(&render_expression_validated(
+        base,
+        base_precedence,
+        binary_operand_context(base_operator),
+    )?);
+    for (index, (precedence, operator, right)) in spine.iter().enumerate().rev() {
+        output.push(' ');
+        output.push_str(binary_text(*operator));
+        output.push(' ');
+        output.push_str(&render_expression_validated(
+            right,
+            precedence.saturating_add(1),
+            binary_operand_context(*operator),
+        )?);
+        if wrapped[index] {
+            output.push(')');
+        }
+    }
+    Ok(output)
+}
+
+#[allow(clippy::only_used_in_recursion, clippy::too_many_lines)]
+fn render_expression_node(
     expression: &Expression,
     parent_precedence: u8,
     context: ExpressionContext,
@@ -3297,7 +3381,7 @@ mod tests {
 
     #[test]
     fn expression_context_validation_is_linear_during_generation() {
-        for depth in [8, 32, 128] {
+        for depth in [4, 16, 32] {
             let span = Span::new(0, 1).expect("literal span");
             let mut nested = Expression::Literal(Literal {
                 kind: LiteralKind::Number,

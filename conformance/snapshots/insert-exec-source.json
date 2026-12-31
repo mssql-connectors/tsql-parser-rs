@@ -6,8 +6,8 @@
     "case_id": "insert-exec-source",
     "dialect": "sqlserver-2025",
     "expected_acceptance": "accepted",
-    "source_sha256": "504d35063547d3d0aa0d7ae1bff68ae6ba3e623e1b872dce4fa6f5cc1e76a3ed",
-    "observation_sha256": "8185baa6fc0fd7dcb5b504eaf5b7152ec1aa2634d528f20dcf00141fd9354250",
+    "source_sha256": "466f410aeca08156757f90217f574ab8aaa84339e7a834f0a0b535b9e64393f7",
+    "observation_sha256": "165dacdf731c64605c16191610952e10237634458e1d6fc96858958809606784",
     "corpus_revision": "2026.12.6",
     "normalizer_revision": "public-neutral-normalizer-v5",
     "generated_at_utc": "2026-12-06T00:00:00Z",
@@ -112,52 +112,58 @@
                       }
                     },
                     {
-                      "parameter": null,
-                      "value": {
-                        "kind": "variable",
+                      "parameter": {
                         "text": "@result",
                         "span": {
                           "start": 58,
                           "end": 65
                         }
                       },
+                      "value": {
+                        "kind": "variable",
+                        "text": "@result",
+                        "span": {
+                          "start": 68,
+                          "end": 75
+                        }
+                      },
                       "output": true,
                       "span": {
                         "start": 58,
-                        "end": 72
+                        "end": 82
                       }
                     }
                   ],
                   "span": {
                     "start": 27,
-                    "end": 72
+                    "end": 82
                   }
                 }
               },
               "option": [],
               "span": {
                 "start": 0,
-                "end": 72
+                "end": 82
               }
             },
             {
               "kind": "empty",
               "span": {
-                "start": 72,
-                "end": 73
+                "start": 82,
+                "end": 83
               }
             }
           ],
           "separator": null,
           "span": {
             "start": 0,
-            "end": 74
+            "end": 84
           }
         }
       ],
       "span": {
         "start": 0,
-        "end": 74
+        "end": 84
       }
     },
     "tokens": [
@@ -323,10 +329,10 @@
         ]
       },
       {
-        "kind": "Keyword",
-        "text": "OUTPUT",
+        "kind": "Operator",
+        "text": "=",
         "start": 66,
-        "end": 72,
+        "end": 67,
         "leading_trivia": [
           {
             "kind": "Whitespace",
@@ -337,23 +343,51 @@
         ]
       },
       {
+        "kind": "Variable",
+        "text": "@result",
+        "start": 68,
+        "end": 75,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 67,
+            "end": 68
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "OUTPUT",
+        "start": 76,
+        "end": 82,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 75,
+            "end": 76
+          }
+        ]
+      },
+      {
         "kind": "Punctuation",
         "text": ";",
-        "start": 72,
-        "end": 73,
+        "start": 82,
+        "end": 83,
         "leading_trivia": []
       },
       {
         "kind": "Eof",
         "text": "",
-        "start": 74,
-        "end": 74,
+        "start": 84,
+        "end": 84,
         "leading_trivia": [
           {
             "kind": "Newline",
             "text": "\n",
-            "start": 73,
-            "end": 74
+            "start": 83,
+            "end": 84
           }
         ]
       }
