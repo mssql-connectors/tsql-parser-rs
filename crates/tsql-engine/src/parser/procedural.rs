@@ -1,11 +1,12 @@
 use tsql_api::EngineError;
 use tsql_model::{
     BeginConversationTimerStatement, BlockStatement, CursorAction, CursorOption, CursorStatement,
-    CursorType, Declaration, DeclareStatement, ExecuteArgument, ExecuteSource, ExecuteStatement,
-    ExecuteTarget, Expression, FetchDirection, GotoStatement, Identifier, IfStatement,
-    LabelStatement, LiteralKind, Name, PrintStatement, RaiserrorStatement, ReturnStatement,
-    SetStatement, Span, Statement, ThrowStatement, TokenKind, TransactionAction,
-    TransactionStatement, TryCatchStatement, WaitForKind, WaitForStatement, WhileStatement,
+    CursorType, Declaration, DeclareStatement, DelayedDurability, ExecuteArgument, ExecuteSource,
+    ExecuteStatement, ExecuteTarget, Expression, FetchDirection, GotoStatement, Identifier,
+    IfStatement, LabelStatement, Literal, LiteralKind, Name, PrintStatement, RaiserrorStatement,
+    ReturnStatement, SetStatement, Span, Statement, ThrowStatement, TokenKind, TransactionAction,
+    TransactionMark, TransactionStatement, TryCatchStatement, WaitForKind, WaitForStatement,
+    WhileStatement,
 };
 
 use super::{ParserState, RECOVERED_ERROR};
@@ -552,6 +553,7 @@ impl ParserState<'_> {
 
     pub(super) fn parse_transaction_statement(&mut self) -> Statement {
         let start = self.current().span.start;
+        let position = self.position;
         let action = if self.take_keyword("BEGIN").is_some() {
             TransactionAction::Begin
         } else if self.take_keyword("COMMIT").is_some() {
@@ -563,34 +565,131 @@ impl ParserState<'_> {
         } else {
             unreachable!("transaction dispatch guarantees an action")
         };
-        let _ = self
+        let distributed =
+            action == TransactionAction::Begin && self.take_word("DISTRIBUTED").is_some();
+        let transaction_keyword = self
             .take_keyword("TRAN")
             .or_else(|| self.take_keyword("TRANSACTION"));
+        if (distributed || action == TransactionAction::Save) && transaction_keyword.is_none() {
+            return self.recover_transaction(start, position);
+        }
         if matches!(
             action,
             TransactionAction::Commit | TransactionAction::Rollback
         ) && self.take_keyword("WORK").is_some()
         {
+            let Ok(delayed_durability) = self.take_delayed_durability(action) else {
+                return self.recover_transaction(start, position);
+            };
             return Statement::Transaction(TransactionStatement {
                 action,
                 name: None,
+                distributed: false,
+                mark: None,
+                delayed_durability,
                 span: Span::new(start, self.previous_span().end)
                     .expect("ROLLBACK WORK tokens preserve order"),
             });
         }
-        let name = self
-            .take_variable()
-            .or_else(|| self.take_identifier_or_keyword());
+        let name = if transaction_keyword.is_some() {
+            self.take_variable().or_else(|| {
+                if self.at_transaction_name() {
+                    self.take_identifier_or_keyword()
+                } else {
+                    None
+                }
+            })
+        } else {
+            None
+        };
+        if action == TransactionAction::Save && name.is_none() {
+            return self.recover_transaction(start, position);
+        }
+        let Ok(delayed_durability) = self.take_delayed_durability(action) else {
+            return self.recover_transaction(start, position);
+        };
+        let mark = if self.take_keyword("WITH").is_some() {
+            if action != TransactionAction::Begin || self.take_word("MARK").is_none() {
+                return self.recover_transaction(start, position);
+            }
+            let mark_start = self.tokens[self.position - 2].span.start;
+            let description = self.take_mark_description();
+            if matches!(
+                self.current().kind,
+                TokenKind::Number | TokenKind::Variable | TokenKind::Identifier
+            ) && !self.at_statement_starter()
+                && !self.is_go_separator()
+                && !self.peek_punctuation(1, ":")
+            {
+                return self.recover_transaction(start, position);
+            }
+            Some(TransactionMark {
+                description,
+                span: Span::new(mark_start, self.previous_span().end)
+                    .expect("mark tokens preserve order"),
+            })
+        } else {
+            None
+        };
         Statement::Transaction(TransactionStatement {
             action,
-            span: Span::new(
-                start,
-                name.as_ref()
-                    .map_or(self.previous_span().end, |name| name.span.end),
-            )
-            .expect("transaction tokens preserve order"),
+            span: Span::new(start, self.previous_span().end)
+                .expect("transaction tokens preserve order"),
             name,
+            distributed,
+            mark,
+            delayed_durability,
         })
+    }
+
+    fn take_mark_description(&mut self) -> Option<Expression> {
+        match self.current().kind {
+            TokenKind::StringLiteral => {
+                let token = self.advance();
+                Some(Expression::Literal(Literal {
+                    kind: LiteralKind::String,
+                    text: token.text,
+                    span: token.span,
+                }))
+            }
+            TokenKind::Variable => {
+                let token = self.advance();
+                Some(Expression::Variable {
+                    text: token.text,
+                    span: token.span,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    // `Err` means a malformed `WITH (...)`; `Ok(None)` means no such clause.
+    fn take_delayed_durability(
+        &mut self,
+        action: TransactionAction,
+    ) -> Result<Option<DelayedDurability>, ()> {
+        if action != TransactionAction::Commit
+            || !self.at_keyword("WITH")
+            || !self.peek_punctuation(1, "(")
+        {
+            return Ok(None);
+        }
+        self.advance();
+        self.parse_delayed_durability().map(Some).ok_or(())
+    }
+
+    fn parse_delayed_durability(&mut self) -> Option<DelayedDurability> {
+        self.take_punctuation("(")?;
+        self.take_word("DELAYED_DURABILITY")?;
+        self.take_operator("=")?;
+        let value = if self.take_word("ON").is_some() {
+            DelayedDurability::On
+        } else {
+            self.take_word("OFF")?;
+            DelayedDurability::Off
+        };
+        self.take_punctuation(")")?;
+        Some(value)
     }
 
     pub(super) fn parse_waitfor_statement(&mut self) -> Result<Statement, EngineError> {
@@ -853,7 +952,12 @@ impl ParserState<'_> {
 
     pub(super) fn starts_transaction(&self) -> bool {
         if self.at_keyword("BEGIN") {
-            return self.peek_keyword(1, "TRAN") || self.peek_keyword(1, "TRANSACTION");
+            return self.peek_keyword(1, "TRAN")
+                || self.peek_keyword(1, "TRANSACTION")
+                || self.tokens.get(self.position + 1).is_some_and(|token| {
+                    matches!(token.kind, TokenKind::Identifier | TokenKind::Keyword)
+                        && token.text.eq_ignore_ascii_case("DISTRIBUTED")
+                });
         }
         self.at_keyword("COMMIT") || self.at_keyword("ROLLBACK") || self.at_keyword("SAVE")
     }

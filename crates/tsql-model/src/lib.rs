@@ -813,6 +813,24 @@ pub enum TransactionAction {
 pub struct TransactionStatement {
     pub action: TransactionAction,
     pub name: Option<Identifier>,
+    pub distributed: bool,
+    pub mark: Option<TransactionMark>,
+    /// `COMMIT ... WITH (DELAYED_DURABILITY = ON | OFF)`.
+    pub delayed_durability: Option<DelayedDurability>,
+    pub span: Span,
+}
+
+/// `DELAYED_DURABILITY` setting on `COMMIT`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DelayedDurability {
+    Off,
+    On,
+}
+
+/// A transaction log mark and its optional string-literal or variable description.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TransactionMark {
+    pub description: Option<Expression>,
     pub span: Span,
 }
 

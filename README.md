@@ -71,10 +71,13 @@ batches, explicit semicolon/empty boundaries, and line-leading case-insensitive
 `GO` separators. `GO` accepts an optional positive decimal repeat count; `GO` in
 comments, strings, identifiers, or non-leading line positions is ordinary input.
 Malformed supported framing produces ordered diagnostics and recoverable error
-nodes, while unsupported statement families fail explicitly. WAITFOR/RECEIVE,
-cursor `CURRENT OF` DML targets, distributed
-transaction modifiers, and transaction `WITH MARK` options remain explicit
-unsupported errors rather than fabricated AST nodes. Standalone EXEC supports
+nodes, while unsupported statement families fail explicitly. Transactions support
+`BEGIN [DISTRIBUTED] TRAN[SACTION] [name | @var] [WITH MARK [string | @var]]`,
+and `COMMIT`/`ROLLBACK`/`SAVE` with an optional name (required for `SAVE`). Names
+follow `ScriptDom`: any non-reserved word, and `ENABLE`/`DISABLE TRIGGER` or
+`THROW` on the next statement ends a bare transaction statement. `COMMIT [TRAN[SACTION] [name | @var]] WITH (DELAYED_DURABILITY = ON | OFF)` is typed. Runtime transaction semantics are not
+validated. Isolation-level SET, WAITFOR/RECEIVE, and cursor `CURRENT OF`
+DML targets remain outside this tranche. Standalone EXEC supports
 stored procedure names, dynamic strings/variables, optional return status,
 positional and named arguments, DEFAULT, and OUTPUT. INSERT/EXEC reuses the same
 AST and parser path. Specialized commands use span-owning token containers with
@@ -328,8 +331,8 @@ only public CI inputs; no external implementation, source tree, service, tool,
 credential, or runtime is required by this harness. The separate CI-only SQL
 Server oracle job (below) reads the same SQL files but is not part of the
 library, its tests, or this corpus verification. The current corpus contains
-84 reviewed fixtures, including 20 original procedural fixtures, 12 focused
-DDL/security fixtures, 4 `ALTER INDEX` option fixtures (accepted and malformed,
+86 reviewed fixtures, including 20 original procedural fixtures, 12 focused
+DDL/security fixtures, 2 transaction-form fixtures (accepted and malformed), 4 `ALTER INDEX` option fixtures (accepted and malformed,
 for `SET` and for `REBUILD`/`REORGANIZE`/`RESUME`), and 13 specialized-syntax
 fixtures split across SQL Server 2022 and 2025 profiles. Ten reviewed cases
 independently exercise

@@ -2,16 +2,17 @@ use tsql_api::{walk_script, AstVisitor, EngineError, Generator};
 use tsql_model::{
     Alias, Assignment, AssignmentOperator, Batch, BinaryOperator, ColumnDefinition, CursorAction,
     CursorOption, CursorStatement, CursorType, DdlAction, DdlObject, DdlOption, DdlStatement,
-    Declaration, DeleteStatement, Dialect, DmlTarget, ExecuteSource, ExecuteTarget, Expression,
-    FetchDirection, ForMode, FromSource, FunctionCall, InValues, IndexColumn, IndexDefinition,
-    InsertSource, InsertStatement, JoinCondition, JoinType, Literal, MergeAction, MergeMatchType,
-    MergeStatement, Name, OutputClause, PermissionStatement, PivotOperator, PrincipalKind,
-    ProcedureParameter, ProgramDefinition, ProgramKind, ProgramReturn, QueryOption, Script,
-    SelectModifier, SelectStatement, SequenceDefinition, SetOperator, SpecializedBody,
-    SpecializedStatement, SpecializedToken, Statement, TableConstraint, TableConstraintKind,
-    TableDefinition, TableElement, TableOperation, TransactionAction, TriggerDefinition,
-    TypeDefinition, UnaryOperator, UpdateStatement, ViewDefinition, WaitForKind, WindowFrameBound,
-    WindowFrameDirection, WindowFrameUnit, WindowSpecification, WithClause,
+    Declaration, DelayedDurability, DeleteStatement, Dialect, DmlTarget, ExecuteSource,
+    ExecuteTarget, Expression, FetchDirection, ForMode, FromSource, FunctionCall, InValues,
+    IndexColumn, IndexDefinition, InsertSource, InsertStatement, JoinCondition, JoinType, Literal,
+    MergeAction, MergeMatchType, MergeStatement, Name, OutputClause, PermissionStatement,
+    PivotOperator, PrincipalKind, ProcedureParameter, ProgramDefinition, ProgramKind,
+    ProgramReturn, QueryOption, Script, SelectModifier, SelectStatement, SequenceDefinition,
+    SetOperator, SpecializedBody, SpecializedStatement, SpecializedToken, Statement,
+    TableConstraint, TableConstraintKind, TableDefinition, TableElement, TableOperation,
+    TransactionAction, TriggerDefinition, TypeDefinition, UnaryOperator, UpdateStatement,
+    ViewDefinition, WaitForKind, WindowFrameBound, WindowFrameDirection, WindowFrameUnit,
+    WindowSpecification, WithClause,
 };
 
 use crate::parser::validation::{expression_context_error, ExpressionContext, FunctionContext};
@@ -296,7 +297,34 @@ fn render_statement(statement: &Statement) -> Result<String, EngineError> {
             Ok(output)
         }
         Statement::Transaction(statement) => {
+            if ((statement.distributed || statement.mark.is_some())
+                && statement.action != TransactionAction::Begin)
+                || (statement.delayed_durability.is_some()
+                    && statement.action != TransactionAction::Commit)
+                || (statement.action == TransactionAction::Save && statement.name.is_none())
+                || statement
+                    .mark
+                    .as_ref()
+                    .and_then(|mark| mark.description.as_ref())
+                    .is_some_and(|description| {
+                        !matches!(
+                            description,
+                            Expression::Variable { .. }
+                                | Expression::Literal(Literal {
+                                    kind: tsql_model::LiteralKind::String,
+                                    ..
+                                })
+                        )
+                    })
+            {
+                return Err(EngineError::InvalidInput(
+                    "invalid transaction modifiers".to_owned(),
+                ));
+            }
             let mut output = match statement.action {
+                TransactionAction::Begin if statement.distributed => {
+                    "BEGIN DISTRIBUTED TRANSACTION"
+                }
                 TransactionAction::Begin => "BEGIN TRANSACTION",
                 TransactionAction::Commit => "COMMIT TRANSACTION",
                 TransactionAction::Rollback => "ROLLBACK TRANSACTION",
@@ -306,6 +334,22 @@ fn render_statement(statement: &Statement) -> Result<String, EngineError> {
             if let Some(name) = &statement.name {
                 output.push(' ');
                 output.push_str(&name.text);
+            }
+            if let Some(mark) = &statement.mark {
+                output.push_str(" WITH MARK");
+                if let Some(description) = &mark.description {
+                    output.push(' ');
+                    output.push_str(&render_expression(description, 0)?);
+                }
+            }
+            if let Some(mode) = statement.delayed_durability {
+                output.push_str(" WITH (DELAYED_DURABILITY = ");
+                output.push_str(if mode == DelayedDurability::On {
+                    "ON"
+                } else {
+                    "OFF"
+                });
+                output.push(')');
             }
             Ok(output)
         }

@@ -8,6 +8,24 @@ use tsql_model::{
 use super::{HandwrittenParser, ParserState};
 
 #[test]
+fn transaction_recovery_guards_zero_progress_at_boundary_and_eof() {
+    for sql in ["SELECT 1", ""] {
+        let source = Source::new("recovery", "recovery.sql", sql);
+        let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
+        let lexed = TsqlLexer.lex(&source, &dialect).unwrap();
+        let mut state = ParserState::new(
+            &source,
+            SqlServerVersion::SqlServer2025,
+            lexed.tokens,
+            lexed.diagnostics,
+        );
+        let result = state.recover_transaction(0, 0);
+        assert!(matches!(result, Statement::Error { .. }));
+        assert_eq!(state.position, usize::from(!sql.is_empty()));
+    }
+}
+
+#[test]
 fn nested_function_context_validation_is_linear_during_parsing() {
     for depth in [8, 16, 32] {
         let sql = format!("SELECT {}1{}", "ABS(".repeat(depth), ")".repeat(depth));

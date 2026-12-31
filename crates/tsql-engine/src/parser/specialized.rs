@@ -389,7 +389,14 @@ impl ParserState<'_> {
                     && words("SET")
                     && (words("ON") || words("OFF") || words("="))
             }
-            SpecializedKind::System => tokens.len() >= 2,
+            SpecializedKind::System => {
+                tokens.len() >= 2
+                    || tokens.first().is_some_and(|token| {
+                        ["CHECKPOINT", "RECONFIGURE", "SHUTDOWN"]
+                            .iter()
+                            .any(|word| token.text.eq_ignore_ascii_case(word))
+                    })
+            }
             SpecializedKind::Utility => {
                 (words("TRUNCATE") && words("TABLE")) || words("ENABLE") || words("DISABLE")
             }

@@ -40,6 +40,8 @@
     "fixtures/procedural-malformed-recovery.json",
     "fixtures/procedural-nesting-comments.json",
     "fixtures/procedural-transactions.json",
+    "fixtures/procedural-transactions-forms.json",
+    "fixtures/procedural-transactions-malformed.json",
     "fixtures/procedural-try-catch.json",
     "fixtures/procedural-variables.json",
     "fixtures/procedural-waitfor-goto.json",

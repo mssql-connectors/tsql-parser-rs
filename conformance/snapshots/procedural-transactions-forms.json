@@ -1,0 +1,4908 @@
+{
+  "manifest": {
+    "schema_version": 5,
+    "profile_id": "public-neutral-v1",
+    "profile_version": 5,
+    "case_id": "procedural-transactions-forms",
+    "dialect": "sqlserver-2022",
+    "expected_acceptance": "accepted",
+    "source_sha256": "f6ec98d85960cc5d75c31309ff94d506caa33640f49c02ded566075b086e0312",
+    "observation_sha256": "85078857b23bf7717fb0fd434f7f31fc3c0a1542689389e4187da9a59e536b3d",
+    "corpus_revision": "2026.12.6",
+    "normalizer_revision": "public-neutral-normalizer-v5",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "review": {
+      "status": "approved",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "ip_review_id": "public-ip-review-v1",
+      "reviewers": [
+        "repository-review"
+      ]
+    }
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "statements": [
+            {
+              "kind": "declare",
+              "declarations": [
+                {
+                  "kind": "variable",
+                  "name": {
+                    "text": "@v",
+                    "span": {
+                      "start": 8,
+                      "end": 10
+                    }
+                  },
+                  "data_type": {
+                    "name": {
+                      "parts": [
+                        {
+                          "text": "varchar",
+                          "span": {
+                            "start": 11,
+                            "end": 18
+                          }
+                        }
+                      ],
+                      "span": {
+                        "start": 11,
+                        "end": 18
+                      }
+                    },
+                    "arguments": [
+                      {
+                        "kind": "literal",
+                        "literal_kind": "Number",
+                        "text": "32",
+                        "span": {
+                          "start": 19,
+                          "end": 21
+                        }
+                      }
+                    ],
+                    "span": {
+                      "start": 11,
+                      "end": 22
+                    }
+                  },
+                  "value": {
+                    "kind": "literal",
+                    "literal_kind": "String",
+                    "text": "'tx'",
+                    "span": {
+                      "start": 25,
+                      "end": 29
+                    }
+                  },
+                  "cursor": false,
+                  "span": {
+                    "start": 8,
+                    "end": 29
+                  }
+                },
+                {
+                  "kind": "variable",
+                  "name": {
+                    "text": "@d",
+                    "span": {
+                      "start": 31,
+                      "end": 33
+                    }
+                  },
+                  "data_type": {
+                    "name": {
+                      "parts": [
+                        {
+                          "text": "varchar",
+                          "span": {
+                            "start": 34,
+                            "end": 41
+                          }
+                        }
+                      ],
+                      "span": {
+                        "start": 34,
+                        "end": 41
+                      }
+                    },
+                    "arguments": [
+                      {
+                        "kind": "literal",
+                        "literal_kind": "Number",
+                        "text": "64",
+                        "span": {
+                          "start": 42,
+                          "end": 44
+                        }
+                      }
+                    ],
+                    "span": {
+                      "start": 34,
+                      "end": 45
+                    }
+                  },
+                  "value": {
+                    "kind": "literal",
+                    "literal_kind": "String",
+                    "text": "'mark text'",
+                    "span": {
+                      "start": 48,
+                      "end": 59
+                    }
+                  },
+                  "cursor": false,
+                  "span": {
+                    "start": 31,
+                    "end": 59
+                  }
+                }
+              ],
+              "span": {
+                "start": 0,
+                "end": 59
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 59,
+                "end": 60
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Begin",
+              "name": null,
+              "distributed": true,
+              "span": {
+                "start": 61,
+                "end": 83
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 83,
+                "end": 84
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": null,
+              "span": {
+                "start": 85,
+                "end": 96
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 96,
+                "end": 97
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Begin",
+              "name": {
+                "text": "dist_name",
+                "span": {
+                  "start": 121,
+                  "end": 130
+                }
+              },
+              "distributed": true,
+              "span": {
+                "start": 98,
+                "end": 130
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 130,
+                "end": 131
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Rollback",
+              "name": {
+                "text": "dist_name",
+                "span": {
+                  "start": 146,
+                  "end": 155
+                }
+              },
+              "span": {
+                "start": 132,
+                "end": 155
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 155,
+                "end": 156
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Begin",
+              "name": {
+                "text": "dist_name",
+                "span": {
+                  "start": 187,
+                  "end": 196
+                }
+              },
+              "distributed": true,
+              "span": {
+                "start": 157,
+                "end": 196
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 196,
+                "end": 197
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": {
+                "text": "dist_name",
+                "span": {
+                  "start": 217,
+                  "end": 226
+                }
+              },
+              "span": {
+                "start": 198,
+                "end": 226
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 226,
+                "end": 227
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Begin",
+              "name": {
+                "text": "@v",
+                "span": {
+                  "start": 251,
+                  "end": 253
+                }
+              },
+              "distributed": true,
+              "span": {
+                "start": 228,
+                "end": 253
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 253,
+                "end": 254
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Rollback",
+              "name": {
+                "text": "@v",
+                "span": {
+                  "start": 276,
+                  "end": 278
+                }
+              },
+              "span": {
+                "start": 255,
+                "end": 278
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 278,
+                "end": 279
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Begin",
+              "name": {
+                "text": "@v",
+                "span": {
+                  "start": 310,
+                  "end": 312
+                }
+              },
+              "distributed": true,
+              "span": {
+                "start": 280,
+                "end": 312
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 312,
+                "end": 313
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": {
+                "text": "@v",
+                "span": {
+                  "start": 333,
+                  "end": 335
+                }
+              },
+              "span": {
+                "start": 314,
+                "end": 335
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 335,
+                "end": 336
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Begin",
+              "name": {
+                "text": "dist_marked",
+                "span": {
+                  "start": 360,
+                  "end": 371
+                }
+              },
+              "distributed": true,
+              "mark": {
+                "description": {
+                  "kind": "literal",
+                  "literal_kind": "String",
+                  "text": "'distributed mark'",
+                  "span": {
+                    "start": 382,
+                    "end": 400
+                  }
+                },
+                "span": {
+                  "start": 372,
+                  "end": 400
+                }
+              },
+              "span": {
+                "start": 337,
+                "end": 400
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 400,
+                "end": 401
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": {
+                "text": "dist_marked",
+                "span": {
+                  "start": 414,
+                  "end": 425
+                }
+              },
+              "span": {
+                "start": 402,
+                "end": 425
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 425,
+                "end": 426
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Begin",
+              "name": {
+                "text": "tx",
+                "span": {
+                  "start": 438,
+                  "end": 440
+                }
+              },
+              "mark": {
+                "description": {
+                  "kind": "literal",
+                  "literal_kind": "String",
+                  "text": "'d'",
+                  "span": {
+                    "start": 451,
+                    "end": 454
+                  }
+                },
+                "span": {
+                  "start": 441,
+                  "end": 454
+                }
+              },
+              "span": {
+                "start": 427,
+                "end": 454
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 454,
+                "end": 455
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": {
+                "text": "tx",
+                "span": {
+                  "start": 468,
+                  "end": 470
+                }
+              },
+              "span": {
+                "start": 456,
+                "end": 470
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 470,
+                "end": 471
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Begin",
+              "name": {
+                "text": "tx",
+                "span": {
+                  "start": 490,
+                  "end": 492
+                }
+              },
+              "mark": {
+                "description": null,
+                "span": {
+                  "start": 493,
+                  "end": 502
+                }
+              },
+              "span": {
+                "start": 472,
+                "end": 502
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 502,
+                "end": 503
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": {
+                "text": "tx",
+                "span": {
+                  "start": 523,
+                  "end": 525
+                }
+              },
+              "span": {
+                "start": 504,
+                "end": 525
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 525,
+                "end": 526
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Begin",
+              "name": null,
+              "mark": {
+                "description": {
+                  "kind": "literal",
+                  "literal_kind": "String",
+                  "text": "'unnamed'",
+                  "span": {
+                    "start": 548,
+                    "end": 557
+                  }
+                },
+                "span": {
+                  "start": 538,
+                  "end": 557
+                }
+              },
+              "span": {
+                "start": 527,
+                "end": 557
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 557,
+                "end": 558
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": null,
+              "span": {
+                "start": 559,
+                "end": 570
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 570,
+                "end": 571
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Begin",
+              "name": {
+                "text": "@v",
+                "span": {
+                  "start": 583,
+                  "end": 585
+                }
+              },
+              "mark": {
+                "description": {
+                  "kind": "variable",
+                  "text": "@d",
+                  "span": {
+                    "start": 596,
+                    "end": 598
+                  }
+                },
+                "span": {
+                  "start": 586,
+                  "end": 598
+                }
+              },
+              "span": {
+                "start": 572,
+                "end": 598
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 598,
+                "end": 599
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Rollback",
+              "name": {
+                "text": "@v",
+                "span": {
+                  "start": 614,
+                  "end": 616
+                }
+              },
+              "span": {
+                "start": 600,
+                "end": 616
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 616,
+                "end": 617
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Begin",
+              "name": {
+                "text": "marked_then_checkpoint",
+                "span": {
+                  "start": 629,
+                  "end": 651
+                }
+              },
+              "mark": {
+                "description": {
+                  "kind": "literal",
+                  "literal_kind": "String",
+                  "text": "'before checkpoint'",
+                  "span": {
+                    "start": 662,
+                    "end": 681
+                  }
+                },
+                "span": {
+                  "start": 652,
+                  "end": 681
+                }
+              },
+              "span": {
+                "start": 618,
+                "end": 681
+              }
+            },
+            {
+              "kind": "specialized",
+              "specialized_kind": "System",
+              "tokens": [
+                {
+                  "token_kind": "Word",
+                  "text": "CHECKPOINT",
+                  "span": {
+                    "start": 682,
+                    "end": 692
+                  }
+                }
+              ],
+              "span": {
+                "start": 682,
+                "end": 693
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": {
+                "text": "marked_then_checkpoint",
+                "span": {
+                  "start": 706,
+                  "end": 728
+                }
+              },
+              "span": {
+                "start": 694,
+                "end": 728
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 728,
+                "end": 729
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Begin",
+              "name": {
+                "text": "marked_bare",
+                "span": {
+                  "start": 741,
+                  "end": 752
+                }
+              },
+              "mark": {
+                "description": null,
+                "span": {
+                  "start": 753,
+                  "end": 762
+                }
+              },
+              "span": {
+                "start": 730,
+                "end": 762
+              }
+            },
+            {
+              "kind": "specialized",
+              "specialized_kind": "System",
+              "tokens": [
+                {
+                  "token_kind": "Word",
+                  "text": "CHECKPOINT",
+                  "span": {
+                    "start": 763,
+                    "end": 773
+                  }
+                }
+              ],
+              "span": {
+                "start": 763,
+                "end": 774
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": {
+                "text": "marked_bare",
+                "span": {
+                  "start": 787,
+                  "end": 798
+                }
+              },
+              "span": {
+                "start": 775,
+                "end": 798
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 798,
+                "end": 799
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Begin",
+              "name": null,
+              "distributed": true,
+              "span": {
+                "start": 800,
+                "end": 822
+              }
+            },
+            {
+              "kind": "specialized",
+              "specialized_kind": "System",
+              "tokens": [
+                {
+                  "token_kind": "Word",
+                  "text": "CHECKPOINT",
+                  "span": {
+                    "start": 823,
+                    "end": 833
+                  }
+                }
+              ],
+              "span": {
+                "start": 823,
+                "end": 834
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": null,
+              "span": {
+                "start": 835,
+                "end": 846
+              }
+            },
+            {
+              "kind": "specialized",
+              "specialized_kind": "System",
+              "tokens": [
+                {
+                  "token_kind": "Word",
+                  "text": "CHECKPOINT",
+                  "span": {
+                    "start": 847,
+                    "end": 857
+                  }
+                }
+              ],
+              "span": {
+                "start": 847,
+                "end": 858
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Begin",
+              "name": {
+                "text": "name",
+                "span": {
+                  "start": 870,
+                  "end": 874
+                }
+              },
+              "span": {
+                "start": 859,
+                "end": 874
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": {
+                "text": "name",
+                "span": {
+                  "start": 887,
+                  "end": 891
+                }
+              },
+              "span": {
+                "start": 875,
+                "end": 891
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 891,
+                "end": 892
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Begin",
+              "name": {
+                "text": "status",
+                "span": {
+                  "start": 904,
+                  "end": 910
+                }
+              },
+              "span": {
+                "start": 893,
+                "end": 910
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 910,
+                "end": 911
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Rollback",
+              "name": {
+                "text": "status",
+                "span": {
+                  "start": 926,
+                  "end": 932
+                }
+              },
+              "span": {
+                "start": 912,
+                "end": 932
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 932,
+                "end": 933
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Begin",
+              "name": {
+                "text": "version",
+                "span": {
+                  "start": 945,
+                  "end": 952
+                }
+              },
+              "span": {
+                "start": 934,
+                "end": 952
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 952,
+                "end": 953
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": {
+                "text": "version",
+                "span": {
+                  "start": 966,
+                  "end": 973
+                }
+              },
+              "span": {
+                "start": 954,
+                "end": 973
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 973,
+                "end": 974
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Begin",
+              "name": {
+                "text": "[from]",
+                "span": {
+                  "start": 986,
+                  "end": 992
+                }
+              },
+              "span": {
+                "start": 975,
+                "end": 992
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 992,
+                "end": 993
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": {
+                "text": "[from]",
+                "span": {
+                  "start": 1006,
+                  "end": 1012
+                }
+              },
+              "span": {
+                "start": 994,
+                "end": 1012
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 1012,
+                "end": 1013
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": null,
+              "span": {
+                "start": 1014,
+                "end": 1020
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 1020,
+                "end": 1021
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": null,
+              "span": {
+                "start": 1022,
+                "end": 1033
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 1033,
+                "end": 1034
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Rollback",
+              "name": null,
+              "span": {
+                "start": 1035,
+                "end": 1043
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 1043,
+                "end": 1044
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Rollback",
+              "name": null,
+              "span": {
+                "start": 1045,
+                "end": 1058
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 1058,
+                "end": 1059
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": {
+                "text": "named_commit",
+                "span": {
+                  "start": 1072,
+                  "end": 1084
+                }
+              },
+              "span": {
+                "start": 1060,
+                "end": 1084
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 1084,
+                "end": 1085
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": {
+                "text": "@v",
+                "span": {
+                  "start": 1105,
+                  "end": 1107
+                }
+              },
+              "span": {
+                "start": 1086,
+                "end": 1107
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 1107,
+                "end": 1108
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Rollback",
+              "name": {
+                "text": "named_rollback",
+                "span": {
+                  "start": 1123,
+                  "end": 1137
+                }
+              },
+              "span": {
+                "start": 1109,
+                "end": 1137
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 1137,
+                "end": 1138
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Rollback",
+              "name": {
+                "text": "@v",
+                "span": {
+                  "start": 1160,
+                  "end": 1162
+                }
+              },
+              "span": {
+                "start": 1139,
+                "end": 1162
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 1162,
+                "end": 1163
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Save",
+              "name": {
+                "text": "save_point",
+                "span": {
+                  "start": 1174,
+                  "end": 1184
+                }
+              },
+              "span": {
+                "start": 1164,
+                "end": 1184
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 1184,
+                "end": 1185
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Save",
+              "name": {
+                "text": "@v",
+                "span": {
+                  "start": 1203,
+                  "end": 1205
+                }
+              },
+              "span": {
+                "start": 1186,
+                "end": 1205
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 1205,
+                "end": 1206
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": null,
+              "delayed_durability": "On",
+              "span": {
+                "start": 1207,
+                "end": 1249
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 1249,
+                "end": 1250
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": null,
+              "delayed_durability": "Off",
+              "span": {
+                "start": 1251,
+                "end": 1294
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 1294,
+                "end": 1295
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": {
+                "text": "named_commit",
+                "span": {
+                  "start": 1315,
+                  "end": 1327
+                }
+              },
+              "delayed_durability": "On",
+              "span": {
+                "start": 1296,
+                "end": 1358
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 1358,
+                "end": 1359
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": {
+                "text": "named_commit",
+                "span": {
+                  "start": 1379,
+                  "end": 1391
+                }
+              },
+              "delayed_durability": "Off",
+              "span": {
+                "start": 1360,
+                "end": 1423
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 1423,
+                "end": 1424
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": {
+                "text": "@v",
+                "span": {
+                  "start": 1437,
+                  "end": 1439
+                }
+              },
+              "delayed_durability": "On",
+              "span": {
+                "start": 1425,
+                "end": 1470
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 1470,
+                "end": 1471
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": null,
+              "delayed_durability": "Off",
+              "span": {
+                "start": 1472,
+                "end": 1510
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 1510,
+                "end": 1511
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": null,
+              "delayed_durability": "On",
+              "span": {
+                "start": 1512,
+                "end": 1554
+              }
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "start": 1554,
+                "end": 1555
+              }
+            },
+            {
+              "kind": "transaction",
+              "action": "Commit",
+              "name": null,
+              "delayed_durability": "Off",
+              "span": {
+                "start": 1556,
+                "end": 1596
+              }
+            },
+            {
+              "kind": "specialized",
+              "specialized_kind": "System",
+              "tokens": [
+                {
+                  "token_kind": "Word",
+                  "text": "CHECKPOINT",
+                  "span": {
+                    "start": 1597,
+                    "end": 1607
+                  }
+                }
+              ],
+              "span": {
+                "start": 1597,
+                "end": 1608
+              }
+            },
+            {
+              "kind": "specialized",
+              "specialized_kind": "System",
+              "tokens": [
+                {
+                  "token_kind": "Word",
+                  "text": "RECONFIGURE",
+                  "span": {
+                    "start": 1609,
+                    "end": 1620
+                  }
+                }
+              ],
+              "span": {
+                "start": 1609,
+                "end": 1621
+              }
+            },
+            {
+              "kind": "specialized",
+              "specialized_kind": "System",
+              "tokens": [
+                {
+                  "token_kind": "Word",
+                  "text": "SHUTDOWN",
+                  "span": {
+                    "start": 1622,
+                    "end": 1630
+                  }
+                }
+              ],
+              "span": {
+                "start": 1622,
+                "end": 1631
+              }
+            }
+          ],
+          "separator": null,
+          "span": {
+            "start": 0,
+            "end": 1632
+          }
+        }
+      ],
+      "span": {
+        "start": 0,
+        "end": 1632
+      }
+    },
+    "tokens": [
+      {
+        "kind": "Keyword",
+        "text": "DECLARE",
+        "start": 0,
+        "end": 7,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Variable",
+        "text": "@v",
+        "start": 8,
+        "end": 10,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 7,
+            "end": 8
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "varchar",
+        "start": 11,
+        "end": 18,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 10,
+            "end": 11
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 18,
+        "end": 19,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Number",
+        "text": "32",
+        "start": 19,
+        "end": 21,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 21,
+        "end": 22,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 23,
+        "end": 24,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 22,
+            "end": 23
+          }
+        ]
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "'tx'",
+        "start": 25,
+        "end": 29,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 24,
+            "end": 25
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ",",
+        "start": 29,
+        "end": 30,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Variable",
+        "text": "@d",
+        "start": 31,
+        "end": 33,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 30,
+            "end": 31
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "varchar",
+        "start": 34,
+        "end": 41,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 33,
+            "end": 34
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 41,
+        "end": 42,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Number",
+        "text": "64",
+        "start": 42,
+        "end": 44,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 44,
+        "end": 45,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 46,
+        "end": 47,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 45,
+            "end": 46
+          }
+        ]
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "'mark text'",
+        "start": 48,
+        "end": 59,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 47,
+            "end": 48
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 59,
+        "end": 60,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "BEGIN",
+        "start": 61,
+        "end": 66,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 60,
+            "end": 61
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "DISTRIBUTED",
+        "start": 67,
+        "end": 78,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 66,
+            "end": 67
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 79,
+        "end": 83,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 78,
+            "end": 79
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 83,
+        "end": 84,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 85,
+        "end": 91,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 84,
+            "end": 85
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 92,
+        "end": 96,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 91,
+            "end": 92
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 96,
+        "end": 97,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "BEGIN",
+        "start": 98,
+        "end": 103,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 97,
+            "end": 98
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "DISTRIBUTED",
+        "start": 104,
+        "end": 115,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 103,
+            "end": 104
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 116,
+        "end": 120,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 115,
+            "end": 116
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "dist_name",
+        "start": 121,
+        "end": 130,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 120,
+            "end": 121
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 130,
+        "end": 131,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "ROLLBACK",
+        "start": 132,
+        "end": 140,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 131,
+            "end": 132
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 141,
+        "end": 145,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 140,
+            "end": 141
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "dist_name",
+        "start": 146,
+        "end": 155,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 145,
+            "end": 146
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 155,
+        "end": 156,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "BEGIN",
+        "start": 157,
+        "end": 162,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 156,
+            "end": 157
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "DISTRIBUTED",
+        "start": 163,
+        "end": 174,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 162,
+            "end": 163
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRANSACTION",
+        "start": 175,
+        "end": 186,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 174,
+            "end": 175
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "dist_name",
+        "start": 187,
+        "end": 196,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 186,
+            "end": 187
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 196,
+        "end": 197,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 198,
+        "end": 204,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 197,
+            "end": 198
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRANSACTION",
+        "start": 205,
+        "end": 216,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 204,
+            "end": 205
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "dist_name",
+        "start": 217,
+        "end": 226,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 216,
+            "end": 217
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 226,
+        "end": 227,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "BEGIN",
+        "start": 228,
+        "end": 233,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 227,
+            "end": 228
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "DISTRIBUTED",
+        "start": 234,
+        "end": 245,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 233,
+            "end": 234
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 246,
+        "end": 250,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 245,
+            "end": 246
+          }
+        ]
+      },
+      {
+        "kind": "Variable",
+        "text": "@v",
+        "start": 251,
+        "end": 253,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 250,
+            "end": 251
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 253,
+        "end": 254,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "ROLLBACK",
+        "start": 255,
+        "end": 263,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 254,
+            "end": 255
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRANSACTION",
+        "start": 264,
+        "end": 275,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 263,
+            "end": 264
+          }
+        ]
+      },
+      {
+        "kind": "Variable",
+        "text": "@v",
+        "start": 276,
+        "end": 278,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 275,
+            "end": 276
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 278,
+        "end": 279,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "BEGIN",
+        "start": 280,
+        "end": 285,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 279,
+            "end": 280
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "DISTRIBUTED",
+        "start": 286,
+        "end": 297,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 285,
+            "end": 286
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRANSACTION",
+        "start": 298,
+        "end": 309,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 297,
+            "end": 298
+          }
+        ]
+      },
+      {
+        "kind": "Variable",
+        "text": "@v",
+        "start": 310,
+        "end": 312,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 309,
+            "end": 310
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 312,
+        "end": 313,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 314,
+        "end": 320,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 313,
+            "end": 314
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRANSACTION",
+        "start": 321,
+        "end": 332,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 320,
+            "end": 321
+          }
+        ]
+      },
+      {
+        "kind": "Variable",
+        "text": "@v",
+        "start": 333,
+        "end": 335,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 332,
+            "end": 333
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 335,
+        "end": 336,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "BEGIN",
+        "start": 337,
+        "end": 342,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 336,
+            "end": 337
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "DISTRIBUTED",
+        "start": 343,
+        "end": 354,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 342,
+            "end": 343
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 355,
+        "end": 359,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 354,
+            "end": 355
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "dist_marked",
+        "start": 360,
+        "end": 371,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 359,
+            "end": 360
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 372,
+        "end": 376,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 371,
+            "end": 372
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "MARK",
+        "start": 377,
+        "end": 381,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 376,
+            "end": 377
+          }
+        ]
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "'distributed mark'",
+        "start": 382,
+        "end": 400,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 381,
+            "end": 382
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 400,
+        "end": 401,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 402,
+        "end": 408,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 401,
+            "end": 402
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 409,
+        "end": 413,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 408,
+            "end": 409
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "dist_marked",
+        "start": 414,
+        "end": 425,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 413,
+            "end": 414
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 425,
+        "end": 426,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "BEGIN",
+        "start": 427,
+        "end": 432,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 426,
+            "end": 427
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 433,
+        "end": 437,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 432,
+            "end": 433
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "tx",
+        "start": 438,
+        "end": 440,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 437,
+            "end": 438
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 441,
+        "end": 445,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 440,
+            "end": 441
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "MARK",
+        "start": 446,
+        "end": 450,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 445,
+            "end": 446
+          }
+        ]
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "'d'",
+        "start": 451,
+        "end": 454,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 450,
+            "end": 451
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 454,
+        "end": 455,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 456,
+        "end": 462,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 455,
+            "end": 456
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 463,
+        "end": 467,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 462,
+            "end": 463
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "tx",
+        "start": 468,
+        "end": 470,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 467,
+            "end": 468
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 470,
+        "end": 471,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "BEGIN",
+        "start": 472,
+        "end": 477,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 471,
+            "end": 472
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRANSACTION",
+        "start": 478,
+        "end": 489,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 477,
+            "end": 478
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "tx",
+        "start": 490,
+        "end": 492,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 489,
+            "end": 490
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 493,
+        "end": 497,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 492,
+            "end": 493
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "MARK",
+        "start": 498,
+        "end": 502,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 497,
+            "end": 498
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 502,
+        "end": 503,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 504,
+        "end": 510,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 503,
+            "end": 504
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRANSACTION",
+        "start": 511,
+        "end": 522,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 510,
+            "end": 511
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "tx",
+        "start": 523,
+        "end": 525,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 522,
+            "end": 523
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 525,
+        "end": 526,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "BEGIN",
+        "start": 527,
+        "end": 532,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 526,
+            "end": 527
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 533,
+        "end": 537,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 532,
+            "end": 533
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 538,
+        "end": 542,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 537,
+            "end": 538
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "MARK",
+        "start": 543,
+        "end": 547,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 542,
+            "end": 543
+          }
+        ]
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "'unnamed'",
+        "start": 548,
+        "end": 557,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 547,
+            "end": 548
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 557,
+        "end": 558,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 559,
+        "end": 565,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 558,
+            "end": 559
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 566,
+        "end": 570,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 565,
+            "end": 566
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 570,
+        "end": 571,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "BEGIN",
+        "start": 572,
+        "end": 577,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 571,
+            "end": 572
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 578,
+        "end": 582,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 577,
+            "end": 578
+          }
+        ]
+      },
+      {
+        "kind": "Variable",
+        "text": "@v",
+        "start": 583,
+        "end": 585,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 582,
+            "end": 583
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 586,
+        "end": 590,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 585,
+            "end": 586
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "MARK",
+        "start": 591,
+        "end": 595,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 590,
+            "end": 591
+          }
+        ]
+      },
+      {
+        "kind": "Variable",
+        "text": "@d",
+        "start": 596,
+        "end": 598,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 595,
+            "end": 596
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 598,
+        "end": 599,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "ROLLBACK",
+        "start": 600,
+        "end": 608,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 599,
+            "end": 600
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 609,
+        "end": 613,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 608,
+            "end": 609
+          }
+        ]
+      },
+      {
+        "kind": "Variable",
+        "text": "@v",
+        "start": 614,
+        "end": 616,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 613,
+            "end": 614
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 616,
+        "end": 617,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "BEGIN",
+        "start": 618,
+        "end": 623,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 617,
+            "end": 618
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 624,
+        "end": 628,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 623,
+            "end": 624
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "marked_then_checkpoint",
+        "start": 629,
+        "end": 651,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 628,
+            "end": 629
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 652,
+        "end": 656,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 651,
+            "end": 652
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "MARK",
+        "start": 657,
+        "end": 661,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 656,
+            "end": 657
+          }
+        ]
+      },
+      {
+        "kind": "StringLiteral",
+        "text": "'before checkpoint'",
+        "start": 662,
+        "end": 681,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 661,
+            "end": 662
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "CHECKPOINT",
+        "start": 682,
+        "end": 692,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 681,
+            "end": 682
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 692,
+        "end": 693,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 694,
+        "end": 700,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 693,
+            "end": 694
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 701,
+        "end": 705,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 700,
+            "end": 701
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "marked_then_checkpoint",
+        "start": 706,
+        "end": 728,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 705,
+            "end": 706
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 728,
+        "end": 729,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "BEGIN",
+        "start": 730,
+        "end": 735,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 729,
+            "end": 730
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 736,
+        "end": 740,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 735,
+            "end": 736
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "marked_bare",
+        "start": 741,
+        "end": 752,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 740,
+            "end": 741
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 753,
+        "end": 757,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 752,
+            "end": 753
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "MARK",
+        "start": 758,
+        "end": 762,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 757,
+            "end": 758
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "CHECKPOINT",
+        "start": 763,
+        "end": 773,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 762,
+            "end": 763
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 773,
+        "end": 774,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 775,
+        "end": 781,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 774,
+            "end": 775
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 782,
+        "end": 786,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 781,
+            "end": 782
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "marked_bare",
+        "start": 787,
+        "end": 798,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 786,
+            "end": 787
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 798,
+        "end": 799,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "BEGIN",
+        "start": 800,
+        "end": 805,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 799,
+            "end": 800
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "DISTRIBUTED",
+        "start": 806,
+        "end": 817,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 805,
+            "end": 806
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 818,
+        "end": 822,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 817,
+            "end": 818
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "CHECKPOINT",
+        "start": 823,
+        "end": 833,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 822,
+            "end": 823
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 833,
+        "end": 834,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 835,
+        "end": 841,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 834,
+            "end": 835
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 842,
+        "end": 846,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 841,
+            "end": 842
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "CHECKPOINT",
+        "start": 847,
+        "end": 857,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 846,
+            "end": 847
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 857,
+        "end": 858,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "BEGIN",
+        "start": 859,
+        "end": 864,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 858,
+            "end": 859
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 865,
+        "end": 869,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 864,
+            "end": 865
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "name",
+        "start": 870,
+        "end": 874,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 869,
+            "end": 870
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 875,
+        "end": 881,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 874,
+            "end": 875
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 882,
+        "end": 886,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 881,
+            "end": 882
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "name",
+        "start": 887,
+        "end": 891,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 886,
+            "end": 887
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 891,
+        "end": 892,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "BEGIN",
+        "start": 893,
+        "end": 898,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 892,
+            "end": 893
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 899,
+        "end": 903,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 898,
+            "end": 899
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "status",
+        "start": 904,
+        "end": 910,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 903,
+            "end": 904
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 910,
+        "end": 911,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "ROLLBACK",
+        "start": 912,
+        "end": 920,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 911,
+            "end": 912
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 921,
+        "end": 925,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 920,
+            "end": 921
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "status",
+        "start": 926,
+        "end": 932,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 925,
+            "end": 926
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 932,
+        "end": 933,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "BEGIN",
+        "start": 934,
+        "end": 939,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 933,
+            "end": 934
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 940,
+        "end": 944,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 939,
+            "end": 940
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "version",
+        "start": 945,
+        "end": 952,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 944,
+            "end": 945
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 952,
+        "end": 953,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 954,
+        "end": 960,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 953,
+            "end": 954
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 961,
+        "end": 965,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 960,
+            "end": 961
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "version",
+        "start": 966,
+        "end": 973,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 965,
+            "end": 966
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 973,
+        "end": 974,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "BEGIN",
+        "start": 975,
+        "end": 980,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 974,
+            "end": 975
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 981,
+        "end": 985,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 980,
+            "end": 981
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "[from]",
+        "start": 986,
+        "end": 992,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 985,
+            "end": 986
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 992,
+        "end": 993,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 994,
+        "end": 1000,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 993,
+            "end": 994
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 1001,
+        "end": 1005,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1000,
+            "end": 1001
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "[from]",
+        "start": 1006,
+        "end": 1012,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1005,
+            "end": 1006
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 1012,
+        "end": 1013,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 1014,
+        "end": 1020,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 1013,
+            "end": 1014
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 1020,
+        "end": 1021,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 1022,
+        "end": 1028,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 1021,
+            "end": 1022
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WORK",
+        "start": 1029,
+        "end": 1033,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1028,
+            "end": 1029
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 1033,
+        "end": 1034,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "ROLLBACK",
+        "start": 1035,
+        "end": 1043,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 1034,
+            "end": 1035
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 1043,
+        "end": 1044,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "ROLLBACK",
+        "start": 1045,
+        "end": 1053,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 1044,
+            "end": 1045
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WORK",
+        "start": 1054,
+        "end": 1058,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1053,
+            "end": 1054
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 1058,
+        "end": 1059,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 1060,
+        "end": 1066,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 1059,
+            "end": 1060
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 1067,
+        "end": 1071,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1066,
+            "end": 1067
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "named_commit",
+        "start": 1072,
+        "end": 1084,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1071,
+            "end": 1072
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 1084,
+        "end": 1085,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 1086,
+        "end": 1092,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 1085,
+            "end": 1086
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRANSACTION",
+        "start": 1093,
+        "end": 1104,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1092,
+            "end": 1093
+          }
+        ]
+      },
+      {
+        "kind": "Variable",
+        "text": "@v",
+        "start": 1105,
+        "end": 1107,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1104,
+            "end": 1105
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 1107,
+        "end": 1108,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "ROLLBACK",
+        "start": 1109,
+        "end": 1117,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 1108,
+            "end": 1109
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 1118,
+        "end": 1122,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1117,
+            "end": 1118
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "named_rollback",
+        "start": 1123,
+        "end": 1137,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1122,
+            "end": 1123
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 1137,
+        "end": 1138,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "ROLLBACK",
+        "start": 1139,
+        "end": 1147,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 1138,
+            "end": 1139
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRANSACTION",
+        "start": 1148,
+        "end": 1159,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1147,
+            "end": 1148
+          }
+        ]
+      },
+      {
+        "kind": "Variable",
+        "text": "@v",
+        "start": 1160,
+        "end": 1162,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1159,
+            "end": 1160
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 1162,
+        "end": 1163,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "SAVE",
+        "start": 1164,
+        "end": 1168,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 1163,
+            "end": 1164
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 1169,
+        "end": 1173,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1168,
+            "end": 1169
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "save_point",
+        "start": 1174,
+        "end": 1184,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1173,
+            "end": 1174
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 1184,
+        "end": 1185,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "SAVE",
+        "start": 1186,
+        "end": 1190,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 1185,
+            "end": 1186
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRANSACTION",
+        "start": 1191,
+        "end": 1202,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1190,
+            "end": 1191
+          }
+        ]
+      },
+      {
+        "kind": "Variable",
+        "text": "@v",
+        "start": 1203,
+        "end": 1205,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1202,
+            "end": 1203
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 1205,
+        "end": 1206,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 1207,
+        "end": 1213,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 1206,
+            "end": 1207
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 1214,
+        "end": 1218,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1213,
+            "end": 1214
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 1219,
+        "end": 1223,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1218,
+            "end": 1219
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 1224,
+        "end": 1225,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1223,
+            "end": 1224
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "DELAYED_DURABILITY",
+        "start": 1225,
+        "end": 1243,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 1244,
+        "end": 1245,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1243,
+            "end": 1244
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "ON",
+        "start": 1246,
+        "end": 1248,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1245,
+            "end": 1246
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 1248,
+        "end": 1249,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 1249,
+        "end": 1250,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 1251,
+        "end": 1257,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 1250,
+            "end": 1251
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 1258,
+        "end": 1262,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1257,
+            "end": 1258
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 1263,
+        "end": 1267,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1262,
+            "end": 1263
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 1268,
+        "end": 1269,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1267,
+            "end": 1268
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "DELAYED_DURABILITY",
+        "start": 1269,
+        "end": 1287,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 1288,
+        "end": 1289,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1287,
+            "end": 1288
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "OFF",
+        "start": 1290,
+        "end": 1293,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1289,
+            "end": 1290
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 1293,
+        "end": 1294,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 1294,
+        "end": 1295,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 1296,
+        "end": 1302,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 1295,
+            "end": 1296
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRANSACTION",
+        "start": 1303,
+        "end": 1314,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1302,
+            "end": 1303
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "named_commit",
+        "start": 1315,
+        "end": 1327,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1314,
+            "end": 1315
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 1328,
+        "end": 1332,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1327,
+            "end": 1328
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 1333,
+        "end": 1334,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1332,
+            "end": 1333
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "DELAYED_DURABILITY",
+        "start": 1334,
+        "end": 1352,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 1353,
+        "end": 1354,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1352,
+            "end": 1353
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "ON",
+        "start": 1355,
+        "end": 1357,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1354,
+            "end": 1355
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 1357,
+        "end": 1358,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 1358,
+        "end": 1359,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 1360,
+        "end": 1366,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 1359,
+            "end": 1360
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRANSACTION",
+        "start": 1367,
+        "end": 1378,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1366,
+            "end": 1367
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "named_commit",
+        "start": 1379,
+        "end": 1391,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1378,
+            "end": 1379
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 1392,
+        "end": 1396,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1391,
+            "end": 1392
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 1397,
+        "end": 1398,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1396,
+            "end": 1397
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "DELAYED_DURABILITY",
+        "start": 1398,
+        "end": 1416,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 1417,
+        "end": 1418,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1416,
+            "end": 1417
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "OFF",
+        "start": 1419,
+        "end": 1422,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1418,
+            "end": 1419
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 1422,
+        "end": 1423,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 1423,
+        "end": 1424,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 1425,
+        "end": 1431,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 1424,
+            "end": 1425
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "TRAN",
+        "start": 1432,
+        "end": 1436,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1431,
+            "end": 1432
+          }
+        ]
+      },
+      {
+        "kind": "Variable",
+        "text": "@v",
+        "start": 1437,
+        "end": 1439,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1436,
+            "end": 1437
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 1440,
+        "end": 1444,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1439,
+            "end": 1440
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 1445,
+        "end": 1446,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1444,
+            "end": 1445
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "DELAYED_DURABILITY",
+        "start": 1446,
+        "end": 1464,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 1465,
+        "end": 1466,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1464,
+            "end": 1465
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "ON",
+        "start": 1467,
+        "end": 1469,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1466,
+            "end": 1467
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 1469,
+        "end": 1470,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 1470,
+        "end": 1471,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 1472,
+        "end": 1478,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 1471,
+            "end": 1472
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 1479,
+        "end": 1483,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1478,
+            "end": 1479
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 1484,
+        "end": 1485,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1483,
+            "end": 1484
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "DELAYED_DURABILITY",
+        "start": 1485,
+        "end": 1503,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 1504,
+        "end": 1505,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1503,
+            "end": 1504
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "OFF",
+        "start": 1506,
+        "end": 1509,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1505,
+            "end": 1506
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 1509,
+        "end": 1510,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 1510,
+        "end": 1511,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "COMMIT",
+        "start": 1512,
+        "end": 1518,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 1511,
+            "end": 1512
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WORK",
+        "start": 1519,
+        "end": 1523,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1518,
+            "end": 1519
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "WITH",
+        "start": 1524,
+        "end": 1528,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1523,
+            "end": 1524
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 1529,
+        "end": 1530,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1528,
+            "end": 1529
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "DELAYED_DURABILITY",
+        "start": 1530,
+        "end": 1548,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 1549,
+        "end": 1550,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1548,
+            "end": 1549
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "ON",
+        "start": 1551,
+        "end": 1553,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1550,
+            "end": 1551
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 1553,
+        "end": 1554,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 1554,
+        "end": 1555,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Keyword",
+        "text": "commit",
+        "start": 1556,
+        "end": 1562,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 1555,
+            "end": 1556
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "tran",
+        "start": 1563,
+        "end": 1567,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1562,
+            "end": 1563
+          }
+        ]
+      },
+      {
+        "kind": "Keyword",
+        "text": "with",
+        "start": 1568,
+        "end": 1572,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 1567,
+            "end": 1568
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": "(",
+        "start": 1572,
+        "end": 1573,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "delayed_durability",
+        "start": 1573,
+        "end": 1591,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Operator",
+        "text": "=",
+        "start": 1591,
+        "end": 1592,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "off",
+        "start": 1592,
+        "end": 1595,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Punctuation",
+        "text": ")",
+        "start": 1595,
+        "end": 1596,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "CHECKPOINT",
+        "start": 1597,
+        "end": 1607,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 1596,
+            "end": 1597
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 1607,
+        "end": 1608,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "RECONFIGURE",
+        "start": 1609,
+        "end": 1620,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 1608,
+            "end": 1609
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 1620,
+        "end": 1621,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Identifier",
+        "text": "SHUTDOWN",
+        "start": 1622,
+        "end": 1630,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 1621,
+            "end": 1622
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 1630,
+        "end": 1631,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 1632,
+        "end": 1632,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 1631,
+            "end": 1632
+          }
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}
