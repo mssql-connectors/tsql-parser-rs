@@ -6,3 +6,4 @@ BEGIN
   TRUNCATE TABLE #t
 END
 IF 1 = 1 USE [Sales] ELSE TRUNCATE TABLE dbo.t;
+USE "Sales";

@@ -6,8 +6,8 @@
     "case_id": "specialized-use-truncate",
     "dialect": "sqlserver-2025",
     "expected_acceptance": "accepted",
-    "source_sha256": "e1efbb4e3bf0da064ef1a00309cd756feda3cef44d01b03b69caa7de96e50a19",
-    "observation_sha256": "426b1f72190433c0b4edbf5e9553da6fc01a630b05bc6e43ba6901edea3e73b4",
+    "source_sha256": "8065947fd2eb8f694f3d68c370ea8eddcba2035c1cf7e5cc11e8ad417c0da235",
+    "observation_sha256": "1bedbd6f16ac1c404eea48eacdfd181bd5c9714056a0945cee5908dffa20d479",
     "corpus_revision": "2026.12.6",
     "normalizer_revision": "public-neutral-normalizer-v7",
     "generated_at_utc": "2026-12-06T00:00:00Z",
@@ -294,18 +294,36 @@
                 "start": 150,
                 "end": 197
               }
+            },
+            {
+              "kind": "specialized",
+              "specialized_kind": "Database",
+              "command": {
+                "kind": "use",
+                "database": {
+                  "text": "\"Sales\"",
+                  "span": {
+                    "start": 202,
+                    "end": 209
+                  }
+                }
+              },
+              "span": {
+                "start": 198,
+                "end": 210
+              }
             }
           ],
           "separator": null,
           "span": {
             "start": 0,
-            "end": 198
+            "end": 211
           }
         }
       ],
       "span": {
         "start": 0,
-        "end": 198
+        "end": 211
       }
     },
     "tokens": [
@@ -875,16 +893,51 @@
         "leading_trivia": []
       },
       {
-        "kind": "Eof",
-        "text": "",
+        "kind": "Identifier",
+        "text": "USE",
         "start": 198,
-        "end": 198,
+        "end": 201,
         "leading_trivia": [
           {
             "kind": "Newline",
             "text": "\n",
             "start": 197,
             "end": 198
+          }
+        ]
+      },
+      {
+        "kind": "Identifier",
+        "text": "\"Sales\"",
+        "start": 202,
+        "end": 209,
+        "leading_trivia": [
+          {
+            "kind": "Whitespace",
+            "text": " ",
+            "start": 201,
+            "end": 202
+          }
+        ]
+      },
+      {
+        "kind": "Punctuation",
+        "text": ";",
+        "start": 209,
+        "end": 210,
+        "leading_trivia": []
+      },
+      {
+        "kind": "Eof",
+        "text": "",
+        "start": 211,
+        "end": 211,
+        "leading_trivia": [
+          {
+            "kind": "Newline",
+            "text": "\n",
+            "start": 210,
+            "end": 211
           }
         ]
       }

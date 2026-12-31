@@ -115,7 +115,8 @@ def wait(container: str, attempts: int, delay: float) -> str:
 
 
 def run_parseonly(container: str, sql: str) -> str:
-    return sqlcmd(container, [], f"SET PARSEONLY ON;\nGO\n{sql}\n", 120)
+    # -I sets QUOTED_IDENTIFIER ON, matching ScriptDom's initialQuotedIdentifiers=true.
+    return sqlcmd(container, ["-I"], f"SET PARSEONLY ON;\nGO\n{sql}\n", 120)
 
 
 def server_verdict(container: str, sql: str) -> dict[str, Any]:
