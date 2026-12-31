@@ -827,3 +827,26 @@ fn conversation_timer_begin_dispatch_regressions() {
         ));
     }
 }
+
+#[test]
+fn reviewed_batch_corpus_has_independent_framing_expectations() {
+    let sql = include_str!("../../../conformance/sql/procedural-batches.sql");
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let (script, diagnostics) = parse(sql, version);
+        assert_eq!(diagnostics, []);
+        assert_eq!(script.batches.len(), 2);
+        let first = &script.batches[0];
+        let separator = first.separator.as_ref().unwrap();
+        assert_eq!(separator.repeat_count, Some(2));
+        assert_eq!(separator.span, tsql_model::Span::new(59, 63).unwrap());
+        assert!(matches!(first.statements[0], Statement::Declare(_)));
+        assert!(matches!(first.statements[2], Statement::Block(_)));
+        assert!(matches!(
+            script.batches[1].statements[0],
+            Statement::Print(_)
+        ));
+    }
+}
