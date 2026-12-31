@@ -36,11 +36,14 @@ const SEEDS: &[&str] = &[
     "UPDATE dbo.t SET note = 'updated' WHERE id = 1;",
     "DELETE FROM dbo.t WHERE id NOT IN (SELECT id FROM archive.t);",
     "DECLARE @id int = 1; IF @id > 0 BEGIN PRINT 'ok'; END;",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = @seconds; SELECT 1;",
+    "IF 1 = 1 BEGIN CONVERSATION TIMER (@h) TIMEOUT = CASE WHEN 1 = 1 THEN (SELECT 1) ELSE 2 END ELSE SELECT 3;",
     "EXECUTE dbo.proc @id = 1, @result OUTPUT;",
     "CREATE TABLE dbo.t(id int NOT NULL PRIMARY KEY, payload json NULL);",
     "BULK INSERT dbo.t FROM 'input.csv' WITH (FORMAT = 'CSV', FIRSTROW = 2);",
     "SELECT p.$node_id FROM dbo.Person AS p;",
     "SELECT * FROM OPENJSON(@doc) WITH (id int '$.id', note nvarchar(20));",
+    include_str!("../../../fuzz/seeds/deeply-nested-parentheses.sql"),
 ];
 
 const INSERTIONS: &[&str] = &[
@@ -288,6 +291,11 @@ fn check_case(input: &[u8]) -> Result<(), CaseFailure> {
     let parsed = match parsed {
         Ok(output) => output,
         Err(EngineError::Unsupported(_)) => return Ok(()),
+        Err(EngineError::InvalidInput(message))
+            if message.starts_with("expression nesting limit exceeded") =>
+        {
+            return Ok(());
+        }
         Err(error) => {
             return Err(CaseFailure {
                 stage: "parser".to_owned(),
@@ -619,6 +627,16 @@ mod tests {
     fn invalid_utf8_is_captured_as_a_safe_error() {
         let failure = capture_case(&[0xFF, 0xFE]).expect_err("invalid UTF-8 is rejected");
         assert_eq!(failure.stage, "utf8");
+    }
+
+    #[test]
+    fn deeply_nested_parentheses_are_a_bounded_fuzz_seed() {
+        assert_eq!(
+            capture_case(include_bytes!(
+                "../../../fuzz/seeds/deeply-nested-parentheses.sql"
+            )),
+            Ok(())
+        );
     }
 
     #[test]

@@ -200,14 +200,16 @@ fn select(output: &ParseOutput) -> &tsql_model::SelectStatement {
 }
 
 fn parse_text(sql: &str) -> ParseOutput {
+    parse_text_result(sql).expect("supported framing should parse")
+}
+
+fn parse_text_result(sql: &str) -> Result<ParseOutput, EngineError> {
     let source = Source::new("framing-test", "query.sql", sql);
     let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
     let lexed = tsql_lexer::TsqlLexer
         .lex(&source, &dialect)
         .expect("UTF-8 source should lex");
-    HandwrittenParser
-        .parse(&source, &dialect, lexed)
-        .expect("supported framing should parse")
+    HandwrittenParser.parse(&source, &dialect, lexed)
 }
 
 #[test]
@@ -326,6 +328,82 @@ fn parses_unary_parenthesized_and_logical_expressions() {
             }
         )
     ));
+}
+
+#[test]
+fn subquery_nesting_is_bounded_with_an_explicit_error() {
+    let nested =
+        |depth: usize| format!("SELECT {}1{}", "(SELECT ".repeat(depth), ")".repeat(depth));
+    let output = parse_text(&nested(super::MAX_SUBQUERY_NESTING));
+    assert_eq!(output.diagnostics, []);
+    assert!(matches!(
+        parse_text_result(&nested(super::MAX_SUBQUERY_NESTING + 1)),
+        Err(EngineError::InvalidInput(message))
+            if message.starts_with("subquery nesting limit exceeded (maximum depth 1024) at byte ")
+    ));
+}
+
+#[test]
+fn recursive_expression_nesting_is_bounded_only_by_the_resource_ceiling() {
+    for depth in [
+        super::MAX_EXPRESSION_NESTING - 1,
+        super::MAX_EXPRESSION_NESTING,
+    ] {
+        let sql = format!("SELECT {}1{}", "(".repeat(depth), ")".repeat(depth));
+        let output = parse_text(&sql);
+        assert_eq!(output.diagnostics, [], "{depth}");
+        let expression = &select(&output).items[0].expression;
+        assert_eq!(
+            expression.span(),
+            Span::new(7, sql.len()).expect("valid expression span")
+        );
+
+        let mut nested = expression;
+        let mut actual_depth = 0;
+        while let Expression::Parenthesized { expression, .. } = nested {
+            actual_depth += 1;
+            nested = expression;
+        }
+        assert_eq!(actual_depth, depth);
+    }
+
+    for sql in [
+        format!(
+            "SELECT {}1{}",
+            "(".repeat(super::MAX_EXPRESSION_NESTING + 1),
+            ")".repeat(super::MAX_EXPRESSION_NESTING + 1)
+        ),
+        format!(
+            "SELECT {}1 +",
+            "(".repeat(super::MAX_EXPRESSION_NESTING * 2)
+        ),
+    ] {
+        let first = parse_text_result(&sql);
+        let second = parse_text_result(&sql);
+        assert_eq!(first, second);
+        assert!(
+            matches!(
+                first,
+                Err(EngineError::InvalidInput(message))
+                    if message.starts_with("expression nesting limit exceeded")
+            ),
+            "{}",
+            &sql[..32]
+        );
+    }
+}
+
+#[test]
+fn case_nesting_is_not_limited_to_sql_server_level_ten() {
+    // SQL Server rejects level 11 (error 125) but ScriptDom accepts it.
+    for depth in [10, 11, 64] {
+        let sql = format!(
+            "SELECT {}1{}",
+            "CASE WHEN 1 = 1 THEN ".repeat(depth),
+            " END".repeat(depth)
+        );
+        assert_eq!(parse_text(&sql).diagnostics, [], "{depth}");
+    }
 }
 
 #[test]

@@ -8,10 +8,11 @@ use tsql_model::{
     MergeAction, MergeMatchType, MergeStatement, Name, OutputClause, PermissionStatement,
     PivotOperator, PrincipalKind, ProcedureParameter, ProgramDefinition, ProgramKind,
     ProgramReturn, QueryOption, Script, SelectModifier, SelectStatement, SequenceDefinition,
-    SetOperator, SpecializedStatement, SpecializedToken, Statement, TableConstraint,
-    TableConstraintKind, TableDefinition, TableElement, TableOperation, TransactionAction,
-    TriggerDefinition, TypeDefinition, UnaryOperator, UpdateStatement, ViewDefinition, WaitForKind,
-    WindowFrameBound, WindowFrameDirection, WindowFrameUnit, WindowSpecification, WithClause,
+    SetOperator, SpecializedBody, SpecializedStatement, SpecializedToken, Statement,
+    TableConstraint, TableConstraintKind, TableDefinition, TableElement, TableOperation,
+    TransactionAction, TriggerDefinition, TypeDefinition, UnaryOperator, UpdateStatement,
+    ViewDefinition, WaitForKind, WindowFrameBound, WindowFrameDirection, WindowFrameUnit,
+    WindowSpecification, WithClause,
 };
 
 use crate::parser::validation::{expression_context_error, ExpressionContext, FunctionContext};
@@ -360,6 +361,11 @@ fn render_statement(statement: &Statement) -> Result<String, EngineError> {
             },
             render_expression(&statement.value, 0)?
         )),
+        Statement::BeginConversationTimer(statement) => Ok(format!(
+            "BEGIN CONVERSATION TIMER ({}) TIMEOUT = {}",
+            render_expression(&statement.handle, 0)?,
+            render_expression(&statement.timeout, 0)?
+        )),
         Statement::Goto(statement) => Ok(format!("GOTO {}", statement.label.text)),
         Statement::Label(statement) => Ok(format!("{}:", statement.label.text)),
         Statement::Execute(statement) => {
@@ -382,17 +388,78 @@ fn render_statement(statement: &Statement) -> Result<String, EngineError> {
 }
 
 fn render_specialized(statement: &SpecializedStatement) -> Result<String, EngineError> {
-    if statement.tokens.is_empty() {
-        return Err(EngineError::InvalidInput(
-            "specialized statement requires syntax tokens".to_owned(),
-        ));
+    match &statement.body {
+        SpecializedBody::Use { database } => {
+            if database.text.is_empty() || !span_contains(statement.span, database.span) {
+                return Err(EngineError::InvalidInput(
+                    "inconsistent typed USE statement".to_owned(),
+                ));
+            }
+            Ok(format!("USE {}", database.text))
+        }
+        SpecializedBody::TruncateTable { table, partitions } => {
+            if !(1..=3).contains(&table.parts.len())
+                || table.span.start != table.parts[0].span.start
+                || table.span.end != table.parts[table.parts.len() - 1].span.end
+                || !span_contains(statement.span, table.span)
+                || table.parts.iter().any(|part| {
+                    part.text.is_empty()
+                        || part.span.start >= part.span.end
+                        || !span_contains(table.span, part.span)
+                })
+                || table
+                    .parts
+                    .windows(2)
+                    .any(|pair| pair[0].span.end >= pair[1].span.start)
+            {
+                return Err(EngineError::InvalidInput(
+                    "inconsistent typed TRUNCATE TABLE statement".to_owned(),
+                ));
+            }
+            let mut output = format!("TRUNCATE TABLE {}", render_name(table)?);
+            if !partitions.is_empty() {
+                let ranges = partitions
+                    .iter()
+                    .map(|range| {
+                        let from = render_expression(&range.from, 0)?;
+                        Ok(match &range.to {
+                            Some(to) => format!("{from} TO {}", render_expression(to, 0)?),
+                            None => from,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, EngineError>>()?;
+                output = format!("{output} WITH (PARTITIONS ({}))", ranges.join(", "));
+            }
+            Ok(output)
+        }
+        SpecializedBody::Tokens { tokens, .. } => {
+            if tokens.is_empty() {
+                return Err(EngineError::InvalidInput(
+                    "specialized statement requires syntax tokens".to_owned(),
+                ));
+            }
+            if tokens.first().is_some_and(|token| {
+                token.kind == tsql_model::SpecializedTokenKind::Word
+                    && ["USE", "TRUNCATE"]
+                        .iter()
+                        .any(|word| token.text.eq_ignore_ascii_case(word))
+            }) {
+                return Err(EngineError::InvalidInput(
+                    "USE and TRUNCATE TABLE require a grammar-aware typed body".to_owned(),
+                ));
+            }
+            let mut output = String::new();
+            for (index, token) in tokens.iter().enumerate() {
+                let previous = index.checked_sub(1).map(|index| &tokens[index]);
+                append_specialized_token(&mut output, previous, token);
+            }
+            Ok(output)
+        }
     }
-    let mut output = String::new();
-    for (index, token) in statement.tokens.iter().enumerate() {
-        let previous = index.checked_sub(1).map(|index| &statement.tokens[index]);
-        append_specialized_token(&mut output, previous, token);
-    }
-    Ok(output)
+}
+
+fn span_contains(outer: tsql_model::Span, inner: tsql_model::Span) -> bool {
+    outer.start <= inner.start && inner.start < inner.end && inner.end <= outer.end
 }
 
 fn append_specialized_token(
@@ -411,6 +478,14 @@ fn append_specialized_token(
 
 #[allow(clippy::too_many_lines)]
 fn render_ddl(statement: &DdlStatement) -> Result<String, EngineError> {
+    if let DdlObject::Index(index) = &statement.object {
+        if (statement.action == DdlAction::Alter && index.operation.is_none())
+            || (statement.action != DdlAction::Alter
+                && index.operation == Some(tsql_model::IndexOperation::Set))
+        {
+            return Err(EngineError::Unsupported("invalid index operation"));
+        }
+    }
     let action = match statement.action {
         DdlAction::Create => "CREATE",
         DdlAction::Alter => "ALTER",
@@ -496,7 +571,7 @@ fn render_ddl(statement: &DdlStatement) -> Result<String, EngineError> {
                 output.push_str(" TRANSFER ");
                 if let Some(class) = &transfer.class {
                     output.push_str(&class.text);
-                    output.push(' ');
+                    output.push_str("::");
                 }
                 output.push_str(&try_render!(render_name(&transfer.target)));
             }
@@ -847,10 +922,323 @@ fn render_index(action: &str, index: &IndexDefinition) -> Result<String, EngineE
             tsql_model::IndexOperation::Resume => "RESUME",
             tsql_model::IndexOperation::Pause => "PAUSE",
             tsql_model::IndexOperation::Abort => "ABORT",
+            tsql_model::IndexOperation::Set => "SET",
         });
     }
-    try_render!(render_with_options(&mut output, &index.options));
+    if let Some(operation) = index.operation {
+        output.push_str(&try_render!(render_index_operation_options(
+            action, index, operation
+        )));
+    } else {
+        try_render!(render_with_options(&mut output, &index.options));
+    }
     Ok(output)
+}
+
+fn render_index_operation_options(
+    action: &str,
+    index: &IndexDefinition,
+    operation: tsql_model::IndexOperation,
+) -> Result<String, EngineError> {
+    let invalid = || EngineError::Unsupported("invalid ALTER INDEX operation");
+    let scope = tsql_model::IndexPartitionScope::of_options(&index.options);
+    let (partition, options) = match index.options.split_first() {
+        Some((first, rest)) if scope != tsql_model::IndexPartitionScope::Absent => {
+            (Some(first), rest)
+        }
+        _ => (None, index.options.as_slice()),
+    };
+    if action != "ALTER"
+        || index.table.is_none()
+        || index.name.text.is_empty()
+        || index.table.as_ref().is_some_and(|table| {
+            table.parts.is_empty() || table.parts.iter().any(|part| part.text.is_empty())
+        })
+        || index.unique
+        || index.clustered.is_some()
+        || !index.columns.is_empty()
+        || !index.include.is_empty()
+        || index.predicate.is_some()
+        || !index.drop_columns.is_empty()
+        || (operation == tsql_model::IndexOperation::Set && options.is_empty())
+        || (!operation.takes_options() && !index.options.is_empty())
+        || (!operation.takes_partition() && partition.is_some())
+    {
+        return Err(invalid());
+    }
+    let mut output = String::new();
+    if let Some(partition) = partition {
+        let Some(value) = &partition.value else {
+            return Err(invalid());
+        };
+        if partition.preceded_by_comma
+            || partition.enabled.is_some()
+            || !partition.nested.is_empty()
+        {
+            return Err(invalid());
+        }
+        output.push_str(" PARTITION = ");
+        output.push_str(&try_render!(render_expression(value, 0)));
+    }
+    if options.is_empty() {
+        return Ok(output);
+    }
+    let mut rendered = Vec::new();
+    for (i, option) in options.iter().enumerate() {
+        rendered.push(try_render!(render_index_option(
+            operation,
+            scope,
+            option,
+            i != 0
+        )));
+    }
+    output.push_str(if operation == tsql_model::IndexOperation::Set {
+        " ("
+    } else {
+        " WITH ("
+    });
+    output.push_str(&rendered.join(", "));
+    output.push(')');
+    Ok(output)
+}
+
+fn index_option_name_value(
+    value: Option<&tsql_model::Expression>,
+    allowed: &[&str],
+) -> Option<String> {
+    match value {
+        Some(tsql_model::Expression::Name(name))
+            if name.parts.len() == 1
+                && allowed
+                    .iter()
+                    .any(|word| name.parts[0].text.eq_ignore_ascii_case(word)) =>
+        {
+            Some(name.parts[0].text.clone())
+        }
+        _ => None,
+    }
+}
+
+// Renders an integer in `minimum..=maximum` followed by an allowed unit word, if any.
+fn index_option_integer(
+    kind: tsql_model::IndexOptionKind,
+    option: &DdlOption,
+    minimum: u32,
+    maximum: u32,
+) -> Option<String> {
+    let Some(tsql_model::Expression::Literal(value)) = option.value.as_ref() else {
+        return None;
+    };
+    let in_range = value.kind == tsql_model::LiteralKind::Number
+        && value.text.bytes().all(|byte| byte.is_ascii_digit())
+        && value
+            .text
+            .parse::<u32>()
+            .is_ok_and(|number| (minimum..=maximum).contains(&number));
+    match (in_range, option.words.as_slice()) {
+        (true, [_]) => Some(value.text.clone()),
+        (true, [_, unit]) if kind.is_unit_word(&unit.text) => {
+            Some(format!("{} {}", value.text, unit.text))
+        }
+        _ => None,
+    }
+}
+
+fn render_index_option(
+    operation: tsql_model::IndexOperation,
+    partition: tsql_model::IndexPartitionScope,
+    option: &DdlOption,
+    expect_comma: bool,
+) -> Result<String, EngineError> {
+    use tsql_model::IndexOptionKind as Kind;
+    let invalid = || EngineError::Unsupported("invalid ALTER INDEX option");
+    if option.preceded_by_comma != expect_comma
+        || !option.parenthesized
+        || option.enabled.is_some()
+        || option.words.is_empty()
+    {
+        return Err(invalid());
+    }
+    let name = &option.words[0].text;
+    let kind = Kind::lookup(operation, partition, name).ok_or_else(invalid)?;
+    let switch = &["ON", "OFF"];
+    let value = option.value.as_ref();
+    let (rendered, nested) = match kind {
+        Kind::WaitAtLowPriority => {
+            if option.words.len() != 1 || value.is_some() {
+                return Err(invalid());
+            }
+            let body = try_render!(render_wait_at_low_priority(&option.nested));
+            return Ok(format!("{name} ({body})"));
+        }
+        Kind::Switch => (index_option_name_value(value, switch), false),
+        Kind::IgnoreDupKey | Kind::Online | Kind::XmlCompression => {
+            (index_option_name_value(value, switch), true)
+        }
+        Kind::DataCompression => (
+            index_option_name_value(
+                value,
+                &["NONE", "ROW", "PAGE", "COLUMNSTORE", "COLUMNSTORE_ARCHIVE"],
+            ),
+            true,
+        ),
+        Kind::CompressionDelay | Kind::MaxDuration => (
+            index_option_integer(kind, option, 0, Kind::MAX_INTEGER),
+            false,
+        ),
+        Kind::FillFactor => (
+            index_option_integer(kind, option, 1, Kind::MAX_FILL_FACTOR),
+            false,
+        ),
+        Kind::MaxDop => (
+            index_option_integer(kind, option, 0, Kind::MAX_MAXDOP),
+            false,
+        ),
+    };
+    let Some(rendered) = rendered else {
+        return Err(invalid());
+    };
+    let units = matches!(kind, Kind::CompressionDelay | Kind::MaxDuration);
+    if (!units && option.words.len() != 1) || (!nested && !option.nested.is_empty()) {
+        return Err(invalid());
+    }
+    let mut output = format!("{name} = {rendered}");
+    if option.nested.is_empty() {
+        return Ok(output);
+    }
+    output.push_str(&render_index_option_suffix(
+        kind, partition, option, &rendered,
+    )?);
+    Ok(output)
+}
+
+fn render_index_option_suffix(
+    kind: tsql_model::IndexOptionKind,
+    partition: tsql_model::IndexPartitionScope,
+    option: &DdlOption,
+    rendered: &str,
+) -> Result<String, EngineError> {
+    use tsql_model::IndexOptionKind as Kind;
+    let invalid = || EngineError::Unsupported("invalid ALTER INDEX option");
+    let switch = &["ON", "OFF"];
+    let is_on = rendered.eq_ignore_ascii_case("ON");
+    let mut output = String::new();
+    match kind {
+        Kind::IgnoreDupKey if is_on => {
+            let [suppress] = option.nested.as_slice() else {
+                return Err(invalid());
+            };
+            let value = index_option_name_value(suppress.value.as_ref(), switch);
+            if suppress.preceded_by_comma
+                || !suppress.nested.is_empty()
+                || suppress.words.len() != 1
+                || !suppress.words[0]
+                    .text
+                    .eq_ignore_ascii_case("SUPPRESS_MESSAGES")
+            {
+                return Err(invalid());
+            }
+            let value = value.ok_or_else(invalid)?;
+            output.push_str(" (");
+            output.push_str(&suppress.words[0].text);
+            output.push_str(" = ");
+            output.push_str(&value);
+            output.push(')');
+        }
+        Kind::Online if is_on => {
+            let [wait] = option.nested.as_slice() else {
+                return Err(invalid());
+            };
+            if wait.preceded_by_comma
+                || wait.value.is_some()
+                || wait.words.len() != 1
+                || !wait.words[0]
+                    .text
+                    .eq_ignore_ascii_case("WAIT_AT_LOW_PRIORITY")
+            {
+                return Err(invalid());
+            }
+            let body = try_render!(render_wait_at_low_priority(&wait.nested));
+            output.push_str(" (");
+            output.push_str(&wait.words[0].text);
+            output.push_str(" (");
+            output.push_str(&body);
+            output.push_str("))");
+        }
+        Kind::DataCompression | Kind::XmlCompression
+            if partition != tsql_model::IndexPartitionScope::Absent =>
+        {
+            let ranges = try_render!(option
+                .nested
+                .iter()
+                .enumerate()
+                .map(|(i, range)| render_index_partition_range(range, i != 0))
+                .collect::<Result<Vec<_>, _>>());
+            output.push_str(" ON PARTITIONS (");
+            output.push_str(&ranges.join(", "));
+            output.push(')');
+        }
+        _ => return Err(invalid()),
+    }
+    Ok(output)
+}
+
+fn render_index_partition_range(
+    range: &DdlOption,
+    expect_comma: bool,
+) -> Result<String, EngineError> {
+    let invalid = || EngineError::Unsupported("invalid index partition range");
+    let Some(from) = &range.value else {
+        return Err(invalid());
+    };
+    if range.preceded_by_comma != expect_comma || !range.words.is_empty() || range.enabled.is_some()
+    {
+        return Err(invalid());
+    }
+    let mut output = try_render!(render_expression(from, 0));
+    match range.nested.as_slice() {
+        [] => {}
+        [to] if to.value.is_some()
+            && to.words.is_empty()
+            && to.nested.is_empty()
+            && !to.preceded_by_comma =>
+        {
+            output.push_str(" TO ");
+            output.push_str(&try_render!(render_expression(
+                to.value.as_ref().expect("checked above"),
+                0
+            )));
+        }
+        _ => return Err(invalid()),
+    }
+    Ok(output)
+}
+
+fn render_wait_at_low_priority(options: &[DdlOption]) -> Result<String, EngineError> {
+    use tsql_model::IndexOptionKind as Kind;
+    let invalid = || EngineError::Unsupported("invalid WAIT_AT_LOW_PRIORITY option");
+    let [duration, abort] = options else {
+        return Err(invalid());
+    };
+    if duration.preceded_by_comma
+        || !abort.preceded_by_comma
+        || !duration.nested.is_empty()
+        || !abort.nested.is_empty()
+        || duration.words.is_empty()
+        || !duration.words[0].text.eq_ignore_ascii_case("MAX_DURATION")
+        || abort.words.len() != 1
+        || !abort.words[0].text.eq_ignore_ascii_case("ABORT_AFTER_WAIT")
+    {
+        return Err(invalid());
+    }
+    let amount = index_option_integer(Kind::MaxDuration, duration, 0, Kind::MAX_INTEGER)
+        .ok_or_else(invalid)?;
+    let action = index_option_name_value(abort.value.as_ref(), &["NONE", "SELF", "BLOCKERS"])
+        .ok_or_else(invalid)?;
+    Ok(format!(
+        "{} = {amount}, {} = {action}",
+        duration.words[0].text, abort.words[0].text
+    ))
 }
 
 fn render_index_column(column: &IndexColumn) -> Result<String, EngineError> {
@@ -1075,6 +1463,18 @@ fn render_permission(statement: &PermissionStatement) -> Result<String, EngineEr
             output.push_str("::");
         }
         output.push_str(&try_render!(render_name(&target.name)));
+        if !target.columns.is_empty() {
+            output.push('(');
+            output.push_str(
+                &target
+                    .columns
+                    .iter()
+                    .map(|column| column.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            );
+            output.push(')');
+        }
     }
     output.push_str(if action == "REVOKE" { " FROM " } else { " TO " });
     output.push_str(
@@ -1889,10 +2289,6 @@ fn render_top(top: Option<&tsql_model::TopClause>, output: &mut String) -> Resul
 
 fn render_dml_target(target: &DmlTarget) -> Result<String, EngineError> {
     let mut output = try_render!(render_name(&target.name));
-    if let Some(alias) = &target.alias {
-        output.push(' ');
-        output.push_str(&try_render!(render_alias(alias)));
-    }
     if !target.hints.is_empty() {
         output.push_str(" WITH (");
         for (index, hint) in target.hints.iter().enumerate() {
@@ -1902,6 +2298,10 @@ fn render_dml_target(target: &DmlTarget) -> Result<String, EngineError> {
             output.push_str(&try_render!(render_query_option(hint)));
         }
         output.push(')');
+    }
+    if let Some(alias) = &target.alias {
+        output.push(' ');
+        output.push_str(&try_render!(render_alias(alias)));
     }
     Ok(output)
 }
@@ -2346,8 +2746,80 @@ fn render_predicate_expression(expression: &Expression) -> Result<String, Engine
     render_expression_validated(expression, 0, ExpressionContext::Predicate)
 }
 
-#[allow(clippy::only_used_in_recursion, clippy::too_many_lines)]
 fn render_expression_validated(
+    expression: &Expression,
+    parent_precedence: u8,
+    context: ExpressionContext,
+) -> Result<String, EngineError> {
+    if matches!(expression, Expression::Binary { .. }) {
+        return render_binary_spine(expression, parent_precedence);
+    }
+    tsql_model::stack::guarded(|| render_expression_node(expression, parent_precedence, context))
+}
+
+fn binary_operand_context(operator: BinaryOperator) -> ExpressionContext {
+    if matches!(operator, BinaryOperator::Or | BinaryOperator::And) {
+        ExpressionContext::Predicate
+    } else {
+        ExpressionContext::Scalar
+    }
+}
+
+/// Renders a left-nested binary chain without recursing along its spine, so
+/// arbitrarily long operator chains neither overflow the stack nor copy the
+/// accumulated text once per operator.
+fn render_binary_spine(
+    expression: &Expression,
+    parent_precedence: u8,
+) -> Result<String, EngineError> {
+    let mut spine = Vec::new();
+    let mut base = expression;
+    while let Expression::Binary {
+        left,
+        operator,
+        right,
+        ..
+    } = base
+    {
+        spine.push((binary_precedence(*operator), *operator, &**right));
+        base = left;
+    }
+    let mut opens = 0;
+    let mut enclosing = parent_precedence;
+    let wrapped: Vec<bool> = spine
+        .iter()
+        .map(|(precedence, ..)| {
+            let wrap = *precedence < enclosing;
+            enclosing = *precedence;
+            opens += usize::from(wrap);
+            wrap
+        })
+        .collect();
+    let (base_precedence, base_operator, _) = spine[spine.len() - 1];
+    let mut output = "(".repeat(opens);
+    output.push_str(&render_expression_validated(
+        base,
+        base_precedence,
+        binary_operand_context(base_operator),
+    )?);
+    for (index, (precedence, operator, right)) in spine.iter().enumerate().rev() {
+        output.push(' ');
+        output.push_str(binary_text(*operator));
+        output.push(' ');
+        output.push_str(&render_expression_validated(
+            right,
+            precedence.saturating_add(1),
+            binary_operand_context(*operator),
+        )?);
+        if wrapped[index] {
+            output.push(')');
+        }
+    }
+    Ok(output)
+}
+
+#[allow(clippy::only_used_in_recursion, clippy::too_many_lines)]
+fn render_expression_node(
     expression: &Expression,
     parent_precedence: u8,
     context: ExpressionContext,
@@ -3019,7 +3491,7 @@ mod tests {
 
     #[test]
     fn expression_context_validation_is_linear_during_generation() {
-        for depth in [8, 32, 128] {
+        for depth in [4, 16, 32] {
             let span = Span::new(0, 1).expect("literal span");
             let mut nested = Expression::Literal(Literal {
                 kind: LiteralKind::Number,

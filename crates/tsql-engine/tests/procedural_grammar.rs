@@ -4,7 +4,8 @@ use tsql_engine::{HandwrittenGenerator, HandwrittenParser};
 use tsql_lexer::TsqlLexer;
 use tsql_model::{
     CursorAction, CursorStatement, Declaration, DelayedDurability, Dialect, ExecuteTarget,
-    FetchDirection, Source, SqlServerVersion, Statement, TransactionAction,
+    Expression, FetchDirection, Literal, LiteralKind, Source, Span, SqlServerVersion, Statement,
+    TransactionAction,
 };
 
 fn parse(
@@ -426,14 +427,16 @@ fn transaction_preserves_identifier_token_utility_boundaries() {
             let Statement::Specialized(checkpoint) = statements[1] else {
                 panic!("expected following CHECKPOINT");
             };
-            assert_eq!(checkpoint.kind, tsql_model::SpecializedKind::System);
+            assert_eq!(checkpoint.kind(), tsql_model::SpecializedKind::System);
             assert_eq!(
                 &sql[checkpoint.span.start..checkpoint.span.end],
                 "CHECKPOINT 5;"
             );
+            let tsql_model::SpecializedBody::Tokens { tokens, .. } = &checkpoint.body else {
+                panic!("expected opaque tokens");
+            };
             assert_eq!(
-                checkpoint
-                    .tokens
+                tokens
                     .iter()
                     .map(|token| token.text.as_str())
                     .collect::<Vec<_>>(),
@@ -475,7 +478,7 @@ fn bare_system_utilities_after_transactions_are_following_statements() {
                 let Statement::Specialized(system) = &statements[1] else {
                     panic!("{sql}: expected a system utility");
                 };
-                assert_eq!(system.kind, tsql_model::SpecializedKind::System);
+                assert_eq!(system.kind(), tsql_model::SpecializedKind::System);
                 assert_eq!(&sql[system.span.start..system.span.end], utility);
             }
         }
@@ -666,7 +669,7 @@ fn malformed_transaction_inside_block_preserves_end() {
 
 #[test]
 fn parses_stored_dynamic_and_insert_execute_forms() {
-    let sql = "EXECUTE @status = dbo.proc @id = 7, @answer OUTPUT; \
+    let sql = "EXECUTE @status = dbo.proc @id = 7, @answer = @answer OUTPUT; \
                EXEC ('SELECT ' + CAST(@column AS nvarchar(128)) + ' FROM dbo.t'); \
                INSERT dbo.audit(id, note) EXECUTE dbo.capture @id, @note = 'x';";
     let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025);
@@ -698,7 +701,7 @@ fn parses_stored_dynamic_and_insert_execute_forms() {
 
 #[test]
 fn parses_shared_execute_at_linked_server_and_round_trips() {
-    let sql = "EXECUTE @status = dbo.remote_proc @id = 1 AT ReportingServer; \
+    let sql = "EXECUTE (@statement) AT ReportingServer; \
                INSERT dbo.remote_rows EXECUTE ('SELECT 1') AT Linked01;";
     let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2022);
     assert_eq!(diagnostics, [], "{diagnostics:?}");
@@ -774,12 +777,12 @@ fn procedural_round_trips_are_semantically_stable() {
     for sql in [
         "DECLARE @i int = 1; SET @i += 2; SELECT @i = id FROM dbo.t;",
         "IF @i = 1 BEGIN PRINT 'yes'; RETURN; END ELSE WHILE @i < 3 SET @i += 1;",
-        "BEGIN TRY EXEC @status = dbo.p @id = 1, @out OUTPUT; END TRY BEGIN CATCH THROW; END CATCH",
+        "BEGIN TRY EXEC @status = dbo.p @id = 1, @out = @out OUTPUT; END TRY BEGIN CATCH THROW; END CATCH",
         "BEGIN TRANSACTION tx; SAVE TRANSACTION point_1; ROLLBACK TRANSACTION tx;",
         "WAITFOR TIME '12:00:00'; target: GOTO target;",
         "DECLARE c CURSOR GLOBAL SCROLL FOR SELECT id FROM dbo.t; OPEN c; FETCH ABSOLUTE 2 FROM c INTO @id; CLOSE c; DEALLOCATE c;",
         "EXECUTE ('SELECT 1'); INSERT dbo.t(id) EXEC dbo.load @id = 1;",
-        "EXECUTE @status = dbo.remote_proc @id = 1 AT ReportingServer;",
+        "EXECUTE (@statement) AT ReportingServer;",
     ] {
         assert_round_trip(sql);
     }
@@ -841,6 +844,380 @@ fn comments_trivia_and_go_preserve_block_spans() {
         &sql[block.span.start..block.span.end],
         "BEGIN\r\n  -- body\r\n  PRINT @x;\r\nEND"
     );
+}
+
+#[test]
+fn conversation_timer_acceptance_in_both_profiles() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let (_, diagnostics) = parse(
+            "BEGIN CONVERSATION TIMER (@h) TIMEOUT = 30; SELECT 1;",
+            version,
+        );
+        assert_eq!(diagnostics, [], "{version:?}");
+    }
+}
+
+#[test]
+fn conversation_timer_recovery_preserves_following_select() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let (script, diagnostics) =
+            parse("BEGIN CONVERSATION TIMER (@h) TIMEOUT = SELECT 1;", version);
+        assert_ne!(diagnostics, []);
+        assert!(matches!(
+            script.batches[0].statements[0],
+            Statement::Error { .. }
+        ));
+        assert!(matches!(
+            script.batches[0].statements[1],
+            Statement::Select(_)
+        ));
+    }
+}
+
+#[test]
+fn conversation_timer_independent_conformance_fixture() {
+    // Independent oracle: Microsoft Learn's two-minute timer example, with
+    // whitespace normalized. ScriptDom TSql160.g:25660-25675 independently
+    // establishes expression operands; this fixture claims only its simple form.
+    // https://learn.microsoft.com/en-us/sql/t-sql/statements/begin-conversation-timer-transact-sql
+    // https://github.com/microsoft/SqlScriptDOM/blob/main/SqlScriptDom/Parser/TSql/TSql160.g#L25660-L25675
+    let sql = "BEGIN CONVERSATION TIMER (@dialog_handle) TIMEOUT = 120";
+    let expected = serde_json::json!({
+        "kind": "begin_conversation_timer",
+        "handle": {
+            "kind": "variable", "text": "@dialog_handle",
+            "span": {"start": 26, "end": 40}
+        },
+        "timeout": {
+            "kind": "literal", "literal_kind": "Number", "text": "120",
+            "span": {"start": 52, "end": 55}
+        },
+        "span": {"start": 0, "end": 55}
+    });
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let (script, diagnostics) = parse(sql, version);
+        assert_eq!(diagnostics, []);
+        let statement = &script.batches[0].statements[0];
+        let Statement::BeginConversationTimer(timer) = statement else {
+            panic!("expected typed timer, not a generic block");
+        };
+        assert_eq!(timer.span, Span::new(0, 55).unwrap());
+        assert_eq!(statement.span(), timer.span);
+        assert_eq!(
+            timer.handle,
+            Expression::Variable {
+                text: "@dialog_handle".to_owned(),
+                span: Span::new(26, 40).unwrap()
+            }
+        );
+        assert_eq!(
+            timer.timeout,
+            Expression::Literal(Literal {
+                kind: LiteralKind::Number,
+                text: "120".to_owned(),
+                span: Span::new(52, 55).unwrap()
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(StatementFingerprint::from(statement)).unwrap(),
+            expected
+        );
+        assert_eq!(
+            HandwrittenGenerator
+                .generate(&script, &Dialect::sql_server(version))
+                .unwrap(),
+            sql
+        );
+    }
+}
+
+#[derive(Default)]
+struct TimerVisitor {
+    timers: usize,
+    operands: Vec<Expression>,
+}
+impl AstVisitor for TimerVisitor {
+    fn visit_begin_conversation_timer_statement(
+        &mut self,
+        _statement: &tsql_model::BeginConversationTimerStatement,
+    ) {
+        self.timers += 1;
+    }
+
+    fn visit_expression(&mut self, expression: &Expression) {
+        self.operands.push(expression.clone());
+    }
+}
+
+#[test]
+fn conversation_timer_operands_spans_generation_and_traversal() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for (handle, timeout) in [
+            ("@h", "0"),
+            ("@dialog", "@seconds"),
+            ("'01234567-89ab-cdef-0123-456789abcdef'", "120"),
+            (
+                "N'not a runtime type check''s responsibility'",
+                "999999999999999999999999",
+            ),
+            ("@名", "@秒"),
+            ("1", "- 5"),
+            ("@a + @b", "1 + 1"),
+            ("NEWID()", "ABS(@t)"),
+            ("NULL", "NULL"),
+            ("@h", "CASE WHEN @t > 0 THEN 1 ELSE 2 END"),
+            ("(@h)", "(SELECT 1)"),
+        ] {
+            let sql =
+                format!("/* timer */ begin conversation timer ( {handle} ) timeout = {timeout};");
+            let (script, diagnostics) = parse(&sql, version);
+            assert_eq!(diagnostics, [], "{sql}");
+            let Statement::BeginConversationTimer(timer) = &script.batches[0].statements[0] else {
+                panic!("expected timer");
+            };
+            assert_eq!(
+                &sql[timer.handle.span().start..timer.handle.span().end],
+                handle
+            );
+            assert_eq!(
+                &sql[timer.timeout.span().start..timer.timeout.span().end],
+                timeout
+            );
+            assert_eq!(
+                &sql[timer.span.start..timer.span.end],
+                &sql[12..sql.len() - 1]
+            );
+            let mut visitor = TimerVisitor::default();
+            walk_script(&mut visitor, &script);
+            assert_eq!(visitor.timers, 1);
+            assert!(visitor.operands.contains(&timer.handle));
+            assert!(visitor.operands.contains(&timer.timeout));
+            let fingerprint = StatementFingerprint::from(&script.batches[0].statements[0]);
+            let mut changed = script.clone();
+            let Statement::BeginConversationTimer(changed_timer) =
+                &mut changed.batches[0].statements[0]
+            else {
+                unreachable!()
+            };
+            changed_timer.handle = timer.timeout.clone();
+            assert_ne!(
+                fingerprint,
+                StatementFingerprint::from(&changed.batches[0].statements[0])
+            );
+            changed = script.clone();
+            let Statement::BeginConversationTimer(changed_timer) =
+                &mut changed.batches[0].statements[0]
+            else {
+                unreachable!()
+            };
+            changed_timer.timeout = timer.handle.clone();
+            assert_ne!(
+                fingerprint,
+                StatementFingerprint::from(&changed.batches[0].statements[0])
+            );
+            let generated = HandwrittenGenerator
+                .generate(&script, &Dialect::sql_server(version))
+                .unwrap();
+            assert_eq!(
+                generated,
+                format!("BEGIN CONVERSATION TIMER ({handle}) TIMEOUT = {timeout};")
+            );
+            let (reparsed, diagnostics) = parse(&generated, version);
+            assert_eq!(diagnostics, []);
+            assert_eq!(
+                without_spans(&script.batches[0].statements[0]),
+                without_spans(&reparsed.batches[0].statements[0])
+            );
+            assert_eq!(
+                HandwrittenGenerator
+                    .generate(&reparsed, &Dialect::sql_server(version))
+                    .unwrap(),
+                generated
+            );
+        }
+    }
+}
+
+const MALFORMED_CONVERSATION_TIMERS: &[&str] = &[
+    "BEGIN CONVERSATION",
+    "BEGIN CONVERSATION (@h) TIMEOUT = 1",
+    "BEGIN CONVERSATION TIMER @h) TIMEOUT = 1",
+    "BEGIN CONVERSATION TIMER (@h TIMEOUT = 1",
+    "BEGIN CONVERSATION TIMER () TIMEOUT = 1",
+    "BEGIN CONVERSATION TIMER (@h) = 1",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT 1",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT =",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = ,",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = 1 junk",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = 1 +",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = 1, 2",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = (",
+    "BEGIN CONVERSATION TIMER (@h) TIMEOUT = ((@seconds) +",
+];
+
+#[test]
+fn conversation_timer_malformed_and_unsupported_forms_recover_at_boundaries() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for &malformed in MALFORMED_CONVERSATION_TIMERS {
+            for separator in [" ", "; ", "\nGO\n", ";\nGO\n"] {
+                let sql = format!("{malformed}{separator}SELECT 42;");
+                let (script, diagnostics) = parse(&sql, version);
+                assert!(!diagnostics.is_empty(), "{sql}");
+                assert_eq!(
+                    parse(&sql, version).1,
+                    diagnostics,
+                    "deterministic diagnostics"
+                );
+                assert!(
+                    matches!(script.batches[0].statements[0], Statement::Error { .. }),
+                    "{sql}"
+                );
+                assert!(
+                    matches!(
+                        script
+                            .batches
+                            .last()
+                            .unwrap()
+                            .statements
+                            .iter()
+                            .find(|statement| matches!(statement, Statement::Select(_))),
+                        Some(Statement::Select(_))
+                    ),
+                    "{sql}: {script:?}"
+                );
+                assert_eq!(
+                    script.batches.len(),
+                    if separator.contains("GO") { 2 } else { 1 },
+                    "{sql}"
+                );
+                assert!(
+                    diagnostics.iter().any(|diagnostic| matches!(
+                        diagnostic.code.as_str(),
+                        "PARSER_EXPECTED_TOKEN" | "PARSER_EXPECTED_EXPRESSION"
+                    )),
+                    "{sql}"
+                );
+                assert!(
+                    script
+                        .batches
+                        .iter()
+                        .flat_map(|batch| &batch.statements)
+                        .all(|statement| {
+                            !matches!(
+                                statement,
+                                Statement::Block(_) | Statement::BeginConversationTimer(_)
+                            )
+                        }),
+                    "{sql}"
+                );
+            }
+            for terminator in ["", ";"] {
+                let sql =
+                    format!("IF 1 = 1 BEGIN {malformed}{terminator} END ELSE SELECT 2; SELECT 3;");
+                let (script, diagnostics) = parse(&sql, version);
+                assert!(!diagnostics.is_empty(), "{sql}");
+                let Statement::If(branch) = &script.batches[0].statements[0] else {
+                    panic!("{sql}: expected IF");
+                };
+                let Statement::Block(block) = &*branch.then_branch else {
+                    panic!("{sql}: expected outer block");
+                };
+                assert!(
+                    matches!(block.statements[0], Statement::Error { .. }),
+                    "{sql}"
+                );
+                assert!(
+                    matches!(branch.else_branch.as_deref(), Some(Statement::Select(_))),
+                    "{sql}"
+                );
+                assert!(
+                    script.batches[0]
+                        .statements
+                        .iter()
+                        .any(|statement| matches!(statement, Statement::Select(_))),
+                    "{sql}"
+                );
+                let sql = format!("IF 1 = 1 {malformed}{terminator} ELSE SELECT 2;");
+                let (script, _) = parse(&sql, version);
+                assert!(
+                    matches!(&script.batches[0].statements[0], Statement::If(branch)
+                        if matches!(&*branch.then_branch, Statement::Error { .. }) && branch.else_branch.is_some()),
+                    "{sql}"
+                );
+            }
+            let (script, diagnostics) = parse(malformed, version);
+            assert!(!diagnostics.is_empty(), "{malformed}");
+            assert!(matches!(
+                script.batches[0].statements[0],
+                Statement::Error { .. }
+            ));
+        }
+    }
+}
+
+#[test]
+fn conversation_timer_unclosed_case_preserves_following_else() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let (script, diagnostics) = parse(
+            "IF 1 = 1 BEGIN CONVERSATION TIMER (@h) TIMEOUT = CASE WHEN 1 = 1 THEN 1 ELSE SELECT 42;",
+            version,
+        );
+        assert_ne!(diagnostics, []);
+        assert!(
+            matches!(&script.batches[0].statements[0], Statement::If(branch)
+            if matches!(&*branch.then_branch, Statement::Error { .. })
+                && matches!(branch.else_branch.as_deref(), Some(Statement::Select(_))))
+        );
+    }
+}
+
+#[test]
+fn conversation_timer_begin_dispatch_regressions() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        let sql = "BEGIN TRAN tx; BEGIN TRANSACTION other; \
+                       BEGIN SELECT 1; BEGIN CONVERSATION TIMER (@h) TIMEOUT = 1 END \
+                       BEGIN conversation: SELECT 3; END \
+                       BEGIN TRY BEGIN CONVERSATION TIMER (@h) TIMEOUT = @seconds; END TRY \
+                       BEGIN CATCH SELECT 2; END CATCH";
+        let (script, diagnostics) = parse(sql, version);
+        assert_eq!(diagnostics, []);
+        let statements: Vec<_> = script.batches[0]
+            .statements
+            .iter()
+            .filter(|statement| !matches!(statement, Statement::Empty { .. }))
+            .collect();
+        assert!(matches!(
+            statements.as_slice(),
+            [
+                Statement::Transaction(_),
+                Statement::Transaction(_),
+                Statement::Block(_),
+                Statement::Block(_),
+                Statement::TryCatch(_)
+            ]
+        ));
+    }
 }
 
 #[test]

@@ -1,0 +1,22 @@
+{
+  "case_id": "merge-hint-before-alias",
+  "corpus_revision": "2026.12.6",
+  "dialect": "sqlserver-2025",
+  "expected_acceptance": "accepted",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 5,
+  "provenance_classification": "hand_authored",
+  "review": {
+    "ip_review_id": "public-ip-review-v1",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "reviewers": [
+      "repository-review"
+    ],
+    "status": "approved"
+  },
+  "schema_version": 1,
+  "snapshot_file": "snapshots/merge-hint-before-alias.json",
+  "source_sha256": "a57e816f17cccb1ecc75d6fb8e85d58a319014e2b657d192ebcbe384c159d4d0",
+  "sql_file": "sql/merge-hint-before-alias.sql"
+}
