@@ -395,6 +395,29 @@ pub struct FunctionCall {
     pub span: Span,
 }
 
+/// Explicit null behavior in a JSON constructor.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum JsonNullClause {
+    NullOnNull,
+    AbsentOnNull,
+}
+
+/// Values of a JSON array or expression-valued key/value pairs of an object.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum JsonConstructorValues {
+    Array(Vec<Expression>),
+    Object(Vec<(Expression, Expression)>),
+}
+
+/// Typed JSON constructor. An omitted null clause retains its function default.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct JsonConstructor {
+    pub values: JsonConstructorValues,
+    pub null_clause: Option<JsonNullClause>,
+    pub returning_json: bool,
+    pub span: Span,
+}
+
 /// One `WHEN` branch in a searched or simple `CASE`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CaseWhen {
@@ -543,6 +566,7 @@ pub enum Expression {
         span: Span,
     },
     Function(FunctionCall),
+    JsonConstructor(JsonConstructor),
     FullTextPredicate(FullTextPredicate),
     Case {
         operand: Option<Box<Self>>,
@@ -639,6 +663,7 @@ impl Expression {
             | Self::Subquery { span, .. }
             | Self::Match { span, .. } => *span,
             Self::Function(function) => function.span,
+            Self::JsonConstructor(constructor) => constructor.span,
             Self::FullTextPredicate(predicate) => predicate.span,
             Self::Cast(cast) => cast.span,
         }
