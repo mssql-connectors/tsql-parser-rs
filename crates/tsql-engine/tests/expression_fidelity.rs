@@ -1039,7 +1039,7 @@ fn window_groups_and_vector_search_are_explicit_unsupported_forms() {
         SqlServerVersion::SqlServer2025,
     )
     .expect("named VECTOR_SEARCH arguments are not scalar function arguments");
-    assert!(!diagnostics.is_empty());
+    assert_ne!(diagnostics.len(), 0);
 }
 
 #[test]
@@ -1218,7 +1218,7 @@ fn vector_search_force_ann_only_precedes_the_alias() {
         SqlServerVersion::SqlServer2025,
     )
     .expect("misplaced hint recovers");
-    assert!(!diagnostics.is_empty());
+    assert_ne!(diagnostics.len(), 0);
 }
 
 #[test]
