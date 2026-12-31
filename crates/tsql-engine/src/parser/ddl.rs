@@ -13,8 +13,10 @@ use super::ParserState;
 
 const MAX_SECURABLE_CLASS_WORDS: usize = 4;
 
-/// Classes parsed by both SQL Server 2022 and 2025 (verified with PARSEONLY).
-const SECURABLE_CLASSES: [&str; 27] = [
+/// Classes parsed by both SQL Server 2022 and 2025 and by `ScriptDom`'s TSql160/170 parsers.
+/// SQL Server also parses DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE, but `ScriptDom`
+/// rejects them and is the reference behavior.
+const SECURABLE_CLASSES: [&str; 25] = [
     "APPLICATION ROLE",
     "ASSEMBLY",
     "ASYMMETRIC KEY",
@@ -22,9 +24,7 @@ const SECURABLE_CLASSES: [&str; 27] = [
     "CERTIFICATE",
     "CONTRACT",
     "DATABASE",
-    "DATABASE SCOPED CREDENTIAL",
     "ENDPOINT",
-    "EXTERNAL LANGUAGE",
     "FULLTEXT CATALOG",
     "FULLTEXT STOPLIST",
     "LOGIN",
@@ -1808,7 +1808,6 @@ impl ParserState<'_> {
                     || self.at_keyword("ON")
                     || self.at_keyword("TO")
                     || self.at_keyword("FROM")
-                    || !self.current_is_ddl_keyword()
                 {
                     break;
                 }
@@ -1921,6 +1920,19 @@ impl ParserState<'_> {
     }
 
     fn parse_revoke_grant_option(&mut self, action: PermissionAction) -> bool {
+        if self.at_keyword("GRANT")
+            && self.peek_keyword(1, "OPTION")
+            && !self.peek_keyword(2, "FOR")
+        {
+            let start = self.advance().span.start;
+            let end = self.advance().span.end;
+            self.error(
+                super::EXPECTED_TOKEN,
+                "GRANT OPTION must be followed by FOR".to_owned(),
+                Span::new(start, end).expect("grant-option tokens preserve order"),
+            );
+            return false;
+        }
         if !self.at_keyword("GRANT")
             || !self.peek_keyword(1, "OPTION")
             || !self.peek_keyword(2, "FOR")

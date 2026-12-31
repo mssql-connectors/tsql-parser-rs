@@ -229,10 +229,6 @@ fn permission_classes_column_scopes_and_option_combinations_are_faithful() {
     ] {
         for (sql, expected_class) in [
             (
-                "GRANT CONTROL ON DATABASE SCOPED CREDENTIAL::credential1 TO app;",
-                "DATABASE SCOPED CREDENTIAL",
-            ),
-            (
                 "GRANT CONTROL ON FULLTEXT CATALOG::catalog1 TO app;",
                 "FULLTEXT CATALOG",
             ),
@@ -301,7 +297,7 @@ fn permission_classes_column_scopes_and_option_combinations_are_faithful() {
     }
 }
 
-const COMMON_SECURABLE_CLASSES: [&str; 27] = [
+const COMMON_SECURABLE_CLASSES: [&str; 25] = [
     "APPLICATION ROLE",
     "ASSEMBLY",
     "ASYMMETRIC KEY",
@@ -309,9 +305,7 @@ const COMMON_SECURABLE_CLASSES: [&str; 27] = [
     "CERTIFICATE",
     "CONTRACT",
     "DATABASE",
-    "DATABASE SCOPED CREDENTIAL",
     "ENDPOINT",
-    "EXTERNAL LANGUAGE",
     "FULLTEXT CATALOG",
     "FULLTEXT STOPLIST",
     "LOGIN",
@@ -369,6 +363,14 @@ fn unknown_securable_classes_diagnose_and_recover() {
             ("DENY CONTROL ON OBJEKT::dbo.t TO app", "OBJEKT"),
             ("REVOKE CONTROL ON SCHEMAS::dbo FROM app", "SCHEMAS"),
             ("GRANT CONTROL ON DATABASE ROLE::r TO app", "DATABASE ROLE"),
+            (
+                "GRANT CONTROL ON DATABASE SCOPED CREDENTIAL::c TO app",
+                "DATABASE SCOPED CREDENTIAL",
+            ),
+            (
+                "GRANT CONTROL ON EXTERNAL LANGUAGE::l TO app",
+                "EXTERNAL LANGUAGE",
+            ),
             ("GRANT CONTROL ON FOO BAR BAZ::x TO app", "FOO BAR BAZ"),
             (
                 "DENY CONTROL ON FOO BAR BAZ QUX::x TO app",
@@ -400,6 +402,28 @@ fn unknown_securable_classes_diagnose_and_recover() {
                 .any(|statement| matches!(statement, Statement::Select(_))));
         }
     }
+}
+
+#[test]
+fn multi_word_permissions_and_malformed_grant_option_match_sql_server() {
+    for sql in [
+        "GRANT VIEW SERVER STATE TO app;",
+        "GRANT ALTER ANY DATABASE TO app;",
+        "REVOKE VIEW ANY DEFINITION FROM app;",
+    ] {
+        let (_, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025).expect("parses");
+        assert_eq!(diagnostics, [], "{sql}");
+    }
+
+    let sql = "REVOKE GRANT OPTION CONTROL ON dbo.t FROM app; SELECT 1;";
+    let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025).expect("recovers");
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    let span = diagnostics[0].span.expect("span");
+    assert_eq!(&sql[span.start..span.end], "GRANT OPTION");
+    assert!(script.batches[0]
+        .statements
+        .iter()
+        .any(|statement| matches!(statement, Statement::Select(_))));
 }
 
 #[test]

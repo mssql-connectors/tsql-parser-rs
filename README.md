@@ -267,7 +267,7 @@ the original or approved provenance class, dialect, expected acceptance, content
 hash, and frozen normalized snapshot. The committed SQL and JSON files are the
 only public CI inputs; no external implementation, source tree, service, tool,
 credential, or runtime is required by this harness. The current corpus contains
-71 reviewed fixtures, including 18 original procedural fixtures, 9 focused
+73 reviewed fixtures, including 18 original procedural fixtures, 11 focused
 DDL/security fixtures, and 10 specialized-syntax fixtures split across SQL
 Server 2022 and 2025 profiles. Ten reviewed cases independently exercise
 standalone, dynamic, linked-server, parameter, return-status, INSERT/EXEC, and
