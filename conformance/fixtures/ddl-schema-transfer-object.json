@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "case_id": "ddl-schema-transfer-object",
+  "sql_file": "sql/ddl-schema-transfer-object.sql",
+  "snapshot_file": "snapshots/ddl-schema-transfer-object.json",
+  "provenance_classification": "hand_authored",
+  "dialect": "sqlserver-2022",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 6,
+  "corpus_revision": "2026.12.6",
+  "source_sha256": "19835452e26063f2b936a7b6c26d3d51fbde56215453cca42c9fec7dbb4d431e",
+  "expected_acceptance": "accepted",
+  "review": {
+    "status": "approved",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "ip_review_id": "public-ip-review-v1",
+    "reviewers": [
+      "repository-review"
+    ]
+  }
+}

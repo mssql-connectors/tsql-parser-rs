@@ -1279,6 +1279,8 @@ pub struct Permission {
 pub struct PermissionTarget {
     pub class: Option<Identifier>,
     pub name: Name,
+    /// Column list written after the target name, as in `ON OBJECT::t(c1, c2)`.
+    pub columns: Vec<Identifier>,
     pub span: Span,
 }
 

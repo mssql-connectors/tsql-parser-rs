@@ -453,7 +453,7 @@ fn render_ddl(statement: &DdlStatement) -> Result<String, EngineError> {
                 output.push_str(" TRANSFER ");
                 if let Some(class) = &transfer.class {
                     output.push_str(&class.text);
-                    output.push(' ');
+                    output.push_str("::");
                 }
                 output.push_str(&try_render!(render_name(&transfer.target)));
             }
@@ -1032,6 +1032,18 @@ fn render_permission(statement: &PermissionStatement) -> Result<String, EngineEr
             output.push_str("::");
         }
         output.push_str(&try_render!(render_name(&target.name)));
+        if !target.columns.is_empty() {
+            output.push('(');
+            output.push_str(
+                &target
+                    .columns
+                    .iter()
+                    .map(|column| column.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            );
+            output.push(')');
+        }
     }
     output.push_str(if action == "REVOKE" { " FROM " } else { " TO " });
     output.push_str(
@@ -1846,10 +1858,6 @@ fn render_top(top: Option<&tsql_model::TopClause>, output: &mut String) -> Resul
 
 fn render_dml_target(target: &DmlTarget) -> Result<String, EngineError> {
     let mut output = try_render!(render_name(&target.name));
-    if let Some(alias) = &target.alias {
-        output.push(' ');
-        output.push_str(&try_render!(render_alias(alias)));
-    }
     if !target.hints.is_empty() {
         output.push_str(" WITH (");
         for (index, hint) in target.hints.iter().enumerate() {
@@ -1859,6 +1867,10 @@ fn render_dml_target(target: &DmlTarget) -> Result<String, EngineError> {
             output.push_str(&try_render!(render_query_option(hint)));
         }
         output.push(')');
+    }
+    if let Some(alias) = &target.alias {
+        output.push(' ');
+        output.push_str(&try_render!(render_alias(alias)));
     }
     Ok(output)
 }

@@ -8,7 +8,7 @@
   "profile_id": "public-neutral-v1",
   "profile_version": 7,
   "corpus_revision": "2026.12.6",
-  "source_sha256": "577dfa26275906214a77c7a9802d8b52039183265cb22fd03f9f400ff7593d2a",
+  "source_sha256": "cf419ed4eb2bbe2e84cfee8be128bb656adbd1e06f7f96c05c082204618167e3",
   "expected_acceptance": "accepted",
   "review": {
     "status": "approved",
