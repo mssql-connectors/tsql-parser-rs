@@ -744,8 +744,8 @@
       "test_ids": [
         "crates/tsql-engine/tests/query_grammar.rs::query_generates_idempotently_for_both_sql_server_profiles"
       ],
-      "original_sql": "SELECT 1 + 2 * 3, ~a | b, x !> y;",
-      "expected_semantics": "Operator precedence and associativity produce typed binary/unary ASTs and canonical output.",
+      "original_sql": "SELECT 1 + 2 * 3, ~a | b WHERE x !> y;",
+      "expected_semantics": "Arithmetic and bitwise expressions remain scalar projections; the comparison is a WHERE predicate. Operator precedence and associativity produce typed ASTs and canonical output.",
       "expected_diagnostic": null,
       "observed_result": "accepted",
       "test_status": "passing"
@@ -981,42 +981,42 @@
     "id": "expr-json-operators",
     "family": "expressions",
     "title": "JSON extraction operator",
-    "status": "covered",
-    "rationale": "The longest-match JSON extraction token has a distinct precedence-bearing binary operator.",
+    "status": "out-of-scope",
+    "rationale": "JSON arrow extraction operators are not part of the strict SQL Server profile. JSON_VALUE and JSON_QUERY are the documented T-SQL extraction functions; recognizing an arrow token does not establish grammar support.",
     "assessments": [
       {
         "profile": "sql-server-2022",
-        "applicability": "applicable",
-        "status": "covered",
-        "rationale": "The longest-match JSON extraction token has a distinct precedence-bearing binary operator.",
-        "test_status": "passing"
+        "applicability": "not-applicable",
+        "status": "out-of-scope",
+        "rationale": "JSON arrow extraction is outside this T-SQL profile; no supported JSON-arrow grammar is claimed.",
+        "test_status": "untested"
       },
       {
         "profile": "sql-server-2025",
-        "applicability": "applicable",
-        "status": "covered",
-        "rationale": "The longest-match JSON extraction token has a distinct precedence-bearing binary operator.",
-        "test_status": "passing"
+        "applicability": "not-applicable",
+        "status": "out-of-scope",
+        "rationale": "JSON arrow extraction is outside this T-SQL profile; no supported JSON-arrow grammar is claimed.",
+        "test_status": "untested"
       },
       {
         "profile": "azure-sql",
-        "applicability": "platform-specific",
+        "applicability": "not-applicable",
         "status": "out-of-scope",
-        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; The longest-match JSON extraction token has a distinct precedence-bearing binary operator.",
+        "rationale": "JSON arrow extraction is outside this T-SQL profile; no supported JSON-arrow grammar is claimed.",
         "test_status": "untested"
       },
       {
         "profile": "azure-synapse",
-        "applicability": "platform-specific",
+        "applicability": "not-applicable",
         "status": "out-of-scope",
-        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; The longest-match JSON extraction token has a distinct precedence-bearing binary operator.",
+        "rationale": "JSON arrow extraction is outside this T-SQL profile; no supported JSON-arrow grammar is claimed.",
         "test_status": "untested"
       },
       {
         "profile": "microsoft-fabric",
-        "applicability": "platform-specific",
+        "applicability": "not-applicable",
         "status": "out-of-scope",
-        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; The longest-match JSON extraction token has a distinct precedence-bearing binary operator.",
+        "rationale": "JSON arrow extraction is outside this T-SQL profile; no supported JSON-arrow grammar is claimed.",
         "test_status": "untested"
       }
     ],
@@ -1038,16 +1038,14 @@
       "parser_paths": [
         "crates/tsql-engine/src/parser/expression.rs"
       ],
-      "fixture_ids": [
-        "query-operators"
-      ],
+      "fixture_ids": [],
       "test_ids": [
-        "crates/tsql-lexer/src/lib.rs::recognizes_operators_and_punctuation_with_longest_match"
+        "crates/tsql-engine/tests/expression_fidelity.rs::json_extraction_operators_are_explicitly_outside_the_strict_profile"
       ],
       "original_sql": "SELECT payload -> '$.a';",
-      "expected_semantics": "The JSON extraction token maps to a typed binary operator without treating JSON text as a T-SQL subgrammar.",
-      "expected_diagnostic": null,
-      "observed_result": "accepted",
+      "expected_semantics": "The strict SQL Server profiles explicitly reject JSON arrow extraction instead of fabricating a binary-expression AST.",
+      "expected_diagnostic": "unsupported: JSON extraction operators are not part of the SQL Server profile",
+      "observed_result": "unsupported",
       "test_status": "passing"
     },
     "gap_issue": null

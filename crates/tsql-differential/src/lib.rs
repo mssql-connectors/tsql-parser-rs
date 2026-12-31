@@ -2518,7 +2518,14 @@ pub struct RoundTripObservation {
 /// Computes a lowercase SHA-256 digest of arbitrary bytes.
 #[must_use]
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let digest = Sha256::digest(bytes);
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        hex.push(char::from(HEX[usize::from(byte >> 4)]));
+        hex.push(char::from(HEX[usize::from(byte & 0x0f)]));
+    }
+    hex
 }
 
 pub(crate) fn dialect_id(dialect: &Dialect) -> &'static str {
@@ -2575,6 +2582,34 @@ mod tests {
         ReviewMetadata, ReviewStatus, SnapshotManifest, SnapshotStore, StatementFingerprint,
         Subject, TokenFingerprint, SNAPSHOT_SCHEMA_VERSION,
     };
+
+    #[test]
+    fn sha256_hex_matches_known_vectors() {
+        for (input, expected) in [
+            (
+                "",
+                "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            ),
+            (
+                "abc",
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            ),
+            (
+                "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+                "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+            ),
+        ] {
+            assert_eq!(sha256_hex(input.as_bytes()), expected);
+        }
+    }
+
+    #[test]
+    fn sha256_hex_preserves_leading_zero_bytes_and_nibbles() {
+        assert_eq!(
+            sha256_hex(b"c4"),
+            "0012a3fa000c5dc26ee658c3c58e12cecd58d6455cec3d5621f0c787675b38aa"
+        );
+    }
 
     fn dialect(version: SqlServerVersion) -> Dialect {
         Dialect::sql_server(version)
