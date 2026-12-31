@@ -655,32 +655,85 @@ fn known_parser_gaps_sqlserver_rejects_but_scriptdom_and_parser_accept() {
     }
 }
 
-// Category: known-parser-gap. A trailing column list on an `OBJECT::t(col)` target is not
-// modeled: the parser reports a recovered syntax error for it. SQL Server rejects it for
-// non-column permissions such as CONTROL (Msg 1020) but accepts it for SELECT; ScriptDom
-// 180.154.0 (TSql160Parser and TSql170Parser) accepts both. The parser is therefore stricter
-// than both references; the column-level form `GRANT SELECT (c) ON t` is the supported one.
+// Column lists on permission targets. SQL Server 2022 (16.0.4335.5) and 2025 (17.0.5075.4)
+// and ScriptDom 180.154.0 (TSql160Parser and TSql170Parser) all accept a column list on
+// SELECT, UPDATE and REFERENCES, both as `SELECT (c1) ON t` and as `SELECT ON OBJECT::t(c1)`,
+// and all reject an empty list (Msg 102) and a list on both the permission and the target
+// (Msg 1019).
 #[test]
-fn known_parser_gap_object_target_column_list_is_diagnosed_and_recovers() {
+fn column_lists_on_permissions_and_object_targets_match_references() {
     for version in [
         SqlServerVersion::SqlServer2022,
         SqlServerVersion::SqlServer2025,
     ] {
         for sql in [
-            "GRANT CONTROL ON OBJECT::dbo.t(c) TO app; SELECT 1;",
-            "GRANT SELECT ON OBJECT::dbo.t(c) TO app; SELECT 1;",
+            "GRANT SELECT (c1, c2) ON dbo.t TO app",
+            "GRANT UPDATE (c1, c2) ON dbo.t TO app",
+            "GRANT REFERENCES (c1) ON dbo.t TO app",
+            "GRANT SELECT ON OBJECT::dbo.t(c1, c2) TO app",
+            "GRANT UPDATE ON OBJECT::dbo.t(c1) TO app",
+            "GRANT REFERENCES ON OBJECT::dbo.t(c1) TO app",
+            "GRANT SELECT ON dbo.t(c1) TO app",
+            "DENY SELECT ON OBJECT::dbo.t(c1) TO app",
+            "REVOKE SELECT ON OBJECT::dbo.t(c1) FROM app",
+            "REVOKE GRANT OPTION FOR SELECT ON OBJECT::dbo.t(c1) FROM app CASCADE",
+            "GRANT SELECT ON OBJECT::dbo.t(c1) TO app WITH GRANT OPTION",
+            "GRANT SELECT, UPDATE ON OBJECT::dbo.t(c1, c2) TO app",
+        ] {
+            let (script, diagnostics) = parse(sql, version).expect("parses");
+            assert_eq!(diagnostics, [], "{sql}");
+            assert_round_trip(sql, version);
+            let Statement::Permission(statement) = &script.batches[0].statements[0] else {
+                panic!("{sql} is a permission statement");
+            };
+            let target = statement.target.as_ref().expect("target");
+            let target_columns = target.columns.len();
+            let permission_columns: usize = statement
+                .permissions
+                .iter()
+                .map(|permission| permission.columns.len())
+                .sum();
+            assert!(target_columns + permission_columns > 0, "{sql}");
+            let on_position = sql.find(" ON ").expect("ON");
+            let list_on_target = sql.rfind("(c").expect("column list") > on_position;
+            assert_eq!(target_columns > 0, list_on_target, "{sql}");
+        }
+
+        for sql in [
+            "GRANT SELECT ON OBJECT::dbo.t() TO app; SELECT 1;",
+            "GRANT SELECT (c1) ON OBJECT::dbo.t(c2) TO app; SELECT 1;",
         ] {
             let (script, diagnostics) = parse(sql, version).expect("recovers");
-            assert!(
-                diagnostics
-                    .iter()
-                    .any(|diagnostic| diagnostic.code == "PARSER_RECOVERED_ERROR"),
-                "{sql} {diagnostics:?}"
-            );
+            assert!(!diagnostics.is_empty(), "{sql}");
             assert!(script.batches[0]
                 .statements
                 .iter()
                 .any(|statement| matches!(statement, Statement::Select(_))));
+        }
+    }
+}
+
+// Category: known-parser-gap. SQL Server rejects a column list on a permission that is not
+// column-level (CONTROL, DELETE, INSERT) and on non-object classes such as SCHEMA with
+// Msg 1020 ("Sub-entity lists ... cannot be specified for entity-level permissions"), but
+// ScriptDom 180.154.0 (TSql160Parser and TSql170Parser) and the parser accept them.
+#[test]
+fn known_parser_gap_msg_1020_column_lists_on_entity_level_permissions() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for sql in [
+            "GRANT CONTROL (c1) ON dbo.t TO app;",
+            "GRANT DELETE (c1) ON dbo.t TO app;",
+            "GRANT INSERT ON OBJECT::dbo.t(c1) TO app;",
+            "GRANT CONTROL ON OBJECT::dbo.t(c1) TO app;",
+            "GRANT DELETE ON OBJECT::dbo.t(c1) TO app;",
+            "GRANT CONTROL ON dbo.t(c1) TO app;",
+            "GRANT SELECT ON SCHEMA::dbo(c1) TO app;",
+        ] {
+            let (_, diagnostics) = parse(sql, version).expect("parses");
+            assert_eq!(diagnostics, [], "{sql}");
         }
     }
 }

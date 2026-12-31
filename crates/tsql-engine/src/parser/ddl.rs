@@ -1840,6 +1840,18 @@ impl ParserState<'_> {
         } else {
             None
         };
+        if let Some(column) = target.as_ref().and_then(|target| target.columns.first()) {
+            if permissions
+                .iter()
+                .any(|permission| !permission.columns.is_empty())
+            {
+                self.error(
+                    super::DUPLICATE_PERMISSION_COLUMNS,
+                    "a column list cannot appear on both the permission and the target".to_owned(),
+                    column.span,
+                );
+            }
+        }
         let principal_keyword = if action == PermissionAction::Revoke {
             self.take_keyword("FROM")
                 .or_else(|| self.take_keyword("TO"))
@@ -1991,10 +2003,21 @@ impl ParserState<'_> {
         let name = self
             .parse_ddl_name("permission target")
             .unwrap_or_else(|| self.missing_name());
+        let mut columns = Vec::new();
+        if self.take_punctuation("(").is_some() {
+            columns = self.parse_identifier_list()?;
+            let _ = self.expect_punctuation(")");
+        }
+        let end = if columns.is_empty() {
+            name.span.end
+        } else {
+            self.previous_span().end
+        };
         Ok(PermissionTarget {
             class,
-            span: Span::new(start, name.span.end).expect("permission target tokens preserve order"),
+            span: Span::new(start, end).expect("permission target tokens preserve order"),
             name,
+            columns,
         })
     }
 

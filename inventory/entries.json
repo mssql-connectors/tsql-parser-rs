@@ -4904,41 +4904,41 @@
     "family": "security",
     "title": "GRANT, DENY, REVOKE, classes, columns, grant options, cascades, grantors",
     "status": "covered",
-    "rationale": "Permission statements retain action/class/target/principal/columns/options and are visitor-tested. Securable classes are limited to those parsed by both SQL Server and ScriptDom TSql160/TSql170 (EXTERNAL MODEL only on 2025); other classes report PARSER_INVALID_SECURABLE_CLASS and recover. ScriptDom is the reference where it differs from SQL Server (it rejects DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE, which SQL Server parses). Class/permission pairing, four-part target names, and trailing column lists on targets are not validated or modeled.",
+    "rationale": "Permission statements retain action/class/target/principal/columns/options and are visitor-tested. Securable classes are limited to those parsed by both SQL Server and ScriptDom TSql160/TSql170 (EXTERNAL MODEL only on 2025); other classes report PARSER_INVALID_SECURABLE_CLASS and recover. ScriptDom is the reference where it differs from SQL Server (it rejects DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE, which SQL Server parses). Column lists are modeled on both the permission and the OBJECT:: target. Class/permission pairing, four-part target names, and Msg 1020 column lists on entity-level permissions are not validated (known-parser-gap tests).",
     "assessments": [
       {
         "profile": "sql-server-2022",
         "applicability": "applicable",
         "status": "covered",
-        "rationale": "Permission statements retain action/class/target/principal/columns/options and are visitor-tested. Securable classes are limited to those parsed by both SQL Server and ScriptDom TSql160/TSql170 (EXTERNAL MODEL only on 2025); other classes report PARSER_INVALID_SECURABLE_CLASS and recover. ScriptDom is the reference where it differs from SQL Server (it rejects DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE, which SQL Server parses). Class/permission pairing, four-part target names, and trailing column lists on targets are not validated or modeled.",
+        "rationale": "Permission statements retain action/class/target/principal/columns/options and are visitor-tested. Securable classes are limited to those parsed by both SQL Server and ScriptDom TSql160/TSql170 (EXTERNAL MODEL only on 2025); other classes report PARSER_INVALID_SECURABLE_CLASS and recover. ScriptDom is the reference where it differs from SQL Server (it rejects DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE, which SQL Server parses). Column lists are modeled on both the permission and the OBJECT:: target. Class/permission pairing, four-part target names, and Msg 1020 column lists on entity-level permissions are not validated (known-parser-gap tests).",
         "test_status": "passing"
       },
       {
         "profile": "sql-server-2025",
         "applicability": "applicable",
         "status": "covered",
-        "rationale": "Permission statements retain action/class/target/principal/columns/options and are visitor-tested. Securable classes are limited to those parsed by both SQL Server and ScriptDom TSql160/TSql170 (EXTERNAL MODEL only on 2025); other classes report PARSER_INVALID_SECURABLE_CLASS and recover. ScriptDom is the reference where it differs from SQL Server (it rejects DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE, which SQL Server parses). Class/permission pairing, four-part target names, and trailing column lists on targets are not validated or modeled.",
+        "rationale": "Permission statements retain action/class/target/principal/columns/options and are visitor-tested. Securable classes are limited to those parsed by both SQL Server and ScriptDom TSql160/TSql170 (EXTERNAL MODEL only on 2025); other classes report PARSER_INVALID_SECURABLE_CLASS and recover. ScriptDom is the reference where it differs from SQL Server (it rejects DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE, which SQL Server parses). Column lists are modeled on both the permission and the OBJECT:: target. Class/permission pairing, four-part target names, and Msg 1020 column lists on entity-level permissions are not validated (known-parser-gap tests).",
         "test_status": "passing"
       },
       {
         "profile": "azure-sql",
         "applicability": "platform-specific",
         "status": "out-of-scope",
-        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Permission statements retain action/class/target/principal/columns/options and are visitor-tested. Securable classes are limited to those parsed by both SQL Server and ScriptDom TSql160/TSql170 (EXTERNAL MODEL only on 2025); other classes report PARSER_INVALID_SECURABLE_CLASS and recover. ScriptDom is the reference where it differs from SQL Server (it rejects DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE, which SQL Server parses). Class/permission pairing, four-part target names, and trailing column lists on targets are not validated or modeled.",
+        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Permission statements retain action/class/target/principal/columns/options and are visitor-tested. Securable classes are limited to those parsed by both SQL Server and ScriptDom TSql160/TSql170 (EXTERNAL MODEL only on 2025); other classes report PARSER_INVALID_SECURABLE_CLASS and recover. ScriptDom is the reference where it differs from SQL Server (it rejects DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE, which SQL Server parses). Column lists are modeled on both the permission and the OBJECT:: target. Class/permission pairing, four-part target names, and Msg 1020 column lists on entity-level permissions are not validated (known-parser-gap tests).",
         "test_status": "untested"
       },
       {
         "profile": "azure-synapse",
         "applicability": "platform-specific",
         "status": "out-of-scope",
-        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Permission statements retain action/class/target/principal/columns/options and are visitor-tested. Securable classes are limited to those parsed by both SQL Server and ScriptDom TSql160/TSql170 (EXTERNAL MODEL only on 2025); other classes report PARSER_INVALID_SECURABLE_CLASS and recover. ScriptDom is the reference where it differs from SQL Server (it rejects DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE, which SQL Server parses). Class/permission pairing, four-part target names, and trailing column lists on targets are not validated or modeled.",
+        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Permission statements retain action/class/target/principal/columns/options and are visitor-tested. Securable classes are limited to those parsed by both SQL Server and ScriptDom TSql160/TSql170 (EXTERNAL MODEL only on 2025); other classes report PARSER_INVALID_SECURABLE_CLASS and recover. ScriptDom is the reference where it differs from SQL Server (it rejects DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE, which SQL Server parses). Column lists are modeled on both the permission and the OBJECT:: target. Class/permission pairing, four-part target names, and Msg 1020 column lists on entity-level permissions are not validated (known-parser-gap tests).",
         "test_status": "untested"
       },
       {
         "profile": "microsoft-fabric",
         "applicability": "platform-specific",
         "status": "out-of-scope",
-        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Permission statements retain action/class/target/principal/columns/options and are visitor-tested. Securable classes are limited to those parsed by both SQL Server and ScriptDom TSql160/TSql170 (EXTERNAL MODEL only on 2025); other classes report PARSER_INVALID_SECURABLE_CLASS and recover. ScriptDom is the reference where it differs from SQL Server (it rejects DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE, which SQL Server parses). Class/permission pairing, four-part target names, and trailing column lists on targets are not validated or modeled.",
+        "rationale": "Outside the initial supported SQL Server 2022/2025 profile; Permission statements retain action/class/target/principal/columns/options and are visitor-tested. Securable classes are limited to those parsed by both SQL Server and ScriptDom TSql160/TSql170 (EXTERNAL MODEL only on 2025); other classes report PARSER_INVALID_SECURABLE_CLASS and recover. ScriptDom is the reference where it differs from SQL Server (it rejects DATABASE SCOPED CREDENTIAL and EXTERNAL LANGUAGE, which SQL Server parses). Column lists are modeled on both the permission and the OBJECT:: target. Class/permission pairing, four-part target names, and Msg 1020 column lists on entity-level permissions are not validated (known-parser-gap tests).",
         "test_status": "untested"
       }
     ],
@@ -4968,7 +4968,11 @@
       "test_ids": [
         "crates/tsql-engine/tests/ddl_security_grammar.rs::principal_role_and_permission_families_round_trip",
         "crates/tsql-engine/tests/ddl_security_grammar.rs::securable_classes_match_sql_server_2022_and_2025_parsers",
-        "crates/tsql-engine/tests/ddl_security_grammar.rs::unknown_securable_classes_diagnose_and_recover"
+        "crates/tsql-engine/tests/ddl_security_grammar.rs::unknown_securable_classes_diagnose_and_recover",
+        "crates/tsql-engine/tests/ddl_security_grammar.rs::column_lists_on_permissions_and_object_targets_match_references",
+        "crates/tsql-engine/tests/ddl_security_grammar.rs::divergence_scriptdom_vs_sqlserver_rejects_scoped_credential_and_external_language",
+        "crates/tsql-engine/tests/ddl_security_grammar.rs::known_parser_gap_msg_1020_column_lists_on_entity_level_permissions",
+        "crates/tsql-engine/tests/ddl_security_grammar.rs::known_parser_gaps_sqlserver_rejects_but_scriptdom_and_parser_accept"
       ],
       "original_sql": "GRANT SELECT (a) ON dbo.t TO u WITH GRANT OPTION;",
       "expected_semantics": "Action, columns, securable class/target, grantee, options, and AS grantor are explicit; classes SQL Server does not parse are diagnosed.",
