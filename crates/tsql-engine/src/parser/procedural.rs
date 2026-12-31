@@ -3,92 +3,79 @@ use tsql_model::{
     BeginConversationTimerStatement, BlockStatement, CursorAction, CursorOption, CursorStatement,
     CursorType, Declaration, DeclareStatement, ExecuteArgument, ExecuteSource, ExecuteStatement,
     ExecuteTarget, Expression, FetchDirection, GotoStatement, Identifier, IfStatement,
-    LabelStatement, Literal, LiteralKind, PrintStatement, RaiserrorStatement, ReturnStatement,
-    SetStatement, Span, Statement, ThrowStatement, TokenKind, TransactionAction,
-    TransactionStatement, TryCatchStatement, WaitForKind, WaitForStatement, WhileStatement,
+    LabelStatement, PrintStatement, RaiserrorStatement, ReturnStatement, SetStatement, Span,
+    Statement, ThrowStatement, TokenKind, TransactionAction, TransactionStatement,
+    TryCatchStatement, WaitForKind, WaitForStatement, WhileStatement,
 };
 
-use super::{validation::conversation_timer_operand_supported, ParserState, RECOVERED_ERROR};
+use super::{ParserState, RECOVERED_ERROR};
 
 impl ParserState<'_> {
-    pub(super) fn parse_begin_conversation_timer_statement(&mut self) -> Statement {
+    pub(super) fn parse_begin_conversation_timer_statement(
+        &mut self,
+    ) -> Result<Statement, EngineError> {
         let start = self.advance().span.start;
         self.advance(); // CONVERSATION was checked by dispatch.
         if self.take_word("TIMER").is_none() {
             self.expected_token("TIMER", self.current().span);
-            return self.recover_conversation_timer(start);
+            return Ok(self.recover_conversation_timer(start));
         }
         if self.expect_punctuation("(").is_none() {
-            return self.recover_conversation_timer(start);
+            return Ok(self.recover_conversation_timer(start));
         }
-        let Some(handle) = self.parse_conversation_timer_operand(true) else {
-            return self.recover_conversation_timer(start);
+        let Some(handle) =
+            self.parse_conversation_timer_operand("conversation handle expression")?
+        else {
+            return Ok(self.recover_conversation_timer(start));
         };
         if self.expect_punctuation(")").is_none() {
-            return self.recover_conversation_timer(start);
+            return Ok(self.recover_conversation_timer(start));
         }
         if self.take_word("TIMEOUT").is_none() {
             self.expected_token("TIMEOUT", self.current().span);
-            return self.recover_conversation_timer(start);
+            return Ok(self.recover_conversation_timer(start));
         }
         if self.take_operator("=").is_none() {
             self.expected_token("=", self.current().span);
-            return self.recover_conversation_timer(start);
+            return Ok(self.recover_conversation_timer(start));
         }
-        let Some(timeout) = self.parse_conversation_timer_operand(false) else {
-            return self.recover_conversation_timer(start);
+        let Some(timeout) = self.parse_conversation_timer_operand("timeout expression")? else {
+            return Ok(self.recover_conversation_timer(start));
         };
         if !self.is_conversation_timer_boundary() {
             self.expected_token("end of conversation timer statement", self.current().span);
-            return self.recover_conversation_timer(start);
+            return Ok(self.recover_conversation_timer(start));
         }
-        Statement::BeginConversationTimer(BeginConversationTimerStatement {
-            span: Span::new(start, timeout.span().end).expect("timer tokens preserve order"),
-            handle,
-            timeout,
-        })
+        Ok(Statement::BeginConversationTimer(
+            BeginConversationTimerStatement {
+                span: Span::new(start, timeout.span().end).expect("timer tokens preserve order"),
+                handle,
+                timeout,
+            },
+        ))
     }
 
-    fn parse_conversation_timer_operand(&mut self, handle: bool) -> Option<Expression> {
-        if let Some(variable) = self.take_variable() {
-            let expression = Expression::Variable {
-                text: variable.text,
-                span: variable.span,
-            };
-            if conversation_timer_operand_supported(&expression, handle) {
-                return Some(expression);
-            }
-            self.expected_token("named timer operand variable", expression.span());
-            return None;
+    fn parse_conversation_timer_operand(
+        &mut self,
+        what: &str,
+    ) -> Result<Option<Expression>, EngineError> {
+        // The expression parser would swallow a following statement keyword, so
+        // a malformed operand is rescanned by timer recovery instead.
+        let start = self.position;
+        let diagnostics = self.diagnostics.len();
+        if self.is_conversation_timer_boundary() {
+            self.expected_token(what, self.current().span);
+            return Ok(None);
         }
-        let token = self.current();
-        let expression = match token.kind {
-            TokenKind::StringLiteral | TokenKind::Number => Some(Expression::Literal(Literal {
-                kind: if token.kind == TokenKind::StringLiteral {
-                    LiteralKind::String
-                } else {
-                    LiteralKind::Number
-                },
-                text: token.text.clone(),
-                span: token.span,
-            })),
-            _ => None,
-        };
-        if let Some(expression) = expression {
-            if conversation_timer_operand_supported(&expression, handle) {
-                self.advance();
-                return Some(expression);
-            }
+        let operand = self.parse_scalar_expression(0)?;
+        if operand.is_none() {
+            self.expected_token(what, self.current().span);
         }
-        self.expected_token(
-            if handle {
-                "conversation handle variable or string literal (other expressions unsupported)"
-            } else {
-                "timeout variable or unsigned integer literal (other expressions unsupported)"
-            },
-            self.current().span,
-        );
-        None
+        if operand.is_none() || self.diagnostics.len() > diagnostics {
+            self.position = start;
+            return Ok(None);
+        }
+        Ok(operand)
     }
 
     fn is_conversation_timer_boundary(&self) -> bool {

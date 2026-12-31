@@ -148,6 +148,66 @@
         "sqlserver": { "result": "rejected", "errors": [102] }
       },
       "reason": "AT linked_server is only valid on EXECUTE ('string') AT; after a procedure call it is a syntax error (SQL Server 102 near AT, ScriptDom 46010). The parser accepts it."
+    },
+    {
+      "id": "conversation-timer-column-handle",
+      "sql": "BEGIN CONVERSATION TIMER (t.c) TIMEOUT = 120;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [128] }
+      },
+      "reason": "A column reference as the conversation handle is syntactically valid. ScriptDom parses both conversation timer operands as general scalar expressions and accepts it; SQL Server rejects it with error 128 during its PARSEONLY semantic checks. The parser follows ScriptDom."
+    },
+    {
+      "id": "conversation-timer-subquery-handle",
+      "sql": "BEGIN CONVERSATION TIMER ((SELECT 1)) TIMEOUT = 120;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [1046] }
+      },
+      "reason": "A subquery as the conversation handle is syntactically valid. ScriptDom parses both conversation timer operands as general scalar expressions and accepts it; SQL Server rejects it with error 1046 during its PARSEONLY semantic checks. The parser follows ScriptDom."
+    },
+    {
+      "id": "conversation-timer-subquery-timeout",
+      "sql": "BEGIN CONVERSATION TIMER (@h) TIMEOUT = (SELECT 1);",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "scriptdom-vs-sqlserver",
+      "expected": {
+        "parser": { "result": "accepted" },
+        "scriptdom": { "result": "accepted" },
+        "sqlserver": { "result": "rejected", "errors": [1046] }
+      },
+      "reason": "A subquery as the timeout is syntactically valid. ScriptDom parses both conversation timer operands as general scalar expressions and accepts it; SQL Server rejects it with error 1046 during its PARSEONLY semantic checks. The parser follows ScriptDom."
+    },
+    {
+      "id": "conversation-timer-recovery-keeps-following-select",
+      "sql": "BEGIN CONVERSATION TIMER (@h) TIMEOUT = ;\nSELECT 1;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "recovery-contract",
+      "expected": {
+        "parser": { "result": "rejected", "offsets": [0, 40], "statements": ["Error", "Select"] },
+        "scriptdom": { "result": "rejected", "offsets": [40], "statements": 1 },
+        "sqlserver": { "result": "rejected", "errors": [102] }
+      },
+      "reason": "All three reject a conversation timer with no timeout expression. ScriptDom stops at the first error and drops the statement; the parser keeps a recovered Error statement for the timer, reports it as well as the expected-expression error, and keeps the following SELECT. Every malformed timer shows the same extra leading offset (the recovered statement start). The owner chose to keep this recovery contract rather than match ScriptDom."
+    },
+    {
+      "id": "conversation-timer-trailing-token-recovery",
+      "sql": "BEGIN CONVERSATION TIMER (@h) TIMEOUT = 120 junk;",
+      "dialects": ["sqlserver-2022", "sqlserver-2025"],
+      "category": "recovery-contract",
+      "expected": {
+        "parser": { "result": "rejected", "offsets": [0, 44], "statements": ["Error"] },
+        "scriptdom": { "result": "rejected", "offsets": [44], "statements": 1 },
+        "sqlserver": { "result": "rejected", "errors": [102] }
+      },
+      "reason": "All three reject a token after a complete timer. ScriptDom keeps the timer node; the parser replaces the whole statement with a recovered Error covering it and reports its start as well as the unexpected token. The owner chose to keep the recovered-statement-plus-all-diagnostics contract rather than match ScriptDom."
     }
   ]
 }

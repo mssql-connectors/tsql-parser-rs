@@ -811,8 +811,8 @@ pub struct TransactionStatement {
 
 /// Service Broker timer with explicit conversation handle and timeout operands.
 ///
-/// The handwritten implementation currently supports variable/string handles
-/// and variable/unsigned integer timeouts, not the full scalar-expression grammar.
+/// Both operands are scalar expressions, as in `ScriptDom`; types, ranges, and
+/// context restrictions (such as column references) are not validated.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BeginConversationTimerStatement {
     pub handle: Expression,

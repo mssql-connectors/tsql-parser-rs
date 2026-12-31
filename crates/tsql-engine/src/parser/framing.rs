@@ -104,7 +104,7 @@ impl ParserState<'_> {
                 ) && token.text.eq_ignore_ascii_case("CONVERSATION")
             })
         {
-            return Ok(self.parse_begin_conversation_timer_statement());
+            return self.parse_begin_conversation_timer_statement();
         }
         if self.at_keyword("BEGIN") {
             return self.parse_block_statement();
