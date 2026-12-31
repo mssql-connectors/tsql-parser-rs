@@ -269,7 +269,7 @@ fn observe_file(dialect: &str, path: &str) -> ExitCode {
             let codes: Vec<String> = output
                 .diagnostics
                 .iter()
-                .map(|diagnostic| diagnostic.code.to_string())
+                .map(|diagnostic| diagnostic.code.clone())
                 .collect();
             println!("rejected {}", codes.join(","));
         }
