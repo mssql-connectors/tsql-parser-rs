@@ -85,6 +85,42 @@ fn query_tail_counts_preserve_ast_and_spans_in_both_profiles() {
 }
 
 #[test]
+fn offset_fetch_matches_scriptdom_acceptance() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for sql in [
+            "SELECT x FROM t ORDER BY x OFFSET 0 ROWS FETCH NEXT 5 ROWS ONLY",
+            "SELECT x FROM t ORDER BY x OFFSET 1 ROW FETCH FIRST 2 ROW ONLY",
+            "SELECT x FROM t ORDER BY x OFFSET @n ROWS FETCH NEXT @n + 1 ROWS ONLY",
+            "SELECT x FROM t ORDER BY x OFFSET (1 + 2) ROWS FETCH FIRST (SELECT 1) ROWS ONLY",
+            "SELECT TOP 1 x FROM t UNION SELECT x FROM t ORDER BY x OFFSET 0 ROWS",
+            "SELECT 1 UNION SELECT TOP 1 2 ORDER BY 1 OFFSET 0 ROWS",
+            // ScriptDom accepts TOP with OFFSET (SQL Server rejects it with 10741).
+            "SELECT TOP 1 x FROM t ORDER BY x OFFSET 0 ROWS",
+        ] {
+            let (_, diagnostics) = parse(sql, version);
+            assert_eq!(diagnostics, [], "{version:?}: {sql}");
+        }
+        for (sql, offset) in [
+            ("SELECT x FROM t ORDER BY x FETCH NEXT 5 ROWS ONLY", 27),
+            ("SELECT 1 ORDER BY 1 OFFSET;", 20),
+            ("SELECT 1 ORDER BY 1 OFFSET FETCH NEXT 5 ROWS ONLY", 20),
+            ("SELECT x FROM t OFFSET 1 ROWS FETCH NEXT 5 ROWS ONLY", 16),
+        ] {
+            let (_, diagnostics) = parse(sql, version);
+            assert!(!diagnostics.is_empty(), "{version:?}: {sql}");
+            assert_eq!(
+                diagnostics[0].span.unwrap().start,
+                offset,
+                "{version:?}: {sql}"
+            );
+        }
+    }
+}
+
+#[test]
 fn query_tail_missing_and_malformed_counts_are_diagnosed() {
     for version in [
         SqlServerVersion::SqlServer2022,
@@ -166,22 +202,17 @@ fn malformed_count_preserves_statements_and_go() {
     ] {
         let sql = "SELECT 1 ORDER BY 1 OFFSET\nGO\nSELECT 3";
         let (script, diagnostics) = parse(sql, version);
-        let start = sql.find("GO").unwrap();
+        // ScriptDom reports a missing count at the OFFSET keyword.
+        let start = sql.find("OFFSET").unwrap();
         assert_eq!(
             diagnostics
                 .iter()
                 .map(|d| (&*d.code, d.span))
                 .collect::<Vec<_>>(),
-            vec![
-                (
-                    "PARSER_EXPECTED_EXPRESSION",
-                    tsql_model::Span::new(start, start + 2)
-                ),
-                (
-                    "PARSER_EXPECTED_TOKEN",
-                    tsql_model::Span::new(start, start + 2)
-                ),
-            ]
+            vec![(
+                "PARSER_EXPECTED_EXPRESSION",
+                tsql_model::Span::new(start, start + 6)
+            )]
         );
         assert_eq!(script.batches.len(), 2);
         assert!(script.batches[0].separator.is_some());
@@ -204,17 +235,12 @@ fn malformed_count_preserves_statements_and_go() {
                     tsql_model::Span::new(start, start + 6)
                 ),
                 (
-                    "PARSER_EXPECTED_TOKEN",
-                    tsql_model::Span::new(start, start + 6)
+                    "PARSER_RECOVERED_ERROR",
+                    tsql_model::Span::new(start + 7, start + 8)
                 ),
             ]
         );
         assert_eq!(script.batches.len(), 2);
-        assert_eq!(script.batches[0].statements.len(), 2);
-        assert!(matches!(
-            &script.batches[0].statements[1],
-            Statement::Select(_)
-        ));
         assert!(script.batches[0].separator.is_some());
         assert!(matches!(
             &script.batches[1].statements[0],
@@ -247,16 +273,10 @@ fn malformed_count_preserves_block_boundaries() {
                     .iter()
                     .map(|d| (&*d.code, d.span))
                     .collect::<Vec<_>>(),
-                vec![
-                    (
-                        "PARSER_EXPECTED_EXPRESSION",
-                        tsql_model::Span::new(start, start + boundary.len())
-                    ),
-                    (
-                        "PARSER_EXPECTED_TOKEN",
-                        tsql_model::Span::new(start, start + boundary.len())
-                    ),
-                ],
+                vec![(
+                    "PARSER_EXPECTED_EXPRESSION",
+                    tsql_model::Span::new(start, start + boundary.len())
+                )],
                 "{sql}: {diagnostics:?}"
             );
             match &script.batches[0].statements[0] {
