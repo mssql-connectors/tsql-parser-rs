@@ -36,6 +36,7 @@ use tsql_model::{
     Assignment, Batch, DeleteStatement, Dialect, DmlTarget, ExecuteSource, Expression, FromSource,
     GoSeparator, Identifier, InValues, InsertSource, InsertStatement, Name, OrderByItem,
     SelectItem, SelectStatement, Source, Span, SpecializedBody, Statement, UpdateStatement,
+    VectorSearchTable,
 };
 
 pub use corpus::{
@@ -50,7 +51,8 @@ pub use inventory::{
 };
 
 /// Current serialized normalized-snapshot schema.
-pub const SNAPSHOT_SCHEMA_VERSION: u32 = 5;
+pub const SNAPSHOT_SCHEMA_VERSION: u32 = 6;
+const PREVIOUS_SNAPSHOT_SCHEMA_VERSION: u32 = 5;
 /// Current SQL-only fixture import schema.
 pub const IMPORT_SCHEMA_VERSION: u32 = 1;
 
@@ -253,6 +255,21 @@ pub enum FromSourceFingerprint {
         schema: Vec<String>,
         span: SpanFingerprint,
     },
+    Error {
+        span: SpanFingerprint,
+    },
+    VectorSearch {
+        table: VectorSearchTableFingerprint,
+        source_alias: Option<AliasFingerprint>,
+        column: NameFingerprint,
+        similar_to: ExpressionFingerprint,
+        metric: String,
+        top_n: Option<ExpressionFingerprint>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        force_ann_only: bool,
+        alias: Option<AliasFingerprint>,
+        span: SpanFingerprint,
+    },
     Join {
         left: Box<Self>,
         join_type: String,
@@ -283,6 +300,41 @@ pub enum FromSourceFingerprint {
     },
 }
 
+/// Normalized `TABLE` argument of a `VECTOR_SEARCH` source.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum VectorSearchTableFingerprint {
+    Named {
+        name: NameFingerprint,
+        hints: Vec<QueryOptionFingerprint>,
+    },
+    Variable {
+        text: String,
+        span: SpanFingerprint,
+    },
+    Function {
+        function: Box<FunctionFingerprint>,
+    },
+}
+
+impl From<&VectorSearchTable> for VectorSearchTableFingerprint {
+    fn from(table: &VectorSearchTable) -> Self {
+        match table {
+            VectorSearchTable::Named { name, hints } => Self::Named {
+                name: name.into(),
+                hints: hints.iter().map(QueryOptionFingerprint::from).collect(),
+            },
+            VectorSearchTable::Variable { text, span } => Self::Variable {
+                text: text.clone(),
+                span: (*span).into(),
+            },
+            VectorSearchTable::Function(function) => Self::Function {
+                function: Box::new(function.as_ref().into()),
+            },
+        }
+    }
+}
+
 /// Normalized join predicate.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -293,6 +345,7 @@ pub enum JoinConditionFingerprint {
 }
 
 impl From<&FromSource> for FromSourceFingerprint {
+    #[allow(clippy::too_many_lines)]
     fn from(source: &FromSource) -> Self {
         match source {
             FromSource::Named {
@@ -326,6 +379,30 @@ impl From<&FromSource> for FromSourceFingerprint {
                 function: function.into(),
                 alias: alias.as_ref().map(AliasFingerprint::from),
                 schema: schema.iter().map(debug_without_spans).collect(),
+                span: (*span).into(),
+            },
+            FromSource::Error { span } => Self::Error {
+                span: (*span).into(),
+            },
+            FromSource::VectorSearch {
+                table,
+                source_alias,
+                column,
+                similar_to,
+                metric,
+                top_n,
+                force_ann_only,
+                alias,
+                span,
+            } => Self::VectorSearch {
+                table: table.into(),
+                source_alias: source_alias.as_ref().map(AliasFingerprint::from),
+                column: column.into(),
+                similar_to: similar_to.into(),
+                metric: format!("{metric:?}"),
+                top_n: top_n.as_ref().map(ExpressionFingerprint::from),
+                force_ann_only: *force_ann_only,
+                alias: alias.as_ref().map(AliasFingerprint::from),
                 span: (*span).into(),
             },
             FromSource::Join {
@@ -2223,7 +2300,14 @@ pub struct TopFingerprint {
     pub expression: ExpressionFingerprint,
     pub percent: bool,
     pub with_ties: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub approximate: bool,
     pub span: SpanFingerprint,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 impl From<&tsql_model::TopClause> for TopFingerprint {
@@ -2232,6 +2316,7 @@ impl From<&tsql_model::TopClause> for TopFingerprint {
             expression: (&top.expression).into(),
             percent: top.percent,
             with_ties: top.with_ties,
+            approximate: top.approximate,
             span: top.span.into(),
         }
     }
@@ -2452,7 +2537,10 @@ impl FrozenSnapshot {
     ///
     /// Returns an error for drift or an unsupported/unapproved snapshot.
     pub fn validate(&self, case: &ComparisonCase) -> Result<(), EngineError> {
-        if self.manifest.schema_version != SNAPSHOT_SCHEMA_VERSION {
+        if !matches!(
+            self.manifest.schema_version,
+            PREVIOUS_SNAPSHOT_SCHEMA_VERSION | SNAPSHOT_SCHEMA_VERSION
+        ) {
             return Err(snapshot_error(format!(
                 "unsupported schema version {}",
                 self.manifest.schema_version

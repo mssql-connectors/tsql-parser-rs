@@ -17,8 +17,22 @@ with a Pratt parser for the following reviewed, bounded profile:
   enables version-gated regular-expression and vector scalar functions;
 - window functions with partitioning, ordering, and frame clauses; and
 - CTEs, `SELECT` modifiers and aliases, `INTO`, named/derived/function sources,
-  joins, `APPLY`, `PIVOT`/`UNPIVOT`, grouping, set operators, ordering,
-  `OFFSET`/`FETCH`, `FOR`, and `OPTION`.
+  SQL Server 2025 `VECTOR_SEARCH` sources with named operands and legacy
+  `TOP_N`, joins, `APPLY`, `PIVOT`/`UNPIVOT`, grouping, set operators, ordering,
+  `OFFSET`/`FETCH`, `FOR`, and `OPTION`. `SELECT TOP ... WITH APPROXIMATE`,
+  `VECTOR_SEARCH`, and its `WITH (FORCE_ANN_ONLY)` hint are version-gated SQL
+  Server 2025 syntax; 2022 rejects them (ScriptDom TSql160 and SQL Server 2022
+  agree). Operands follow ScriptDom 180.154.0: `TABLE` is a one-to-four-part
+  name (empty parts such as `..items` allowed, optional hints before the alias),
+  a variable, or a function call; `COLUMN` is a one-to-four-part
+  name; `SIMILAR_TO` is any scalar expression except a bare subquery (including
+  `AI_GENERATE_EMBEDDINGS(x USE MODEL m [PARAMETERS (p)])`); and
+  `TOP_N` is an unsigned integer literal up to 2147483647 (zero allowed), a
+  variable, or a column reference. SQL Server 2025 build 17.0.5075.4 is
+  stricter in several places; each difference is recorded in
+  `conformance/divergences.json`. Index availability and runtime type/index
+  constraints are not parser validations, as described in the
+  [VECTOR_SEARCH argument contract](https://learn.microsoft.com/en-us/sql/t-sql/functions/vector-search-transact-sql?view=sql-server-ver17#arguments).
 - `INSERT` targets and optional column lists, `TOP`, CTEs, single/multi-row
   `VALUES`, `DEFAULT VALUES`, SELECT and EXEC sources, `OUTPUT`/`OUTPUT INTO`,
   and statement-level `OPTION`.
@@ -331,7 +345,7 @@ only public CI inputs; no external implementation, source tree, service, tool,
 credential, or runtime is required by this harness. The separate CI-only SQL
 Server oracle job (below) reads the same SQL files but is not part of the
 library, its tests, or this corpus verification. The current corpus contains
-86 reviewed fixtures, including 20 original procedural fixtures, 12 focused
+103 reviewed fixtures, including 17 `VECTOR_SEARCH` fixtures, 20 original procedural fixtures, 12 focused
 DDL/security fixtures, 2 transaction-form fixtures (accepted and malformed), 4 `ALTER INDEX` option fixtures (accepted and malformed,
 for `SET` and for `REBUILD`/`REORGANIZE`/`RESUME`), and 13 specialized-syntax
 fixtures split across SQL Server 2022 and 2025 profiles. Ten reviewed cases
@@ -499,7 +513,9 @@ python3 scripts/sqlserver_oracle.py compare --container sqlserver-oracle \
 docker rm -f sqlserver-oracle
 ```
 
-Use `2025-latest` with `--version 2025` for the other profile. With a local
+Use `2025-latest` with `--version 2025` for the other profile. On 2025 the harness creates a scratch database with
+`PREVIEW_FEATURES = ON` and parses there, because `VECTOR_SEARCH` is only
+parsed with that setting and system databases refuse it. With a local
 dotnet 8 SDK, run the tool directly instead of the second container.
 
 ## Release fuzzing and resource reporting

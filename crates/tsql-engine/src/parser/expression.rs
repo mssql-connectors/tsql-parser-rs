@@ -691,15 +691,6 @@ impl ParserState<'_> {
                 }));
             }
         }
-        if name.parts.len() == 1 && name.parts[0].text.eq_ignore_ascii_case("VECTOR_SEARCH") {
-            return Err(EngineError::Unsupported(
-                if self.sql_server_version == tsql_model::SqlServerVersion::SqlServer2022 {
-                    "vector function in SQL Server 2022"
-                } else {
-                    "VECTOR_SEARCH named-argument table-valued function"
-                },
-            ));
-        }
         let open = self.advance();
         let distinct = self.take_keyword("DISTINCT").is_some();
         let all = !distinct && self.take_keyword("ALL").is_some();
@@ -735,6 +726,11 @@ impl ParserState<'_> {
                     span: token.span,
                 });
             }
+        } else if context == FunctionContext::Scalar
+            && self.sql_server_version != tsql_model::SqlServerVersion::SqlServer2022
+            && super::validation::is_ai_generate_embeddings(&name)
+        {
+            self.parse_ai_generate_embeddings_arguments(&mut arguments, &mut specialized_tokens)?;
         } else if !self.at_punctuation(")") {
             loop {
                 let argument = self.parse_expression(0)?;
@@ -772,6 +768,52 @@ impl ParserState<'_> {
             function.span.start = function.name.span.start;
         }
         Ok(Some(Expression::Function(function)))
+    }
+
+    /// Parses `input USE MODEL model [PARAMETERS (parameters)]`, the only form
+    /// SQL Server 2025 accepts for `AI_GENERATE_EMBEDDINGS`.
+    fn parse_ai_generate_embeddings_arguments(
+        &mut self,
+        arguments: &mut Vec<Expression>,
+        tokens: &mut Vec<SpecializedToken>,
+    ) -> Result<(), EngineError> {
+        let Some(input) = self.parse_expression(0)? else {
+            return Ok(());
+        };
+        arguments.push(input);
+        for word in ["USE", "MODEL"] {
+            let Some(token) = self.take_word(word) else {
+                self.expected_token(word, self.current().span);
+                return Ok(());
+            };
+            tokens.push(SpecializedToken {
+                kind: SpecializedTokenKind::Word,
+                text: token.text,
+                span: token.span,
+            });
+        }
+        let Some(model) = self.take_identifier() else {
+            self.expected_token("embedding model name", self.current().span);
+            return Ok(());
+        };
+        arguments.push(Expression::Name(Name {
+            span: model.span,
+            parts: vec![model],
+        }));
+        if let Some(token) = self.take_word("PARAMETERS") {
+            tokens.push(SpecializedToken {
+                kind: SpecializedTokenKind::Word,
+                text: token.text,
+                span: token.span,
+            });
+            let _ = self.expect_punctuation("(");
+            match self.parse_expression(0)? {
+                Some(parameters) => arguments.push(parameters),
+                None => return Ok(()),
+            }
+            let _ = self.expect_punctuation(")");
+        }
+        Ok(())
     }
 
     fn parse_json_constructor(

@@ -1623,12 +1623,14 @@ pub enum SelectModifier {
     Distinct,
 }
 
-/// `TOP` expression and row-selection modifiers.
+/// `TOP` expression and row-selection modifiers, including approximate search.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TopClause {
     pub expression: Expression,
     pub percent: bool,
     pub with_ties: bool,
+    /// Marks SQL Server 2025 approximate-nearest-neighbor `TOP` syntax.
+    pub approximate: bool,
     pub span: Span,
 }
 
@@ -1919,7 +1921,8 @@ impl CursorStatement {
     }
 }
 
-/// Named, derived, function, join, APPLY, PIVOT, or VALUES query source.
+/// Named, derived, function, vector-search, join, APPLY, PIVOT, or VALUES
+/// query source, with an explicit recovery marker for malformed sources.
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum FromSource {
@@ -1939,6 +1942,21 @@ pub enum FromSource {
         function: FunctionCall,
         alias: Option<Alias>,
         schema: Vec<ColumnDefinition>,
+        span: Span,
+    },
+    Error {
+        span: Span,
+    },
+    VectorSearch {
+        table: VectorSearchTable,
+        source_alias: Option<Alias>,
+        column: Name,
+        similar_to: Expression,
+        metric: VectorSearchMetric,
+        top_n: Option<Expression>,
+        /// `WITH (FORCE_ANN_ONLY)` between the argument list and the alias.
+        force_ann_only: bool,
+        alias: Option<Alias>,
         span: Span,
     },
     Join {
@@ -1979,12 +1997,34 @@ impl FromSource {
             Self::Named { span, .. }
             | Self::Derived { span, .. }
             | Self::Function { span, .. }
+            | Self::Error { span }
+            | Self::VectorSearch { span, .. }
             | Self::Join { span, .. }
             | Self::Apply { span, .. }
             | Self::Pivot { span, .. }
             | Self::Values { span, .. } => *span,
         }
     }
+}
+
+/// `TABLE` argument of a `VECTOR_SEARCH` table source.
+///
+/// A named table keeps its one-to-four-part name, in which interior or leading
+/// parts may be empty (`db..items`), plus optional table hints written before the
+/// alias. A variable or table-valued function takes no hints.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum VectorSearchTable {
+    Named { name: Name, hints: Vec<QueryOption> },
+    Variable { text: String, span: Span },
+    Function(Box<FunctionCall>),
+}
+
+/// Distance metric selected by a `VECTOR_SEARCH` table source.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum VectorSearchMetric {
+    Cosine,
+    Dot,
+    Euclidean,
 }
 
 /// Supported relational join kind.

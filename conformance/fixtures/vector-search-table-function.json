@@ -1,0 +1,22 @@
+{
+  "case_id": "vector-search-table-function",
+  "corpus_revision": "2026.12.6",
+  "dialect": "sqlserver-2025",
+  "expected_acceptance": "accepted",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 7,
+  "provenance_classification": "hand_authored",
+  "review": {
+    "ip_review_id": "public-ip-review-v1",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "reviewers": [
+      "repository-review"
+    ],
+    "status": "approved"
+  },
+  "schema_version": 1,
+  "snapshot_file": "snapshots/vector-search-table-function.json",
+  "source_sha256": "3ddb2b5d908dd7831516e1f104f2e88cd54713fc5a17ccd4f0b6d7282beb6a10",
+  "sql_file": "sql/vector-search-table-function.sql"
+}

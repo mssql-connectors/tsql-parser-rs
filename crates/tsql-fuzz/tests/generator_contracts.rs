@@ -5,7 +5,8 @@ use tsql_model::{
     AssignmentOperator, Batch, CursorOption, CursorStatement, CursorType, DdlOption, Declaration,
     Expression, FromSource, GoSeparator, Identifier, InValues, InsertSource, JoinCondition,
     Literal, LiteralKind, MergeAction, MergeMatchType, Name, SortDirection, Span, SpecializedBody,
-    TableConstraintKind, TransactionAction, WaitForKind, WindowFrameBound, WindowFrameDirection,
+    TableConstraintKind, TransactionAction, VectorSearchTable, WaitForKind, WindowFrameBound,
+    WindowFrameDirection,
 };
 use tsql_parser::{BinaryOperator, DdlObject, Script, Statement, TableElement, TsqlParser};
 
@@ -423,7 +424,7 @@ fn corpus_boolean_ast_variants_generate_canonically() {
                 let mut variants_for_statement = Vec::new();
                 match statement {
                     Statement::Select(select) => {
-                        if select.top.is_some() {
+                        if select.top.as_ref().is_some_and(|top| !top.approximate) {
                             let mut script = parsed.script.clone();
                             let Statement::Select(select) =
                                 &mut script.batches[batch_index].statements[statement_index]
@@ -1225,6 +1226,7 @@ fn generator_collection_error_and_terminator_branches_are_explicit() {
         }),
         percent: true,
         with_ties: true,
+        approximate: false,
         span,
     });
     assert_rejected(&merge_ties, "MERGE TOP WITH TIES");
@@ -1581,6 +1583,28 @@ fn count_select_names(select: &tsql_model::SelectStatement) -> usize {
     with_clause + top + items + into + from + clauses + sets + order + offset + options
 }
 
+fn count_vector_search_table_names(table: &VectorSearchTable) -> usize {
+    match table {
+        VectorSearchTable::Named { name, hints } => {
+            count_name(name)
+                + hints
+                    .iter()
+                    .flat_map(|hint| &hint.arguments)
+                    .map(count_expression_names)
+                    .sum::<usize>()
+        }
+        VectorSearchTable::Variable { .. } => 0,
+        VectorSearchTable::Function(function) => {
+            count_name(&function.name)
+                + function
+                    .arguments
+                    .iter()
+                    .map(count_expression_names)
+                    .sum::<usize>()
+        }
+    }
+}
+
 fn count_from_source_names(source: &FromSource) -> usize {
     match source {
         FromSource::Named { name, hints, .. } => {
@@ -1599,6 +1623,17 @@ fn count_from_source_names(source: &FromSource) -> usize {
                     .iter()
                     .map(count_expression_names)
                     .sum::<usize>()
+        }
+        FromSource::Error { .. } => 0,
+        FromSource::VectorSearch {
+            table,
+            similar_to,
+            top_n,
+            ..
+        } => {
+            count_vector_search_table_names(table)
+                + count_expression_names(similar_to)
+                + top_n.as_ref().map_or(0, count_expression_names)
         }
         FromSource::Join {
             left,
@@ -2423,6 +2458,34 @@ fn invalidate_from_source_name(source: &mut FromSource, target: &mut usize) -> b
                     .arguments
                     .iter_mut()
                     .any(|argument| invalidate_expression_name(argument, target))
+        }
+        FromSource::Error { .. } => false,
+        FromSource::VectorSearch {
+            table,
+            similar_to,
+            top_n,
+            ..
+        } => {
+            (match table {
+                VectorSearchTable::Named { name, hints } => {
+                    take(name, target)
+                        || hints
+                            .iter_mut()
+                            .flat_map(|hint| &mut hint.arguments)
+                            .any(|argument| invalidate_expression_name(argument, target))
+                }
+                VectorSearchTable::Variable { .. } => false,
+                VectorSearchTable::Function(function) => {
+                    take(&mut function.name, target)
+                        || function
+                            .arguments
+                            .iter_mut()
+                            .any(|argument| invalidate_expression_name(argument, target))
+                }
+            }) || invalidate_expression_name(similar_to, target)
+                || top_n
+                    .as_mut()
+                    .is_some_and(|expression| invalidate_expression_name(expression, target))
         }
         FromSource::Join {
             left,

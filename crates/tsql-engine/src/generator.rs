@@ -11,11 +11,14 @@ use tsql_model::{
     SetOperator, SpecializedBody, SpecializedStatement, SpecializedToken, Statement,
     TableConstraint, TableConstraintKind, TableDefinition, TableElement, TableOperation,
     TransactionAction, TriggerDefinition, TypeDefinition, UnaryOperator, UpdateStatement,
-    ViewDefinition, WaitForKind, WindowFrameBound, WindowFrameDirection, WindowFrameUnit,
-    WindowSpecification, WithClause,
+    VectorSearchMetric, VectorSearchTable, ViewDefinition, WaitForKind, WindowFrameBound,
+    WindowFrameDirection, WindowFrameUnit, WindowSpecification, WithClause,
 };
 
-use crate::parser::validation::{expression_context_error, ExpressionContext, FunctionContext};
+use crate::parser::validation::{
+    expression_context_error, valid_vector_search_similar_to, valid_vector_search_table,
+    valid_vector_search_top_n, ExpressionContext, FunctionContext,
+};
 
 macro_rules! try_render {
     ($expression:expr) => {
@@ -57,6 +60,7 @@ impl Generator for HandwrittenGenerator {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn validate_expression_features(script: &Script, dialect: &Dialect) -> Result<(), EngineError> {
     struct Validator {
         version: tsql_model::SqlServerVersion,
@@ -106,6 +110,14 @@ fn validate_expression_features(script: &Script, dialect: &Dialect) -> Result<()
                 ));
                 return;
             }
+            if self.version == tsql_model::SqlServerVersion::SqlServer2022
+                && crate::parser::validation::ai_generate_embeddings_form(function).is_some()
+            {
+                self.error = Some(EngineError::Unsupported(
+                    "AI_GENERATE_EMBEDDINGS USE MODEL in SQL Server 2022",
+                ));
+                return;
+            }
             if self.version == tsql_model::SqlServerVersion::SqlServer2022 {
                 if let Some(contract) =
                     crate::parser::validation::sql_server_2025_function(&function.name)
@@ -124,6 +136,58 @@ fn validate_expression_features(script: &Script, dialect: &Dialect) -> Result<()
                 crate::parser::validation::function_contract_error(function, None)
             {
                 self.error = Some(EngineError::InvalidInput(message));
+            }
+        }
+
+        fn visit_from_source(&mut self, source: &FromSource) {
+            if self.error.is_some() {
+                return;
+            }
+            match source {
+                FromSource::Error { .. } => {
+                    self.error = Some(EngineError::InvalidInput(
+                        "cannot generate a recovered FROM source".to_owned(),
+                    ));
+                }
+                FromSource::VectorSearch {
+                    table,
+                    column,
+                    similar_to,
+                    top_n,
+                    ..
+                } => {
+                    if self.version == tsql_model::SqlServerVersion::SqlServer2022 {
+                        self.error =
+                            Some(EngineError::Unsupported("VECTOR_SEARCH in SQL Server 2022"));
+                    } else if !valid_vector_search_table(table)
+                        || !(1..=4).contains(&column.parts.len())
+                        || column.parts.iter().any(|part| part.text.is_empty())
+                        || !valid_vector_search_similar_to(similar_to)
+                        || top_n
+                            .as_ref()
+                            .is_some_and(|expression| !valid_vector_search_top_n(expression))
+                    {
+                        self.error = Some(EngineError::InvalidInput(
+                            "invalid VECTOR_SEARCH table source operands".to_owned(),
+                        ));
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        fn visit_top_clause(&mut self, top: &tsql_model::TopClause) {
+            if self.error.is_some() || !top.approximate {
+                return;
+            }
+            if self.version == tsql_model::SqlServerVersion::SqlServer2022 {
+                self.error = Some(EngineError::Unsupported(
+                    "WITH APPROXIMATE in SQL Server 2022",
+                ));
+            } else if top.with_ties {
+                self.error = Some(EngineError::InvalidInput(
+                    "TOP WITH APPROXIMATE cannot also specify WITH TIES".to_owned(),
+                ));
             }
         }
 
@@ -1925,6 +1989,9 @@ fn render_select(statement: &SelectStatement) -> Result<String, EngineError> {
         if top.with_ties {
             output.push_str(" WITH TIES");
         }
+        if top.approximate {
+            output.push_str(" WITH APPROXIMATE");
+        }
         output.push(' ');
     }
     for (index, item) in statement.items.iter().enumerate() {
@@ -2276,6 +2343,11 @@ fn render_merge_action(
 
 fn render_top(top: Option<&tsql_model::TopClause>, output: &mut String) -> Result<(), EngineError> {
     if let Some(top) = top {
+        if top.approximate {
+            return Err(EngineError::InvalidInput(
+                "WITH APPROXIMATE is only valid on SELECT TOP".to_owned(),
+            ));
+        }
         output.push_str("TOP (");
         output.push_str(&try_render!(render_expression(&top.expression, 0)));
         output.push(')');
@@ -2541,6 +2613,71 @@ fn render_from_source(source: &FromSource) -> Result<String, EngineError> {
                         .join(", "),
                 );
                 output.push(')');
+            }
+            if let Some(alias) = alias {
+                output.push(' ');
+                output.push_str(&render_alias(alias)?);
+            }
+            output
+        }
+        FromSource::Error { .. } => {
+            return Err(EngineError::InvalidInput(
+                "cannot generate a recovered FROM source".to_owned(),
+            ));
+        }
+        FromSource::VectorSearch {
+            table,
+            source_alias,
+            column,
+            similar_to,
+            metric,
+            top_n,
+            force_ann_only,
+            alias,
+            ..
+        } => {
+            let mut output = String::from("VECTOR_SEARCH(TABLE = ");
+            match table {
+                VectorSearchTable::Named { name, hints } => {
+                    output.push_str(&render_name(name)?);
+                    if !hints.is_empty() {
+                        output.push_str(" WITH (");
+                        for (index, hint) in hints.iter().enumerate() {
+                            if index != 0 {
+                                output.push_str(", ");
+                            }
+                            output.push_str(&render_query_option(hint)?);
+                        }
+                        output.push(')');
+                    }
+                }
+                VectorSearchTable::Variable { text, .. } => output.push_str(text),
+                VectorSearchTable::Function(function) => {
+                    output.push_str(&render_function(function, FunctionContext::Table)?);
+                }
+            }
+            if let Some(source_alias) = source_alias {
+                output.push(' ');
+                output.push_str(&render_alias(source_alias)?);
+            }
+            output.push_str(", COLUMN = ");
+            output.push_str(&render_name(column)?);
+            output.push_str(", SIMILAR_TO = ");
+            output.push_str(&render_expression(similar_to, 0)?);
+            output.push_str(", METRIC = '");
+            output.push_str(match metric {
+                VectorSearchMetric::Cosine => "cosine",
+                VectorSearchMetric::Dot => "dot",
+                VectorSearchMetric::Euclidean => "euclidean",
+            });
+            output.push('\'');
+            if let Some(top_n) = top_n {
+                output.push_str(", TOP_N = ");
+                output.push_str(&render_expression(top_n, 0)?);
+            }
+            output.push(')');
+            if *force_ann_only {
+                output.push_str(" WITH (FORCE_ANN_ONLY)");
             }
             if let Some(alias) = alias {
                 output.push(' ');
@@ -3267,6 +3404,21 @@ fn render_function_validated(
     }
     let mut output = render_name(&function.name)?;
     output.push('(');
+    if let Some(has_parameters) = crate::parser::validation::ai_generate_embeddings_form(function) {
+        let render = |index: usize| {
+            render_expression_validated(&function.arguments[index], 0, ExpressionContext::Scalar)
+        };
+        output.push_str(&render(0)?);
+        output.push_str(" USE MODEL ");
+        output.push_str(&render(1)?);
+        if has_parameters {
+            output.push_str(" PARAMETERS (");
+            output.push_str(&render(2)?);
+            output.push(')');
+        }
+        output.push(')');
+        return Ok(output);
+    }
     if function.distinct {
         output.push_str("DISTINCT ");
     } else if function.all {

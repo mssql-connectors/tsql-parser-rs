@@ -1,0 +1,22 @@
+{
+  "case_id": "vector-search-force-ann-only",
+  "corpus_revision": "2026.12.6",
+  "dialect": "sqlserver-2025",
+  "expected_acceptance": "accepted",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 7,
+  "provenance_classification": "hand_authored",
+  "review": {
+    "ip_review_id": "public-ip-review-v1",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "reviewers": [
+      "repository-review"
+    ],
+    "status": "approved"
+  },
+  "schema_version": 1,
+  "snapshot_file": "snapshots/vector-search-force-ann-only.json",
+  "source_sha256": "78638b17d15732732f630a5cc3cb1bbb9add1321cea16266482acee099a808de",
+  "sql_file": "sql/vector-search-force-ann-only.sql"
+}

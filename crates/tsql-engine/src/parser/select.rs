@@ -3,7 +3,8 @@ use tsql_model::{
     Alias, ApplyType, CommonTableExpression, Expression, ForClause, ForMode, FromSource,
     Identifier, JoinCondition, JoinType, Literal, LiteralKind, Name, OffsetFetch, OrderByItem,
     PivotOperator, QueryOption, SelectItem, SelectModifier, SelectStatement, SetOperand,
-    SetOperator, SortDirection, Span, TokenKind, TopClause, WithClause,
+    SetOperator, SortDirection, Span, TokenKind, TopClause, VectorSearchMetric, VectorSearchTable,
+    WithClause,
 };
 
 use super::validation::FunctionContext;
@@ -77,7 +78,7 @@ impl ParserState<'_> {
         } else {
             None
         };
-        let top = self.parse_top_clause()?;
+        let top = self.parse_select_top_clause()?;
         let mut items = Vec::new();
         loop {
             let assignment =
@@ -297,6 +298,17 @@ impl ParserState<'_> {
     }
 
     pub(super) fn parse_top_clause(&mut self) -> Result<Option<TopClause>, EngineError> {
+        self.parse_top_clause_with_approximation(false)
+    }
+
+    fn parse_select_top_clause(&mut self) -> Result<Option<TopClause>, EngineError> {
+        self.parse_top_clause_with_approximation(true)
+    }
+
+    fn parse_top_clause_with_approximation(
+        &mut self,
+        allow_approximate: bool,
+    ) -> Result<Option<TopClause>, EngineError> {
         let Some(top) = self.take_keyword("TOP") else {
             return Ok(None);
         };
@@ -312,17 +324,34 @@ impl ParserState<'_> {
             let _ = self.expect_punctuation(")");
         }
         let percent = self.take_keyword("PERCENT").is_some();
-        let with_ties = if self.take_keyword("WITH").is_some() {
-            let _ = self.expect_keyword("TIES");
-            true
+        let with_modifier = self.at_keyword("WITH")
+            && (self.peek_word_any(1, "TIES")
+                || (self.sql_server_version != tsql_model::SqlServerVersion::SqlServer2022
+                    && (self.peek_word_any(1, "APPROXIMATE") || self.peek_word_any(1, "APPROX"))));
+        let (with_ties, approximate) = if with_modifier {
+            self.advance();
+            if self.take_word("TIES").is_some() {
+                (true, false)
+            } else if self.take_word("APPROXIMATE").is_some() || self.take_word("APPROX").is_some()
+            {
+                if !allow_approximate {
+                    return Err(EngineError::Unsupported(
+                        "WITH APPROXIMATE is only valid on SELECT TOP",
+                    ));
+                }
+                (false, true)
+            } else {
+                unreachable!("lookahead confirmed a TOP modifier")
+            }
         } else {
-            false
+            (false, false)
         };
         Ok(Some(TopClause {
             expression,
             percent,
             with_ties,
-            span: Span::new(top.span.start, self.previous_span().end)
+            approximate,
+            span: Span::new(top.span.start, self.previous_span().end.max(top.span.end))
                 .expect("TOP tokens preserve order"),
         }))
     }
@@ -368,7 +397,12 @@ impl ParserState<'_> {
 
     #[allow(clippy::too_many_lines)]
     fn parse_from_factor(&mut self) -> Result<FromSource, EngineError> {
-        let source = if self.take_punctuation("(").is_some() {
+        let source = if self.at_word("VECTOR_SEARCH")
+            && self.peek_punctuation(1, "(")
+            && self.sql_server_version != tsql_model::SqlServerVersion::SqlServer2022
+        {
+            self.parse_vector_search_source()?
+        } else if self.take_punctuation("(").is_some() {
             if self.at_keyword("SELECT") || self.at_keyword("WITH") {
                 let open = self.previous_span();
                 let query = self.parse_subquery_select(Some(open))?;
@@ -475,6 +509,274 @@ impl ParserState<'_> {
         };
 
         Ok(source)
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn parse_vector_search_source(&mut self) -> Result<FromSource, EngineError> {
+        let diagnostics_start = self.diagnostics.len();
+        let start = self.advance().span.start;
+        let _ = self.expect_punctuation("(");
+        self.expect_vector_search_parameter("TABLE");
+        let (table, source_alias) = self.parse_vector_search_table()?;
+        let _ = self.expect_punctuation(",");
+
+        self.expect_vector_search_parameter("COLUMN");
+        let column = self
+            .parse_name("VECTOR_SEARCH column")
+            .unwrap_or_else(|| Name {
+                parts: Vec::new(),
+                span: self.current().span,
+            });
+        if !valid_multipart_name(&column) {
+            self.error(
+                super::INVALID_VECTOR_SEARCH_OPERAND,
+                "COLUMN must be a one-to-four-part column name".to_owned(),
+                column.span,
+            );
+        }
+        let _ = self.expect_punctuation(",");
+
+        self.expect_vector_search_parameter("SIMILAR_TO");
+        let similar_to = self
+            .parse_scalar_expression(0)?
+            .unwrap_or_else(|| self.missing_vector_search_expression());
+        if !super::validation::valid_vector_search_similar_to(&similar_to) {
+            self.error(
+                super::INVALID_VECTOR_SEARCH_OPERAND,
+                "SIMILAR_TO must be a scalar expression other than a bare subquery".to_owned(),
+                similar_to.span(),
+            );
+        }
+        let _ = self.expect_punctuation(",");
+
+        self.expect_vector_search_parameter("METRIC");
+        let metric_token = if self.current().kind == TokenKind::StringLiteral {
+            Some(self.advance())
+        } else {
+            self.expected_token("VECTOR_SEARCH string metric", self.current().span);
+            None
+        };
+        let (metric, metric_span) =
+            metric_token.map_or((VectorSearchMetric::Cosine, self.current().span), |token| {
+                let mut raw = token.text.as_str();
+                if raw.len() >= 2
+                    && raw.as_bytes()[0].eq_ignore_ascii_case(&b'n')
+                    && raw.as_bytes()[1] == b'\''
+                {
+                    raw = &raw[1..];
+                }
+                let raw = raw
+                    .strip_prefix('\'')
+                    .and_then(|value| value.strip_suffix('\''))
+                    .unwrap_or(raw)
+                    .replace("''", "'");
+                let metric = if raw.eq_ignore_ascii_case("cosine") {
+                    VectorSearchMetric::Cosine
+                } else if raw.eq_ignore_ascii_case("dot") {
+                    VectorSearchMetric::Dot
+                } else if raw.eq_ignore_ascii_case("euclidean") {
+                    VectorSearchMetric::Euclidean
+                } else {
+                    self.error(
+                        super::INVALID_VECTOR_SEARCH_OPERAND,
+                        "METRIC must be 'cosine', 'dot', or 'euclidean'".to_owned(),
+                        token.span,
+                    );
+                    VectorSearchMetric::Cosine
+                };
+                (metric, token.span)
+            });
+
+        let top_n = if self.take_punctuation(",").is_some() {
+            self.expect_vector_search_parameter("TOP_N");
+            let expression = self
+                .parse_expression(0)?
+                .unwrap_or_else(|| self.missing_vector_search_expression());
+            if !super::validation::valid_vector_search_top_n(&expression) {
+                self.error(
+                    super::INVALID_VECTOR_SEARCH_OPERAND,
+                    "TOP_N must be an unsigned integer literal, variable, or column reference"
+                        .to_owned(),
+                    expression.span(),
+                );
+            }
+            Some(expression)
+        } else {
+            None
+        };
+        let close = self.expect_punctuation(")");
+        let mut force_end = None;
+        let force_ann_only = if self.starts_force_ann_only_option() {
+            self.advance();
+            self.advance();
+            self.advance();
+            let _ = self.expect_punctuation(")");
+            force_end = Some(self.previous_span().end);
+            true
+        } else {
+            false
+        };
+        let alias = self.parse_vector_search_alias();
+        let end = alias.as_ref().map_or_else(
+            || force_end.unwrap_or_else(|| close.map_or(metric_span.end, |token| token.span.end)),
+            |value| value.span.end,
+        );
+
+        let span = Span::new(start, end).expect("VECTOR_SEARCH tokens preserve order");
+        let invalid = self.diagnostics[diagnostics_start..]
+            .iter()
+            .any(|diagnostic| {
+                diagnostic.code == super::INVALID_VECTOR_SEARCH_OPERAND
+                    || diagnostic.code == super::EXPECTED_TOKEN
+                    || diagnostic.code == super::EXPECTED_EXPRESSION
+            });
+        if invalid {
+            if !self.diagnostics[diagnostics_start..]
+                .iter()
+                .any(|diagnostic| diagnostic.code == super::INVALID_VECTOR_SEARCH_OPERAND)
+            {
+                self.error(
+                    super::INVALID_VECTOR_SEARCH_OPERAND,
+                    "malformed VECTOR_SEARCH arguments".to_owned(),
+                    span,
+                );
+            }
+            self.invalid_vector_search = true;
+            return Ok(FromSource::Error { span });
+        }
+
+        Ok(FromSource::VectorSearch {
+            table,
+            source_alias,
+            column,
+            similar_to,
+            metric,
+            top_n,
+            force_ann_only,
+            alias,
+            span,
+        })
+    }
+
+    /// Parses the `TABLE` argument: an object name with optional hints, a
+    /// variable, or a table-valued function, followed by an optional alias.
+    fn parse_vector_search_table(
+        &mut self,
+    ) -> Result<(VectorSearchTable, Option<Alias>), EngineError> {
+        if self.current().kind == TokenKind::Variable && self.current().text.starts_with('@') {
+            let token = self.advance();
+            let alias = self.parse_vector_search_alias();
+            return Ok((
+                VectorSearchTable::Variable {
+                    text: token.text,
+                    span: token.span,
+                },
+                alias,
+            ));
+        }
+        let name = self.parse_vector_search_table_name();
+        if !super::validation::valid_vector_search_table_name(&name) {
+            self.error(
+                super::INVALID_VECTOR_SEARCH_OPERAND,
+                "TABLE must be a one-to-four-part object name".to_owned(),
+                name.span,
+            );
+        }
+        if self.at_punctuation("(") {
+            let function = self
+                .parse_function(name, FunctionContext::Table)?
+                .expect("function token has a parsed expression")
+                .take_function()
+                .expect("parse_function returns a function");
+            let alias = self.parse_vector_search_alias();
+            return Ok((VectorSearchTable::Function(Box::new(function)), alias));
+        }
+        let hints = self.parse_table_hints()?;
+        let alias = self.parse_vector_search_alias();
+        Ok((VectorSearchTable::Named { name, hints }, alias))
+    }
+
+    /// Like `parse_name`, but leading and interior parts may be empty
+    /// (`.items`, `db..items`), which `ScriptDom` accepts for `TABLE`.
+    fn parse_vector_search_table_name(&mut self) -> Name {
+        let start = self.current().span.start;
+        let mut parts = Vec::new();
+        loop {
+            if self.current().kind == TokenKind::Identifier {
+                if let Some(part) = self.take_identifier() {
+                    parts.push(part);
+                }
+            } else if self.at_punctuation(".") {
+                let at = self.current().span.start;
+                parts.push(Identifier {
+                    text: String::new(),
+                    span: Span::empty(at),
+                });
+            } else {
+                self.expected_token("VECTOR_SEARCH TABLE object", self.current().span);
+                break;
+            }
+            if self.take_punctuation(".").is_none() {
+                break;
+            }
+        }
+        let end = self.previous_span().end.max(start);
+        Name {
+            parts,
+            span: Span::new(start, end).expect("name tokens preserve order"),
+        }
+    }
+
+    fn expect_vector_search_parameter(&mut self, parameter: &str) {
+        if self.take_word(parameter).is_none() {
+            self.error(
+                super::INVALID_VECTOR_SEARCH_OPERAND,
+                format!("expected VECTOR_SEARCH {parameter} parameter"),
+                self.current().span,
+            );
+        }
+        if self.take_operator("=").is_none() {
+            self.error(
+                super::INVALID_VECTOR_SEARCH_OPERAND,
+                "expected `=` in VECTOR_SEARCH argument".to_owned(),
+                self.current().span,
+            );
+        }
+    }
+
+    fn parse_vector_search_alias(&mut self) -> Option<Alias> {
+        let as_token = self.take_keyword("AS");
+        let Some(name) = self.take_identifier() else {
+            if let Some(token) = as_token {
+                self.error(
+                    super::INVALID_VECTOR_SEARCH_OPERAND,
+                    "expected alias after AS".to_owned(),
+                    token.span,
+                );
+            }
+            return None;
+        };
+        let explicit = as_token.is_some();
+        let start = as_token.map_or(name.span.start, |token| token.span.start);
+        Some(Alias {
+            span: Span::new(start, name.span.end).expect("alias tokens preserve order"),
+            name,
+            explicit,
+        })
+    }
+
+    fn starts_force_ann_only_option(&self) -> bool {
+        self.at_keyword("WITH")
+            && self.peek_punctuation(1, "(")
+            && self.peek_word_any(2, "FORCE_ANN_ONLY")
+    }
+
+    fn missing_vector_search_expression(&self) -> Expression {
+        Expression::Literal(Literal {
+            kind: LiteralKind::Number,
+            text: "0".to_owned(),
+            span: self.current().span,
+        })
     }
 
     fn parse_source_joins(&mut self, mut left: FromSource) -> Result<FromSource, EngineError> {
@@ -924,6 +1226,10 @@ impl ParserState<'_> {
         if words.is_empty() {
             self.expected_token("query hint or output option", self.current().span);
         }
+        if words.len() == 1 && words[0].text.eq_ignore_ascii_case("FORCE_ANN_ONLY") {
+            // Valid only as `VECTOR_SEARCH(...) WITH (FORCE_ANN_ONLY)`, never as a generic hint.
+            self.expected_token("valid table or query hint", words[0].span);
+        }
         let parenthesized = self.take_punctuation("(").is_some();
         let mut arguments = Vec::new();
         if parenthesized {
@@ -1067,6 +1373,10 @@ impl ParserState<'_> {
             .filter(|token| token.kind != TokenKind::Eof)
             .map_or(fallback, |token| token.span.end)
     }
+}
+
+fn valid_multipart_name(name: &Name) -> bool {
+    (1..=4).contains(&name.parts.len()) && name.parts.iter().all(|part| !part.text.is_empty())
 }
 
 fn source_start(tokens: &[tsql_model::Token], position: usize) -> usize {

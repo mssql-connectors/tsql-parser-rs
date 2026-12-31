@@ -21,6 +21,8 @@ pub(super) const INVALID_GO_REPEAT: &str = "PARSER_INVALID_GO_REPEAT";
 pub(super) const UNCONSUMED_INPUT: &str = "PARSER_UNCONSUMED_INPUT";
 pub(super) const INVALID_EXPRESSION_CONTEXT: &str = "PARSER_INVALID_EXPRESSION_CONTEXT";
 pub(super) const INVALID_FULL_TEXT_OPERAND: &str = "PARSER_INVALID_FULL_TEXT_OPERAND";
+pub(super) const INVALID_VECTOR_SEARCH_OPERAND: &str = "PARSER_INVALID_VECTOR_SEARCH_OPERAND";
+
 /// Maximum recursive expression parses beyond the initial expression.
 ///
 /// Live SQL Server 2022 and 2025 reject nesting between roughly 83 (`EXISTS`)
@@ -94,6 +96,7 @@ pub(super) struct ParserState<'a> {
     pub(super) tokens: Vec<Token>,
     pub(super) position: usize,
     pub(super) diagnostics: Vec<Diagnostic>,
+    pub(super) invalid_vector_search: bool,
     expression_depth: usize,
     subquery_depth: usize,
 }
@@ -121,6 +124,7 @@ impl<'a> ParserState<'a> {
             tokens,
             position: 0,
             diagnostics,
+            invalid_vector_search: false,
             expression_depth: 0,
             subquery_depth: 0,
         }
@@ -210,6 +214,15 @@ impl<'a> ParserState<'a> {
         self.tokens
             .get(self.position.saturating_add(offset))
             .is_some_and(|token| Self::is_keyword(token, keyword))
+    }
+
+    pub(super) fn peek_word_any(&self, offset: usize, word: &str) -> bool {
+        self.tokens
+            .get(self.position.saturating_add(offset))
+            .is_some_and(|token| {
+                matches!(token.kind, TokenKind::Identifier | TokenKind::Keyword)
+                    && token.text.eq_ignore_ascii_case(word)
+            })
     }
 
     pub(super) fn peek_punctuation(&self, offset: usize, text: &str) -> bool {

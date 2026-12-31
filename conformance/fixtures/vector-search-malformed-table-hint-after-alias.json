@@ -1,0 +1,22 @@
+{
+  "case_id": "vector-search-malformed-table-hint-after-alias",
+  "corpus_revision": "2026.12.6",
+  "dialect": "sqlserver-2025",
+  "expected_acceptance": "rejected",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 7,
+  "provenance_classification": "hand_authored",
+  "review": {
+    "ip_review_id": "public-ip-review-v1",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "reviewers": [
+      "repository-review"
+    ],
+    "status": "approved"
+  },
+  "schema_version": 1,
+  "snapshot_file": "snapshots/vector-search-malformed-table-hint-after-alias.json",
+  "source_sha256": "47d3e966c0ba188be9e2e9245204802aba5396659b8f5b916859ad818e14ea8a",
+  "sql_file": "sql/vector-search-malformed-table-hint-after-alias.sql"
+}

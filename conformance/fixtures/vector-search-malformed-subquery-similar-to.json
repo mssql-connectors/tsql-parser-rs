@@ -1,0 +1,22 @@
+{
+  "case_id": "vector-search-malformed-subquery-similar-to",
+  "corpus_revision": "2026.12.6",
+  "dialect": "sqlserver-2025",
+  "expected_acceptance": "rejected",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 7,
+  "provenance_classification": "hand_authored",
+  "review": {
+    "ip_review_id": "public-ip-review-v1",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "reviewers": [
+      "repository-review"
+    ],
+    "status": "approved"
+  },
+  "schema_version": 1,
+  "snapshot_file": "snapshots/vector-search-malformed-subquery-similar-to.json",
+  "source_sha256": "0f5e5247153acec707d0082b8640af60eca98cb8df6cfd55e71cdd7aa2bba31e",
+  "sql_file": "sql/vector-search-malformed-subquery-similar-to.sql"
+}
