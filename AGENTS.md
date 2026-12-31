@@ -114,7 +114,10 @@ design gate.
   the affected path and give measurements or a clearly qualified complexity
   argument plus a concrete improvement.
 - Use the existing validation commands in [README.md](README.md) and inspect
-  the actual workflow triggers and steps. Green unrelated checks are not
+  the actual workflow triggers and steps. The `sqlserver-oracle` job runs on
+  every PR and compares the parser with live SQL Server 2022/2025 containers; it
+  is a CI-only validation oracle (see README.md), and its allowlist is reviewed
+  data, not a way to dismiss disagreements. Green unrelated checks are not
   evidence that a modified path ran. In particular,
   `.github/workflows/release-fuzz.yml` is scheduled/manually dispatched, not a
   PR-triggered workflow. Changes there need relevant exact-head execution

@@ -8,13 +8,18 @@
 //! tsql-parser-cli parse "SELECT 1;"
 //! tsql-parser-cli generate "SELECT (1 + 2) * 3;"
 //! tsql-parser-cli verify conformance/manifest.json
+//! tsql-parser-cli observe sqlserver-2022 query.sql
 //! ```
 //!
 //! Parse and generate print operation diagnostics to standard error and exit
 //! with status 1 on parser, generator, or verification failure. Invalid command
 //! usage prints help and exits with status 2. A successful parse prints the
 //! non-empty statement count; generation prints canonical SQL; verification
-//! prints each validated fixture followed by a corpus summary.
+//! prints each validated fixture followed by a corpus summary. `observe` takes
+//! `sqlserver-2022` or `sqlserver-2025` and a SQL file, and prints exactly one
+//! line for external validation tooling: `accepted`, `rejected <codes>` with
+//! comma-separated diagnostic codes, or `unsupported`. It exits 0 for any
+//! parser verdict and 1 for unreadable input.
 //!
 //! This binary has no library API. Library consumers should use `tsql-parser`,
 //! `tsql-differential`, or `tsql-fuzz` directly.
@@ -39,6 +44,7 @@ fn main() -> ExitCode {
         [command, manifest, corpus] if command == "inventory" || command == "inventory-report" => {
             verify_inventory(manifest, corpus, command == "inventory-report")
         }
+        [command, dialect, path] if command == "observe" => observe_file(dialect, path),
         [sql] => parse_sql(sql),
         [command, sql] if command == "parse" => parse_sql(sql),
         [command, sql] if command == "generate" => generate_sql(sql),
@@ -48,7 +54,7 @@ fn main() -> ExitCode {
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage:\n  tsql-parser-cli <T-SQL>\n  tsql-parser-cli parse <T-SQL>\n  tsql-parser-cli generate <T-SQL>\n  tsql-parser-cli verify <CORPUS-MANIFEST>\n  tsql-parser-cli inventory <INVENTORY-MANIFEST> <CORPUS-MANIFEST>\n  tsql-parser-cli inventory-report <INVENTORY-MANIFEST> <CORPUS-MANIFEST>"
+        "usage:\n  tsql-parser-cli <T-SQL>\n  tsql-parser-cli parse <T-SQL>\n  tsql-parser-cli generate <T-SQL>\n  tsql-parser-cli observe <sqlserver-2022|sqlserver-2025> <SQL-FILE>\n  tsql-parser-cli verify <CORPUS-MANIFEST>\n  tsql-parser-cli inventory <INVENTORY-MANIFEST> <CORPUS-MANIFEST>\n  tsql-parser-cli inventory-report <INVENTORY-MANIFEST> <CORPUS-MANIFEST>"
     );
     ExitCode::from(2)
 }
@@ -241,6 +247,39 @@ fn parse_sql(sql: &str) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn observe_file(dialect: &str, path: &str) -> ExitCode {
+    let version = match dialect {
+        "sqlserver-2022" => SqlServerVersion::SqlServer2022,
+        "sqlserver-2025" => SqlServerVersion::SqlServer2025,
+        _ => return usage(),
+    };
+    let sql = match std::fs::read_to_string(path) {
+        Ok(sql) => sql,
+        Err(error) => {
+            eprintln!("cannot read {path}: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let source = Source::new("cli", path, sql);
+    match TsqlParser::default().parse(&source, &Dialect::sql_server(version)) {
+        Ok(output) if output.diagnostics.is_empty() => println!("accepted"),
+        Ok(output) => {
+            let codes: Vec<String> = output
+                .diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.code.to_string())
+                .collect();
+            println!("rejected {}", codes.join(","));
+        }
+        Err(EngineError::Unsupported(_)) => println!("unsupported"),
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    }
+    ExitCode::SUCCESS
 }
 
 fn generate_sql(sql: &str) -> ExitCode {

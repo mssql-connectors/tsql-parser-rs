@@ -254,7 +254,9 @@ hash drift, and missing license/privacy/IP approval. Each manifest identifies
 the original or approved provenance class, dialect, expected acceptance, content
 hash, and frozen normalized snapshot. The committed SQL and JSON files are the
 only public CI inputs; no external implementation, source tree, service, tool,
-credential, or runtime is required by this harness. The current corpus contains
+credential, or runtime is required by this harness. The separate CI-only SQL
+Server oracle job (below) reads the same SQL files but is not part of the
+library, its tests, or this corpus verification. The current corpus contains
 71 reviewed fixtures, including 18 original procedural fixtures, 9 focused
 DDL/security fixtures, and 10 specialized-syntax fixtures split across SQL
 Server 2022 and 2025 profiles. Ten reviewed cases independently exercise
@@ -267,6 +269,41 @@ Library consumers can implement `Subject` for normalized parser comparisons or
 operate on public Rust values and files only. `RoundTripSubject` defines AST round-trip, diagnostic-equivalence, and
 formatting-idempotence. The default implementation now supports generation for
 the current AST slice and rejects every unsupported AST shape explicitly.
+
+## SQL Server oracle (CI only)
+
+The `sqlserver-oracle` job in `.github/workflows/tsql-parser.yml` runs on every
+push and pull request for SQL Server 2022 and 2025. It starts the official
+`mcr.microsoft.com/mssql/server` image (pinned by digest, Developer edition,
+EULA accepted, random per-run SA password, no published ports), waits for
+readiness with a bounded retry, then `scripts/sqlserver_oracle.py` sends every
+conformance fixture to the server with `SET PARSEONLY ON` (`sqlcmd` handles
+`GO`). A server verdict is *rejected* if it reports any parse error number;
+name-resolution and context errors such as 137, 178, 208, and 911 are recorded
+as binding errors and do not count. The job fails when the parser's
+accept/reject verdict for that dialect (`tsql-parser-cli observe`) differs from
+the server's, and uploads a per-version JSON report with both verdicts and error
+numbers. Reviewed exceptions live in `scripts/sqlserver_oracle_allowlist.json`
+(categories `client-only`, `recovery-only`, `requires-objects`,
+`parser-disagreement`; every entry needs a reason, and `parser-disagreement`
+also a tracking issue URL). Stale entries fail the job. Snapshots are never
+edited to satisfy the oracle. The container is a validation oracle only; the
+library and `cargo test` never need it.
+
+Run it locally (nothing is published to the host):
+
+```bash
+export MSSQL_SA_PASSWORD="Aa1!$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+docker run -d --name sqlserver-oracle -e ACCEPT_EULA=Y -e MSSQL_PID=Developer \
+  -e MSSQL_SA_PASSWORD mcr.microsoft.com/mssql/server:2022-latest
+cargo build -p tsql-parser-cli
+python3 scripts/sqlserver_oracle.py wait --container sqlserver-oracle
+python3 scripts/sqlserver_oracle.py compare --container sqlserver-oracle \
+  --version 2022 --parser target/debug/tsql-parser-cli
+docker rm -f sqlserver-oracle
+```
+
+Use `2025-latest` with `--version 2025` for the other profile.
 
 ## Release fuzzing and resource reporting
 

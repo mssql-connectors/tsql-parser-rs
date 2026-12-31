@@ -296,3 +296,45 @@ fn concrete_subject_errors_are_reported_per_fixture() {
         text(&output.stderr)
     );
 }
+
+#[test]
+fn observe_reports_one_verdict_line_per_dialect() {
+    let directory = std::env::temp_dir().join(format!(
+        "tsql-observe-{}-{}",
+        std::process::id(),
+        NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::create_dir_all(&directory).expect("create temp directory");
+    let sql = directory.join("observe.sql");
+    let run = |dialect: &str, source: &str| {
+        fs::write(&sql, source).expect("write SQL");
+        let output = cli()
+            .args(["observe", dialect])
+            .arg(&sql)
+            .output()
+            .expect("run CLI");
+        assert!(output.status.success());
+        text(&output.stdout)
+    };
+
+    assert_eq!(run("sqlserver-2022", "SELECT 1;"), "accepted\n");
+    assert!(run("sqlserver-2025", "SELECT FROM;").starts_with("rejected "));
+    assert_eq!(
+        run("sqlserver-2025", "CREATE ASSEMBLY app FROM 'app.dll';"),
+        "unsupported\n"
+    );
+
+    let bad_dialect = cli()
+        .args(["observe", "sqlserver-2019"])
+        .arg(&sql)
+        .output()
+        .expect("run CLI");
+    assert_eq!(bad_dialect.status.code(), Some(2));
+    let missing = cli()
+        .args(["observe", "sqlserver-2022"])
+        .arg(directory.join("missing.sql"))
+        .output()
+        .expect("run CLI");
+    assert_eq!(missing.status.code(), Some(1));
+    let _ = fs::remove_dir_all(&directory);
+}

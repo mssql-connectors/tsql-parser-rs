@@ -24,7 +24,12 @@ Permanent constraints:
 6. Runtime code, build scripts, tests, fixtures, and snapshots contain only
    original Rust and reviewed SQL-only data. There is no private runtime,
    implementation, package, service, credential, raw-output, or proprietary test
-   dependency.
+   dependency. The one exception is the CI-only SQL Server validation oracle: a
+   disposable official SQL Server 2022/2025 container, started with a per-run
+   generated password, compares accept/reject verdicts for the committed SQL
+   (`scripts/sqlserver_oracle.py`). It is never a library, runtime, build-script,
+   or normal-test dependency, and no oracle output, snapshot, or credential is
+   committed or used to regenerate expectations.
 7. A support-family row moves to `supported` only with 100% source/span/no-panic
    invariants and at least 99% agreement on its audited frozen corpus. Known
    exceptions must be construct-specific and issue-linked.
@@ -342,6 +347,12 @@ Missing, malformed, stale, unapproved, duplicate, path-escaping, or hash-drifted
 data fails closed. Regeneration is never a public-CI escape hatch.
 
 ## 8. Coverage and validation
+
+Every push and pull request also runs the `sqlserver-oracle` CI job against
+pinned SQL Server 2022 and 2025 containers (constraint 6). It fails when the
+parser and the server disagree on accept/reject for any conformance fixture
+unless a reviewed entry in `scripts/sqlserver_oracle_allowlist.json` records the
+fixture, versions, category, and reason.
 
 The reproducible coverage path is:
 
