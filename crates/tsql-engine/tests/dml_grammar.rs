@@ -417,3 +417,87 @@ fn generator_rejects_invalid_merge_shapes_explicitly() {
         .generate(&invalid_action, &dialect)
         .is_err());
 }
+
+// ScriptDom 180.154.0 accepts every WHEN-clause count, order and action
+// combination (SQL Server rejects some with 10714 or 5324 only after parsing),
+// so the parser keeps all clauses in source order and reports nothing.
+#[test]
+fn merge_when_clause_combinations_follow_scriptdom_in_both_profiles() {
+    use MergeMatchType::{Matched, NotMatchedBySource as BySource, NotMatchedByTarget as Target};
+    let cases: [(&str, &[MergeMatchType]); 8] = [
+        (
+            "WHEN MATCHED AND t.a = 1 THEN UPDATE SET a = 1 WHEN MATCHED THEN DELETE",
+            &[Matched, Matched],
+        ),
+        (
+            "WHEN MATCHED THEN UPDATE SET a = 1 WHEN MATCHED AND t.a = 1 THEN DELETE",
+            &[Matched, Matched],
+        ),
+        (
+            "WHEN MATCHED AND t.a = 1 THEN DELETE WHEN MATCHED AND t.a = 2 THEN DELETE WHEN MATCHED THEN DELETE",
+            &[Matched, Matched, Matched],
+        ),
+        (
+            "WHEN NOT MATCHED BY SOURCE AND t.a = 1 THEN UPDATE SET a = 1 WHEN NOT MATCHED BY SOURCE THEN DELETE",
+            &[BySource, BySource],
+        ),
+        (
+            "WHEN NOT MATCHED BY SOURCE THEN DELETE WHEN NOT MATCHED BY SOURCE THEN DELETE",
+            &[BySource, BySource],
+        ),
+        (
+            "WHEN NOT MATCHED THEN INSERT(a) VALUES(1) WHEN NOT MATCHED BY TARGET THEN INSERT(a) VALUES(2)",
+            &[Target, Target],
+        ),
+        (
+            "WHEN NOT MATCHED BY SOURCE THEN DELETE WHEN NOT MATCHED THEN INSERT(a) VALUES(1) WHEN MATCHED THEN UPDATE SET a = 1",
+            &[BySource, Target, Matched],
+        ),
+        (
+            "WHEN MATCHED AND t.a = 1 THEN UPDATE SET a = 1 WHEN NOT MATCHED BY SOURCE AND t.a = 1 THEN DELETE WHEN MATCHED THEN DELETE WHEN NOT MATCHED BY SOURCE THEN UPDATE SET a = 2",
+            &[Matched, BySource, Matched, BySource],
+        ),
+    ];
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for (clauses, kinds) in cases {
+            let sql = format!("MERGE t USING s ON t.id = s.id {clauses};");
+            let (script, diagnostics) = parse(&sql, version);
+            assert_eq!(diagnostics, [], "{version:?} {sql}");
+            let Statement::Merge(statement) = &script.batches[0].statements[0] else {
+                panic!("{sql}")
+            };
+            let found: Vec<_> = statement
+                .when_clauses
+                .iter()
+                .map(|c| c.match_type)
+                .collect();
+            assert_eq!(found, kinds, "{sql}");
+            let generated = HandwrittenGenerator
+                .generate(&script, &Dialect::sql_server(version))
+                .expect("combination generates");
+            let (_, diagnostics) = parse(&generated, version);
+            assert_eq!(diagnostics, [], "{generated:?}");
+        }
+    }
+}
+
+// ScriptDom reports INSERT in WHEN MATCHED (46040); the recovery contract
+// keeps the statement, later clauses, and the following statement.
+#[test]
+fn merge_insert_in_matched_clause_recovers_after_diagnostic() {
+    let sql = "MERGE t USING s ON t.id = s.id WHEN MATCHED AND t.a = 1 THEN INSERT(a) VALUES(1) WHEN MATCHED THEN DELETE; SELECT 1;";
+    let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(diagnostics[0].code, "PARSER_INVALID_MERGE_ACTION");
+    let Statement::Merge(statement) = &script.batches[0].statements[0] else {
+        panic!("MERGE")
+    };
+    assert_eq!(statement.when_clauses.len(), 2);
+    assert!(script.batches[0]
+        .statements
+        .iter()
+        .any(|s| matches!(s, Statement::Select(_))));
+}
