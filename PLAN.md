@@ -3,10 +3,11 @@
 ## 1. Target and permanent constraints
 
 Deliver an original Rust 2021 T-SQL lexer, parser, AST, visitor, generator, CLI,
-and conformance harness with an explicit support declaration for SQL Server 2022
-and 2025. This is a complete-language program, not an indefinite audit: every
-work package below has an owner, dependencies, files, corpus minimum, and exit
-test.
+and conformance harness with an explicit, evidence-bounded support declaration
+for SQL Server 2022 and 2025. Comprehensive language fidelity is a program
+goal, not the current state: the independent inventory is the denominator, and
+round trips/source coverage alone cannot establish completeness. Every work
+package below has an owner, dependencies, files, corpus minimum, and exit test.
 
 Permanent constraints:
 
@@ -71,7 +72,23 @@ and two fixture baselines for throughput and peak RSS have been observed per
 platform. Performance thresholds remain report-only until two stable CI
 baselines have been reviewed.
 
-## 3. Measured support matrix
+## 3. Measured implementation profile and independent inventory
+
+The canonical fidelity denominator is the [syntax inventory](inventory/README.md):
+[entries](inventory/entries.json), [schema](inventory/schema.json), and
+[per-family/profile report](inventory/report.md). Its 84 reviewed statement and
+production units come from official Microsoft Learn references, not the
+current AST. Every unit is `covered`, `unsupported-gap`, or `out-of-scope`.
+The SQL Server 2022 inventory currently has 40 covered, 31 unsupported gaps,
+13 out-of-scope entries, and 26 applicable untested gaps; SQL Server 2025 has
+40 covered, 34 unsupported, 10 out-of-scope, and 29 untested. Azure SQL,
+Synapse, and Fabric are separately listed and not supported profiles.
+
+The table below is a legacy implementation-register view. `implemented` means
+parser code exists in that bounded slice; it does **not** mean a complete
+grammar claim. No row can move to `supported` until all linked inventory units
+meet independent positive/negative/boundary, AST/diagnostic, recovery,
+generator/visitor, provenance, and denominator gates.
 
 Status terms:
 

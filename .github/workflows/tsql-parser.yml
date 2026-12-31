@@ -37,6 +37,8 @@ jobs:
         run: >-
           cargo run --quiet -p tsql-parser-cli --
           verify conformance/manifest.json
+      - name: Validate T-SQL syntax inventory
+        run: python scripts/inventory.py validate
       - name: Deterministic fuzz smoke
         run: >-
           python scripts/fuzz.py
