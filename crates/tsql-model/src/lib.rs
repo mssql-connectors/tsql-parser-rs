@@ -19,6 +19,9 @@
 //! [`Dialect::sql_server`]; callers should not infer global version support
 //! from the existence of a model variant.
 
+mod expression_impl;
+pub mod stack;
+
 use std::sync::Arc;
 
 /// Stable identity assigned to one logical source independently of its path or
@@ -538,7 +541,11 @@ pub struct WindowFrame {
 }
 
 /// Supported scalar, predicate, query, and specialized expression form.
-#[derive(Clone, Debug, Eq, PartialEq)]
+///
+/// `Clone`, `PartialEq` and `Drop` are implemented by hand so that expression
+/// trees of any depth the parser accepts can be copied, compared and dropped on
+/// a default thread stack; see [`stack`].
+#[derive(Debug)]
 pub enum Expression {
     Literal(Literal),
     Name(Name),

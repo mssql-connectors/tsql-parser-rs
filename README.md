@@ -141,6 +141,42 @@ errors and explicit unsupported behavior return `EngineError`. Inspect
 half-open UTF-8 byte offsets, while lexer tokens retain exact spelling and all
 leading whitespace/comments.
 
+Expression nesting is not limited to SQL Server's thresholds. Live SQL Server
+2022 and 2025 reject parentheses beyond 1015 levels, function calls beyond 1013,
+`CAST` beyond 1011, `NOT` beyond 1006, scalar subqueries beyond 168 and
+`EXISTS` beyond 83 (error 191), `CASE` (including `IIF`, `CHOOSE`, `COALESCE`)
+beyond 10 (error 125), and operator chains beyond about 27,000 when only parsed
+(about 3,000 when compiled; error 8631).
+Microsoft `ScriptDom` enforces none of these (it only overflows its own stack,
+near 12,000 parentheses, 3,262 function calls, 1,884 subqueries and 74,676
+operators on an 8 MB stack), so where it disagrees with SQL Server the parser
+follows `ScriptDom` and the four differences are pinned in
+`conformance/divergences.json`. Limits were measured on SQL Server 2022
+(`16.0.4335.5`, RTM-CU28-GDR) and 2025 (`17.0.5075.4`, RTM-CU11-GDR) images
+(`2022-latest`/`2025-latest`, re-queried with `SELECT @@VERSION`), with
+`ScriptDom` 180.154.0 (`TSql160Parser`, `TSql170Parser`).
+
+The parser accepts up to 4096 recursive expression parses beyond the initial
+call, up to 1024 nested subqueries (scalar, `EXISTS`, `IN`), and operator
+chains of any length. Deeper input returns `EngineError::InvalidInput` with the
+current byte position instead of a partial AST. These are resource ceilings
+above every SQL Server threshold, not language rules.
+
+Stack safety does not depend on the caller's stack size. Left-nested operator
+sequences are built, dropped, compared, walked and generated iteratively;
+`Drop` for `Expression` uses an explicit work stack, `walk_script` uses an
+explicit stack for expressions, and binary chains are rendered without
+recursion. Remaining recursion (parsing, `Clone`, `PartialEq`, validation and
+rendering of other nested constructs) goes through `tsql_model::stack::guarded`,
+which continues on one scoped 32 MiB thread when the current stack segment is
+nearly spent, so at most a handful of threads exist at once rather than one per
+few levels. Subquery nesting is bounded at 1024 because visitors cannot move
+across threads. `Debug` formatting and the differential fingerprint of very
+deep trees are still recursive. The child-process matrix in
+`crates/tsql-engine/tests/expression_depth.rs` runs parse, visit, clone, compare,
+generate, reparse and drop on a 2 MiB thread, in debug and release, on both
+dialects, at and beyond each ceiling, with 100,000-operator chains.
+
 For source-preserving lexical access, call `TsqlLexer::lex`; for a custom
 pipeline, use `TsqlParser::with_plugins` or `with_stages`. The
 [runnable facade example](crates/tsql-facade/examples/public_api.rs) demonstrates
