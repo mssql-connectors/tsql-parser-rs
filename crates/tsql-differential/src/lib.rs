@@ -260,10 +260,12 @@ pub enum FromSourceFingerprint {
     VectorSearch {
         table: NameFingerprint,
         source_alias: Option<AliasFingerprint>,
-        column: IdentifierFingerprint,
+        column: NameFingerprint,
         similar_to: ExpressionFingerprint,
         metric: String,
         top_n: Option<ExpressionFingerprint>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        force_ann_only: bool,
         alias: Option<AliasFingerprint>,
         span: SpanFingerprint,
     },
@@ -353,6 +355,7 @@ impl From<&FromSource> for FromSourceFingerprint {
                 similar_to,
                 metric,
                 top_n,
+                force_ann_only,
                 alias,
                 span,
             } => Self::VectorSearch {
@@ -362,6 +365,7 @@ impl From<&FromSource> for FromSourceFingerprint {
                 similar_to: similar_to.into(),
                 metric: format!("{metric:?}"),
                 top_n: top_n.as_ref().map(ExpressionFingerprint::from),
+                force_ann_only: *force_ann_only,
                 alias: alias.as_ref().map(AliasFingerprint::from),
                 span: (*span).into(),
             },

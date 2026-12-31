@@ -1,0 +1,22 @@
+{
+  "case_id": "vector-search-malformed-metric",
+  "corpus_revision": "2026.12.6",
+  "dialect": "sqlserver-2025",
+  "expected_acceptance": "rejected",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 7,
+  "provenance_classification": "hand_authored",
+  "review": {
+    "ip_review_id": "public-ip-review-v1",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "reviewers": [
+      "repository-review"
+    ],
+    "status": "approved"
+  },
+  "schema_version": 1,
+  "snapshot_file": "snapshots/vector-search-malformed-metric.json",
+  "source_sha256": "294e498a364d26d4322641fa9dccc070625c1fc574f28ea3cda1700af877e8d9",
+  "sql_file": "sql/vector-search-malformed-metric.sql"
+}

@@ -1,0 +1,22 @@
+{
+  "case_id": "vector-search-similar-to-literal",
+  "corpus_revision": "2026.12.6",
+  "dialect": "sqlserver-2025",
+  "expected_acceptance": "accepted",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 7,
+  "provenance_classification": "hand_authored",
+  "review": {
+    "ip_review_id": "public-ip-review-v1",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "reviewers": [
+      "repository-review"
+    ],
+    "status": "approved"
+  },
+  "schema_version": 1,
+  "snapshot_file": "snapshots/vector-search-similar-to-literal.json",
+  "source_sha256": "11db198eb4f570f46ac4351d229d81ec0a40818c45af30bbd1d047f6b91f5065",
+  "sql_file": "sql/vector-search-similar-to-literal.sql"
+}

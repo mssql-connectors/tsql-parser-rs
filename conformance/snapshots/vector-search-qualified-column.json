@@ -1,0 +1,587 @@
+{
+  "manifest": {
+    "case_id": "vector-search-qualified-column",
+    "corpus_revision": "2026.12.6",
+    "dialect": "sqlserver-2025",
+    "expected_acceptance": "accepted",
+    "generated_at_utc": "2026-12-06T00:00:00Z",
+    "normalizer_revision": "public-neutral-normalizer-v7",
+    "observation_sha256": "8295aa90219079cabea64499583098460d8f4cfe96356d687f41033d5ac725dc",
+    "profile_id": "public-neutral-v1",
+    "profile_version": 7,
+    "review": {
+      "ip_review_id": "public-ip-review-v1",
+      "license_review_id": "public-license-review-v1",
+      "privacy_review_id": "public-privacy-review-v1",
+      "reviewers": [
+        "repository-review"
+      ],
+      "status": "approved"
+    },
+    "schema_version": 6,
+    "source_sha256": "72684e9d2141989ebb9bf57afd3f144a8096fe8b817b318b8b7852e8db9fd961"
+  },
+  "observation": {
+    "ast": {
+      "batches": [
+        {
+          "separator": null,
+          "span": {
+            "end": 128,
+            "start": 0
+          },
+          "statements": [
+            {
+              "for_clause": null,
+              "from": [
+                {
+                  "alias": {
+                    "explicit": true,
+                    "name": {
+                      "span": {
+                        "end": 126,
+                        "start": 125
+                      },
+                      "text": "r"
+                    },
+                    "span": {
+                      "end": 126,
+                      "start": 122
+                    }
+                  },
+                  "column": {
+                    "parts": [
+                      {
+                        "span": {
+                          "end": 62,
+                          "start": 61
+                        },
+                        "text": "t"
+                      },
+                      {
+                        "span": {
+                          "end": 72,
+                          "start": 63
+                        },
+                        "text": "embedding"
+                      }
+                    ],
+                    "span": {
+                      "end": 72,
+                      "start": 61
+                    }
+                  },
+                  "kind": "vector_search",
+                  "metric": "Cosine",
+                  "similar_to": {
+                    "kind": "variable",
+                    "span": {
+                      "end": 90,
+                      "start": 87
+                    },
+                    "text": "@qv"
+                  },
+                  "source_alias": {
+                    "explicit": true,
+                    "name": {
+                      "span": {
+                        "end": 50,
+                        "start": 49
+                      },
+                      "text": "t"
+                    },
+                    "span": {
+                      "end": 50,
+                      "start": 46
+                    }
+                  },
+                  "span": {
+                    "end": 126,
+                    "start": 14
+                  },
+                  "table": {
+                    "parts": [
+                      {
+                        "span": {
+                          "end": 39,
+                          "start": 36
+                        },
+                        "text": "dbo"
+                      },
+                      {
+                        "span": {
+                          "end": 45,
+                          "start": 40
+                        },
+                        "text": "items"
+                      }
+                    ],
+                    "span": {
+                      "end": 45,
+                      "start": 36
+                    }
+                  },
+                  "top_n": {
+                    "kind": "literal",
+                    "literal_kind": "Number",
+                    "span": {
+                      "end": 120,
+                      "start": 119
+                    },
+                    "text": "3"
+                  }
+                }
+              ],
+              "group_by": [],
+              "having": null,
+              "into": null,
+              "items": [
+                {
+                  "alias": null,
+                  "expression": {
+                    "kind": "wildcard",
+                    "qualifier": null,
+                    "span": {
+                      "end": 8,
+                      "start": 7
+                    }
+                  },
+                  "span": {
+                    "end": 8,
+                    "start": 7
+                  }
+                }
+              ],
+              "kind": "select",
+              "modifier": null,
+              "offset_fetch": null,
+              "option": [],
+              "order_by": [],
+              "set_operands": [],
+              "span": {
+                "end": 126,
+                "start": 0
+              },
+              "top": null,
+              "where_clause": null,
+              "with_clause": null
+            },
+            {
+              "kind": "empty",
+              "span": {
+                "end": 127,
+                "start": 126
+              }
+            }
+          ]
+        }
+      ],
+      "span": {
+        "end": 128,
+        "start": 0
+      }
+    },
+    "diagnostics": [],
+    "tokens": [
+      {
+        "end": 6,
+        "kind": "Keyword",
+        "leading_trivia": [],
+        "start": 0,
+        "text": "SELECT"
+      },
+      {
+        "end": 8,
+        "kind": "Operator",
+        "leading_trivia": [
+          {
+            "end": 7,
+            "kind": "Whitespace",
+            "start": 6,
+            "text": " "
+          }
+        ],
+        "start": 7,
+        "text": "*"
+      },
+      {
+        "end": 13,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 9,
+            "kind": "Whitespace",
+            "start": 8,
+            "text": " "
+          }
+        ],
+        "start": 9,
+        "text": "FROM"
+      },
+      {
+        "end": 27,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 14,
+            "kind": "Whitespace",
+            "start": 13,
+            "text": " "
+          }
+        ],
+        "start": 14,
+        "text": "VECTOR_SEARCH"
+      },
+      {
+        "end": 28,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 27,
+        "text": "("
+      },
+      {
+        "end": 33,
+        "kind": "Keyword",
+        "leading_trivia": [],
+        "start": 28,
+        "text": "TABLE"
+      },
+      {
+        "end": 35,
+        "kind": "Operator",
+        "leading_trivia": [
+          {
+            "end": 34,
+            "kind": "Whitespace",
+            "start": 33,
+            "text": " "
+          }
+        ],
+        "start": 34,
+        "text": "="
+      },
+      {
+        "end": 39,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 36,
+            "kind": "Whitespace",
+            "start": 35,
+            "text": " "
+          }
+        ],
+        "start": 36,
+        "text": "dbo"
+      },
+      {
+        "end": 40,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 39,
+        "text": "."
+      },
+      {
+        "end": 45,
+        "kind": "Identifier",
+        "leading_trivia": [],
+        "start": 40,
+        "text": "items"
+      },
+      {
+        "end": 48,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 46,
+            "kind": "Whitespace",
+            "start": 45,
+            "text": " "
+          }
+        ],
+        "start": 46,
+        "text": "AS"
+      },
+      {
+        "end": 50,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 49,
+            "kind": "Whitespace",
+            "start": 48,
+            "text": " "
+          }
+        ],
+        "start": 49,
+        "text": "t"
+      },
+      {
+        "end": 51,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 50,
+        "text": ","
+      },
+      {
+        "end": 58,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 52,
+            "kind": "Whitespace",
+            "start": 51,
+            "text": " "
+          }
+        ],
+        "start": 52,
+        "text": "COLUMN"
+      },
+      {
+        "end": 60,
+        "kind": "Operator",
+        "leading_trivia": [
+          {
+            "end": 59,
+            "kind": "Whitespace",
+            "start": 58,
+            "text": " "
+          }
+        ],
+        "start": 59,
+        "text": "="
+      },
+      {
+        "end": 62,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 61,
+            "kind": "Whitespace",
+            "start": 60,
+            "text": " "
+          }
+        ],
+        "start": 61,
+        "text": "t"
+      },
+      {
+        "end": 63,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 62,
+        "text": "."
+      },
+      {
+        "end": 72,
+        "kind": "Identifier",
+        "leading_trivia": [],
+        "start": 63,
+        "text": "embedding"
+      },
+      {
+        "end": 73,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 72,
+        "text": ","
+      },
+      {
+        "end": 84,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 74,
+            "kind": "Whitespace",
+            "start": 73,
+            "text": " "
+          }
+        ],
+        "start": 74,
+        "text": "SIMILAR_TO"
+      },
+      {
+        "end": 86,
+        "kind": "Operator",
+        "leading_trivia": [
+          {
+            "end": 85,
+            "kind": "Whitespace",
+            "start": 84,
+            "text": " "
+          }
+        ],
+        "start": 85,
+        "text": "="
+      },
+      {
+        "end": 90,
+        "kind": "Variable",
+        "leading_trivia": [
+          {
+            "end": 87,
+            "kind": "Whitespace",
+            "start": 86,
+            "text": " "
+          }
+        ],
+        "start": 87,
+        "text": "@qv"
+      },
+      {
+        "end": 91,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 90,
+        "text": ","
+      },
+      {
+        "end": 98,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 92,
+            "kind": "Whitespace",
+            "start": 91,
+            "text": " "
+          }
+        ],
+        "start": 92,
+        "text": "METRIC"
+      },
+      {
+        "end": 100,
+        "kind": "Operator",
+        "leading_trivia": [
+          {
+            "end": 99,
+            "kind": "Whitespace",
+            "start": 98,
+            "text": " "
+          }
+        ],
+        "start": 99,
+        "text": "="
+      },
+      {
+        "end": 109,
+        "kind": "StringLiteral",
+        "leading_trivia": [
+          {
+            "end": 101,
+            "kind": "Whitespace",
+            "start": 100,
+            "text": " "
+          }
+        ],
+        "start": 101,
+        "text": "'cosine'"
+      },
+      {
+        "end": 110,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 109,
+        "text": ","
+      },
+      {
+        "end": 116,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 111,
+            "kind": "Whitespace",
+            "start": 110,
+            "text": " "
+          }
+        ],
+        "start": 111,
+        "text": "TOP_N"
+      },
+      {
+        "end": 118,
+        "kind": "Operator",
+        "leading_trivia": [
+          {
+            "end": 117,
+            "kind": "Whitespace",
+            "start": 116,
+            "text": " "
+          }
+        ],
+        "start": 117,
+        "text": "="
+      },
+      {
+        "end": 120,
+        "kind": "Number",
+        "leading_trivia": [
+          {
+            "end": 119,
+            "kind": "Whitespace",
+            "start": 118,
+            "text": " "
+          }
+        ],
+        "start": 119,
+        "text": "3"
+      },
+      {
+        "end": 121,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 120,
+        "text": ")"
+      },
+      {
+        "end": 124,
+        "kind": "Keyword",
+        "leading_trivia": [
+          {
+            "end": 122,
+            "kind": "Whitespace",
+            "start": 121,
+            "text": " "
+          }
+        ],
+        "start": 122,
+        "text": "AS"
+      },
+      {
+        "end": 126,
+        "kind": "Identifier",
+        "leading_trivia": [
+          {
+            "end": 125,
+            "kind": "Whitespace",
+            "start": 124,
+            "text": " "
+          }
+        ],
+        "start": 125,
+        "text": "r"
+      },
+      {
+        "end": 127,
+        "kind": "Punctuation",
+        "leading_trivia": [],
+        "start": 126,
+        "text": ";"
+      },
+      {
+        "end": 128,
+        "kind": "Eof",
+        "leading_trivia": [
+          {
+            "end": 128,
+            "kind": "Newline",
+            "start": 127,
+            "text": "\n"
+          }
+        ],
+        "start": 128,
+        "text": ""
+      }
+    ]
+  }
+}

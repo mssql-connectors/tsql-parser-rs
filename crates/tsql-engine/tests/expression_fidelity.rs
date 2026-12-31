@@ -1034,15 +1034,12 @@ fn window_groups_and_vector_search_are_explicit_unsupported_forms() {
         EngineError::Unsupported("GROUPS window frames in SQL Server")
     ));
 
-    let vector_search = parse(
+    let (_, diagnostics) = parse(
         "SELECT VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, SIMILAR_TO = @q, METRIC = 'cosine')",
         SqlServerVersion::SqlServer2025,
     )
-    .expect_err("VECTOR_SEARCH remains a table-valued source, not a scalar function");
-    assert!(matches!(
-        vector_search,
-        EngineError::Unsupported("VECTOR_SEARCH named-argument table-valued function")
-    ));
+    .expect("named VECTOR_SEARCH arguments are not scalar function arguments");
+    assert!(!diagnostics.is_empty());
 }
 
 #[test]
@@ -1059,6 +1056,7 @@ fn vector_search_supports_legacy_and_approximate_select_syntax() {
         similar_to,
         metric,
         top_n,
+        force_ann_only,
         alias,
         span,
     } = &statement.from[0]
@@ -1070,7 +1068,8 @@ fn vector_search_supports_legacy_and_approximate_select_syntax() {
         source_alias.as_ref().map(|alias| alias.name.text.as_str()),
         Some("t")
     );
-    assert_eq!(column.text, "embedding");
+    assert_eq!(column.parts[0].text, "embedding");
+    assert!(!force_ann_only);
     assert!(matches!(similar_to, Expression::Variable { text, .. } if text == "@qv"));
     assert_eq!(*metric, tsql_model::VectorSearchMetric::Cosine);
     assert!(top_n.is_none());
@@ -1191,20 +1190,35 @@ fn vector_search_fields_are_reached_by_the_public_visitor() {
 }
 
 #[test]
-fn vector_search_force_ann_option_is_explicitly_unsupported_before_or_after_alias() {
-    for sql in [
+fn vector_search_force_ann_only_precedes_the_alias() {
+    let statement = select(
         "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
-         SIMILAR_TO = @q, METRIC = 'cosine') WITH (FORCE_ANN_ONLY)",
+         SIMILAR_TO = @q, METRIC = 'cosine', TOP_N = 3) WITH (force_ann_only) AS r",
+    );
+    let FromSource::VectorSearch {
+        force_ann_only,
+        alias,
+        ..
+    } = &statement.from[0]
+    else {
+        panic!("expected typed VECTOR_SEARCH source");
+    };
+    assert!(force_ann_only);
+    assert_eq!(alias.as_ref().unwrap().name.text, "r");
+    let generated = round_trip(
+        "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
+         SIMILAR_TO = @q, METRIC = 'cosine') WITH (FORCE_ANN_ONLY) AS r",
+        SqlServerVersion::SqlServer2025,
+    );
+    assert!(generated.contains(") WITH (FORCE_ANN_ONLY) AS r"));
+
+    let (_, diagnostics) = parse(
         "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
          SIMILAR_TO = @q, METRIC = 'cosine') AS r WITH (FORCE_ANN_ONLY)",
-    ] {
-        assert!(matches!(
-            parse(sql, SqlServerVersion::SqlServer2025),
-            Err(EngineError::Unsupported(
-                "VECTOR_SEARCH FORCE_ANN_ONLY option"
-            ))
-        ));
-    }
+        SqlServerVersion::SqlServer2025,
+    )
+    .expect("misplaced hint recovers");
+    assert!(!diagnostics.is_empty());
 }
 
 #[test]
@@ -1240,9 +1254,7 @@ fn vector_search_profiles_recovery_aliases_and_fingerprints_are_preserved() {
              TABLE = dbo.t, COLUMN = v, SIMILAR_TO = @q, METRIC = 'cosine')",
             SqlServerVersion::SqlServer2022
         ),
-        Err(EngineError::Unsupported(
-            "WITH APPROXIMATE in SQL Server 2022"
-        ))
+        Ok((_, diagnostics)) if !diagnostics.is_empty()
     ));
     assert!(matches!(
         parse(
@@ -1250,7 +1262,7 @@ fn vector_search_profiles_recovery_aliases_and_fingerprints_are_preserved() {
              SIMILAR_TO = @q, METRIC = 'cosine')",
             SqlServerVersion::SqlServer2022
         ),
-        Err(EngineError::Unsupported("VECTOR_SEARCH in SQL Server 2022"))
+        Ok((_, diagnostics)) if !diagnostics.is_empty()
     ));
     let (script, diagnostics) = parse(
         "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, SIMILAR_TO = @q, \
@@ -1436,39 +1448,46 @@ fn assert_invalid_vector_search_operand(parameter: &str, operand: &str) {
 }
 
 #[test]
-fn vector_search_rejects_non_reference_similar_to() {
-    for operand in [
-        "COUNT(*)",
-        "dbo.make_vector(@q)",
-        "CAST(@q AS VECTOR(3))",
-        "@q + @q",
-        "1",
-        "N'[1,2,3]'",
-        "NULL",
-        "(COUNT(*))",
-        "(SELECT @q)",
-    ] {
-        assert_invalid_vector_search_operand("SIMILAR_TO", operand);
-    }
+fn vector_search_rejects_bare_subquery_similar_to() {
+    assert_invalid_vector_search_operand("SIMILAR_TO", "(SELECT @q)");
 }
 
 #[test]
-fn vector_search_rejects_nonpositive_top_n_literals() {
-    for operand in ["0", "00", "000000", "+0", "+000", "-0", "-000", "-1"] {
+fn vector_search_rejects_signed_oversized_and_computed_top_n() {
+    for operand in [
+        "+0",
+        "+1",
+        "-0",
+        "-1",
+        "(1)",
+        "1 + 2",
+        "2147483648",
+        "1.5",
+        "'1'",
+        "NULL",
+    ] {
         assert_invalid_vector_search_operand("TOP_N", operand);
     }
 }
 
 #[test]
-fn vector_search_reference_and_positive_top_n_operands_round_trip() {
+fn vector_search_scalar_similar_to_and_unsigned_top_n_operands_round_trip() {
     for (similar_to, top_n) in [
         ("@q", "1"),
         ("query_vector", "0001"),
-        ("q.embedding", "+1"),
-        ("dbo.queries.embedding", "+0001"),
+        ("q.embedding", "0"),
+        ("dbo.queries.embedding", "2147483647"),
         ("db.dbo.queries.embedding", "@k"),
         ("(@q)", "q.k"),
         ("(q.embedding)", "db.dbo.queries.k"),
+        ("q.embedding", "@@ROWCOUNT"),
+        ("dbo.make_vector(@q)", "00"),
+        ("CAST(@q AS VECTOR(3))", "5"),
+        ("'[1,2,3]'", "5"),
+        ("NULL", "5"),
+        ("-1", "5"),
+        ("@q + @q", "5"),
+        ("((SELECT @q))", "5"),
     ] {
         let sql = format!(
             "SELECT * FROM VECTOR_SEARCH(TABLE = dbo.t, COLUMN = v, \
@@ -1676,6 +1695,7 @@ fn vector_search_manual_top_n_validation_is_bounded() {
         column,
         similar_to,
         metric,
+        force_ann_only: false,
         top_n: Some(Expression::Binary {
             left: Box::new(Expression::Literal(tsql_model::Literal {
                 kind: LiteralKind::Number,

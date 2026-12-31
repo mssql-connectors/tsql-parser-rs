@@ -1,0 +1,22 @@
+{
+  "case_id": "vector-search-approximate-top",
+  "corpus_revision": "2026.12.6",
+  "dialect": "sqlserver-2025",
+  "expected_acceptance": "accepted",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 7,
+  "provenance_classification": "hand_authored",
+  "review": {
+    "ip_review_id": "public-ip-review-v1",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "reviewers": [
+      "repository-review"
+    ],
+    "status": "approved"
+  },
+  "schema_version": 1,
+  "snapshot_file": "snapshots/vector-search-approximate-top.json",
+  "source_sha256": "bb45741d76fb6d353ff91845a2b63d2bf3f57949afe52841341590d6eb1ebf60",
+  "sql_file": "sql/vector-search-approximate-top.sql"
+}

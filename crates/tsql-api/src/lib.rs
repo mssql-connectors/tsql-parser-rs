@@ -1272,7 +1272,7 @@ fn walk_vector_search_source(visitor: &mut dyn AstVisitor, source: &FromSource) 
     if let Some(source_alias) = source_alias {
         walk_alias(visitor, source_alias);
     }
-    visitor.visit_identifier(column);
+    walk_name(visitor, column);
     walk_expression(visitor, similar_to);
     if let Some(top_n) = top_n {
         walk_expression(visitor, top_n);

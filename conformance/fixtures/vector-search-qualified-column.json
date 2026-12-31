@@ -1,0 +1,22 @@
+{
+  "case_id": "vector-search-qualified-column",
+  "corpus_revision": "2026.12.6",
+  "dialect": "sqlserver-2025",
+  "expected_acceptance": "accepted",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 7,
+  "provenance_classification": "hand_authored",
+  "review": {
+    "ip_review_id": "public-ip-review-v1",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "reviewers": [
+      "repository-review"
+    ],
+    "status": "approved"
+  },
+  "schema_version": 1,
+  "snapshot_file": "snapshots/vector-search-qualified-column.json",
+  "source_sha256": "72684e9d2141989ebb9bf57afd3f144a8096fe8b817b318b8b7852e8db9fd961",
+  "sql_file": "sql/vector-search-qualified-column.sql"
+}

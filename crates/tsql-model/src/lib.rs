@@ -1678,10 +1678,12 @@ pub enum FromSource {
     VectorSearch {
         table: Name,
         source_alias: Option<Alias>,
-        column: Identifier,
+        column: Name,
         similar_to: Expression,
         metric: VectorSearchMetric,
         top_n: Option<Expression>,
+        /// `WITH (FORCE_ANN_ONLY)` between the argument list and the alias.
+        force_ann_only: bool,
         alias: Option<Alias>,
         span: Span,
     },

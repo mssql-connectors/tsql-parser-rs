@@ -314,8 +314,8 @@ impl ParserState<'_> {
         let percent = self.take_keyword("PERCENT").is_some();
         let with_modifier = self.at_keyword("WITH")
             && (self.peek_word_any(1, "TIES")
-                || self.peek_word_any(1, "APPROXIMATE")
-                || self.peek_word_any(1, "APPROX"));
+                || (self.sql_server_version != tsql_model::SqlServerVersion::SqlServer2022
+                    && (self.peek_word_any(1, "APPROXIMATE") || self.peek_word_any(1, "APPROX"))));
         let (with_ties, approximate) = if with_modifier {
             self.advance();
             if self.take_word("TIES").is_some() {
@@ -325,11 +325,6 @@ impl ParserState<'_> {
                 if !allow_approximate {
                     return Err(EngineError::Unsupported(
                         "WITH APPROXIMATE is only valid on SELECT TOP",
-                    ));
-                }
-                if self.sql_server_version == tsql_model::SqlServerVersion::SqlServer2022 {
-                    return Err(EngineError::Unsupported(
-                        "WITH APPROXIMATE in SQL Server 2022",
                     ));
                 }
                 (false, true)
@@ -390,7 +385,10 @@ impl ParserState<'_> {
 
     #[allow(clippy::too_many_lines)]
     fn parse_from_factor(&mut self) -> Result<FromSource, EngineError> {
-        let source = if self.at_word("VECTOR_SEARCH") && self.peek_punctuation(1, "(") {
+        let source = if self.at_word("VECTOR_SEARCH")
+            && self.peek_punctuation(1, "(")
+            && self.sql_server_version != tsql_model::SqlServerVersion::SqlServer2022
+        {
             self.parse_vector_search_source()?
         } else if self.take_punctuation("(").is_some() {
             if self.at_keyword("SELECT") || self.at_keyword("WITH") {
@@ -504,10 +502,6 @@ impl ParserState<'_> {
 
     #[allow(clippy::too_many_lines)]
     fn parse_vector_search_source(&mut self) -> Result<FromSource, EngineError> {
-        if self.sql_server_version == tsql_model::SqlServerVersion::SqlServer2022 {
-            return Err(EngineError::Unsupported("VECTOR_SEARCH in SQL Server 2022"));
-        }
-
         let diagnostics_start = self.diagnostics.len();
         let start = self.advance().span.start;
         let _ = self.expect_punctuation("(");
@@ -529,13 +523,19 @@ impl ParserState<'_> {
         let _ = self.expect_punctuation(",");
 
         self.expect_vector_search_parameter("COLUMN");
-        let column = self.take_identifier().unwrap_or_else(|| {
-            self.expected_token("VECTOR_SEARCH column identifier", self.current().span);
-            Identifier {
-                text: String::new(),
+        let column = self
+            .parse_name("VECTOR_SEARCH column")
+            .unwrap_or_else(|| Name {
+                parts: Vec::new(),
                 span: self.current().span,
-            }
-        });
+            });
+        if !valid_multipart_name(&column) {
+            self.error(
+                super::INVALID_VECTOR_SEARCH_OPERAND,
+                "COLUMN must be a one-to-four-part column name".to_owned(),
+                column.span,
+            );
+        }
         let _ = self.expect_punctuation(",");
 
         self.expect_vector_search_parameter("SIMILAR_TO");
@@ -545,7 +545,7 @@ impl ParserState<'_> {
         if !super::validation::valid_vector_search_similar_to(&similar_to) {
             self.error(
                 super::INVALID_VECTOR_SEARCH_OPERAND,
-                "SIMILAR_TO must be a variable or column reference".to_owned(),
+                "SIMILAR_TO must be a scalar expression other than a bare subquery".to_owned(),
                 similar_to.span(),
             );
         }
@@ -597,7 +597,7 @@ impl ParserState<'_> {
             if !super::validation::valid_vector_search_top_n(&expression) {
                 self.error(
                     super::INVALID_VECTOR_SEARCH_OPERAND,
-                    "TOP_N must be a positive integer literal, variable, or column reference"
+                    "TOP_N must be an unsigned integer literal, variable, or column reference"
                         .to_owned(),
                     expression.span(),
                 );
@@ -607,19 +607,20 @@ impl ParserState<'_> {
             None
         };
         let close = self.expect_punctuation(")");
-        if self.starts_force_ann_only_option() {
-            return Err(EngineError::Unsupported(
-                "VECTOR_SEARCH FORCE_ANN_ONLY option",
-            ));
-        }
+        let mut force_end = None;
+        let force_ann_only = if self.starts_force_ann_only_option() {
+            self.advance();
+            self.advance();
+            self.advance();
+            let _ = self.expect_punctuation(")");
+            force_end = Some(self.previous_span().end);
+            true
+        } else {
+            false
+        };
         let alias = self.parse_vector_search_alias();
-        if self.starts_force_ann_only_option() {
-            return Err(EngineError::Unsupported(
-                "VECTOR_SEARCH FORCE_ANN_ONLY option",
-            ));
-        }
         let end = alias.as_ref().map_or_else(
-            || close.map_or(metric_span.end, |token| token.span.end),
+            || force_end.unwrap_or_else(|| close.map_or(metric_span.end, |token| token.span.end)),
             |value| value.span.end,
         );
 
@@ -653,6 +654,7 @@ impl ParserState<'_> {
             similar_to,
             metric,
             top_n,
+            force_ann_only,
             alias,
             span,
         })
@@ -1133,6 +1135,10 @@ impl ParserState<'_> {
         }
         if words.is_empty() {
             self.expected_token("query hint or output option", self.current().span);
+        }
+        if words.len() == 1 && words[0].text.eq_ignore_ascii_case("FORCE_ANN_ONLY") {
+            // Valid only as `VECTOR_SEARCH(...) WITH (FORCE_ANN_ONLY)`, never as a generic hint.
+            self.expected_token("valid table or query hint", words[0].span);
         }
         let parenthesized = self.take_punctuation("(").is_some();
         let mut arguments = Vec::new();

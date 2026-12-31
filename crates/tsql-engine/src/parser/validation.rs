@@ -4,40 +4,41 @@ use tsql_model::{
     UnaryOperator,
 };
 
-pub(crate) fn valid_vector_search_similar_to(mut expression: &Expression) -> bool {
-    while let Expression::Parenthesized {
-        expression: inner, ..
-    } = expression
-    {
-        expression = inner;
+/// `SIMILAR_TO` takes any scalar expression except a bare scalar subquery or a
+/// wildcard; a parenthesized subquery is accepted, matching `ScriptDom`.
+pub(crate) fn valid_vector_search_similar_to(expression: &Expression) -> bool {
+    if matches!(expression, Expression::Subquery { .. }) {
+        return false;
     }
+    let mut inner = expression;
+    while let Expression::Parenthesized { expression, .. } = inner {
+        inner = expression;
+    }
+    !matches!(inner, Expression::Wildcard { .. })
+        && expression_context_error(expression, ExpressionContext::Scalar).is_none()
+}
+
+/// `TOP_N` is an unsigned integer literal that fits in `int` (zero allowed), a
+/// variable, or a one-to-four-part column reference. Everything else, including
+/// a sign, parentheses, or arithmetic, is a syntax error in `ScriptDom` and SQL Server.
+pub(crate) fn valid_vector_search_top_n(expression: &Expression) -> bool {
     match expression {
+        Expression::Literal(literal) => {
+            literal.kind == LiteralKind::Number
+                && !literal.text.is_empty()
+                && literal.text.bytes().all(|byte| byte.is_ascii_digit())
+                && literal.text.trim_start_matches('0').len() <= 10
+                && literal
+                    .text
+                    .trim_start_matches('0')
+                    .parse::<u64>()
+                    .unwrap_or(0)
+                    <= u64::from(i32::MAX.unsigned_abs())
+        }
         Expression::Variable { .. } => true,
         Expression::Name(name) => {
             (1..=4).contains(&name.parts.len())
                 && name.parts.iter().all(|part| !part.text.is_empty())
-        }
-        _ => false,
-    }
-}
-
-pub(crate) fn valid_vector_search_top_n(expression: &Expression) -> bool {
-    let expression = match expression {
-        Expression::Unary {
-            operator: UnaryOperator::Plus,
-            operand,
-            ..
-        } if matches!(operand.as_ref(), Expression::Literal(_)) => operand.as_ref(),
-        _ => expression,
-    };
-    match expression {
-        Expression::Literal(literal) => {
-            literal.kind == LiteralKind::Number
-                && literal.text.bytes().all(|byte| byte.is_ascii_digit())
-                && literal.text.bytes().any(|byte| byte != b'0')
-        }
-        Expression::Name(_) | Expression::Variable { .. } => {
-            valid_vector_search_similar_to(expression)
         }
         _ => false,
     }

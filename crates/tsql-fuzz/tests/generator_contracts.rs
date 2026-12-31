@@ -416,7 +416,7 @@ fn corpus_boolean_ast_variants_generate_canonically() {
                 let mut variants_for_statement = Vec::new();
                 match statement {
                     Statement::Select(select) => {
-                        if select.top.is_some() {
+                        if select.top.as_ref().is_some_and(|top| !top.approximate) {
                             let mut script = parsed.script.clone();
                             let Statement::Select(select) =
                                 &mut script.batches[batch_index].statements[statement_index]

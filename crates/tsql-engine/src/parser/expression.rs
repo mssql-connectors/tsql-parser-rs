@@ -672,15 +672,6 @@ impl ParserState<'_> {
                 }));
             }
         }
-        if name.parts.len() == 1 && name.parts[0].text.eq_ignore_ascii_case("VECTOR_SEARCH") {
-            return Err(EngineError::Unsupported(
-                if self.sql_server_version == tsql_model::SqlServerVersion::SqlServer2022 {
-                    "vector function in SQL Server 2022"
-                } else {
-                    "VECTOR_SEARCH named-argument table-valued function"
-                },
-            ));
-        }
         let open = self.advance();
         let distinct = self.take_keyword("DISTINCT").is_some();
         let all = !distinct && self.take_keyword("ALL").is_some();

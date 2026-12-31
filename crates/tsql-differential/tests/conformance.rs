@@ -167,9 +167,19 @@ fn committed_corpus_loads_in_case_order() {
             "update-assignments",
             "update-comments-trivia",
             "update-malformed-recovery",
+            "vector-search-approximate-top",
+            "vector-search-force-ann-only",
+            "vector-search-legacy-top-n",
+            "vector-search-malformed-metric",
+            "vector-search-malformed-missing-argument",
+            "vector-search-malformed-negative-top-n",
+            "vector-search-malformed-subquery-similar-to",
+            "vector-search-qualified-column",
+            "vector-search-similar-to-function",
+            "vector-search-similar-to-literal",
         ]
     );
-    assert_eq!(loaded.verification_report().fixture_count, 71);
+    assert_eq!(loaded.verification_report().fixture_count, 81);
 }
 
 #[test]

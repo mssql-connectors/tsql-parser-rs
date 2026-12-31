@@ -152,7 +152,8 @@ fn validate_expression_features(script: &Script, dialect: &Dialect) -> Result<()
                             Some(EngineError::Unsupported("VECTOR_SEARCH in SQL Server 2022"));
                     } else if !(1..=4).contains(&table.parts.len())
                         || table.parts.iter().any(|part| part.text.is_empty())
-                        || column.text.is_empty()
+                        || !(1..=4).contains(&column.parts.len())
+                        || column.parts.iter().any(|part| part.text.is_empty())
                         || !valid_vector_search_similar_to(similar_to)
                         || top_n
                             .as_ref()
@@ -2181,6 +2182,7 @@ fn render_from_source(source: &FromSource) -> Result<String, EngineError> {
             similar_to,
             metric,
             top_n,
+            force_ann_only,
             alias,
             ..
         } => {
@@ -2190,7 +2192,7 @@ fn render_from_source(source: &FromSource) -> Result<String, EngineError> {
                 output.push_str(&render_alias(source_alias)?);
             }
             output.push_str(", COLUMN = ");
-            output.push_str(&column.text);
+            output.push_str(&render_name(column)?);
             output.push_str(", SIMILAR_TO = ");
             output.push_str(&render_expression(similar_to, 0)?);
             output.push_str(", METRIC = '");
@@ -2205,6 +2207,9 @@ fn render_from_source(source: &FromSource) -> Result<String, EngineError> {
                 output.push_str(&render_expression(top_n, 0)?);
             }
             output.push(')');
+            if *force_ann_only {
+                output.push_str(" WITH (FORCE_ANN_ONLY)");
+            }
             if let Some(alias) = alias {
                 output.push(' ');
                 output.push_str(&render_alias(alias)?);

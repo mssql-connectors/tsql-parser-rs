@@ -73,6 +73,16 @@
     "fixtures/specialized-system-utility.json",
     "fixtures/specialized-types-2025.json",
     "fixtures/specialized-graph.json",
-    "fixtures/specialized-malformed-recovery.json"
+    "fixtures/specialized-malformed-recovery.json",
+    "fixtures/vector-search-legacy-top-n.json",
+    "fixtures/vector-search-approximate-top.json",
+    "fixtures/vector-search-similar-to-literal.json",
+    "fixtures/vector-search-similar-to-function.json",
+    "fixtures/vector-search-force-ann-only.json",
+    "fixtures/vector-search-qualified-column.json",
+    "fixtures/vector-search-malformed-negative-top-n.json",
+    "fixtures/vector-search-malformed-missing-argument.json",
+    "fixtures/vector-search-malformed-metric.json",
+    "fixtures/vector-search-malformed-subquery-similar-to.json"
   ]
 }

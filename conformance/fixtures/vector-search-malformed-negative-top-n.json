@@ -1,0 +1,22 @@
+{
+  "case_id": "vector-search-malformed-negative-top-n",
+  "corpus_revision": "2026.12.6",
+  "dialect": "sqlserver-2025",
+  "expected_acceptance": "rejected",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 7,
+  "provenance_classification": "hand_authored",
+  "review": {
+    "ip_review_id": "public-ip-review-v1",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "reviewers": [
+      "repository-review"
+    ],
+    "status": "approved"
+  },
+  "schema_version": 1,
+  "snapshot_file": "snapshots/vector-search-malformed-negative-top-n.json",
+  "source_sha256": "e2ecf85fb83e56dab5cdc410506f624dcfc7266b6a519b373bd0d985800d7c42",
+  "sql_file": "sql/vector-search-malformed-negative-top-n.sql"
+}
