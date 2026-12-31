@@ -123,6 +123,10 @@ fn committed_corpus_loads_in_case_order() {
             "merge-malformed-action",
             "merge-missing-terminator",
             "merge-values-source",
+            "openjson-malformed-column-2025",
+            "openjson-malformed-empty-with-2022",
+            "openjson-rowsets-2022",
+            "openjson-rowsets-2025",
             "procedural-batches",
             "procedural-control-flow",
             "procedural-cursors",
@@ -169,7 +173,7 @@ fn committed_corpus_loads_in_case_order() {
             "update-malformed-recovery",
         ]
     );
-    assert_eq!(loaded.verification_report().fixture_count, 71);
+    assert_eq!(loaded.verification_report().fixture_count, 75);
 }
 
 #[test]

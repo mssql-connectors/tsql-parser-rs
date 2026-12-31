@@ -21,6 +21,9 @@
 
 use std::sync::Arc;
 
+mod openjson;
+pub use openjson::{OpenJsonColumn, OpenJsonSource};
+
 /// Stable identity assigned to one logical source independently of its path or
 /// display name.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -1647,7 +1650,7 @@ impl CursorStatement {
     }
 }
 
-/// Named, derived, function, OPENJSON, join, APPLY, PIVOT, or VALUES query source.
+/// Named, derived, function, join, APPLY, PIVOT, or VALUES query source.
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum FromSource {
@@ -1716,45 +1719,6 @@ impl FromSource {
             Self::OpenJson(source) => source.span,
         }
     }
-}
-
-/// SQL Server `OPENJSON` rowset arguments and optional `WITH` projection.
-///
-/// `json_expression` is optional only so malformed source can be represented
-/// during parser recovery; generators must reject a source without it.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct OpenJsonSource {
-    /// Exact unquoted built-in function identifier and its source span.
-    pub name: Identifier,
-    /// The required JSON input expression, absent only after a parse error.
-    pub json_expression: Option<Expression>,
-    /// Optional JSON path argument, retained as its parsed literal or variable.
-    pub path: Option<Expression>,
-    /// Whether a `WITH` clause was present, including an invalid empty clause.
-    pub has_with_clause: bool,
-    /// Typed output columns from the `WITH` clause.
-    pub columns: Vec<OpenJsonColumn>,
-    /// Optional rowset alias.
-    pub alias: Option<Alias>,
-    /// False when this source had syntax or `AS JSON` type errors.
-    pub valid: bool,
-    /// Source extent including a closing `WITH` parenthesis when present.
-    pub span: Span,
-}
-
-/// One typed output mapping in an `OPENJSON ... WITH` clause.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct OpenJsonColumn {
-    /// Output column identifier.
-    pub name: Identifier,
-    /// SQL type returned for this mapping.
-    pub data_type: DataType,
-    /// Optional exact string-literal JSON path.
-    pub path: Option<Literal>,
-    /// Whether the mapping uses the `AS JSON` fragment mode.
-    pub as_json: bool,
-    /// Source span from the output name through its final modifier.
-    pub span: Span,
 }
 
 /// Supported relational join kind.

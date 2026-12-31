@@ -7,7 +7,7 @@
     "dialect": "sqlserver-2025",
     "expected_acceptance": "accepted",
     "source_sha256": "8dbb243cd2134d53de191e86381ec780f869fdeff50e327e82542e7ede970c1f",
-    "observation_sha256": "eee84bbc16e0c64ca12bf04dc3cdf5609c7f2ff658acc36a9acf38a5f873e0af",
+    "observation_sha256": "7d50012a983e97de3bbdce4ec7176ae75e6af6d8bc23cdf62ff5611b8e9f4b08",
     "corpus_revision": "2026.12.6",
     "normalizer_revision": "public-neutral-normalizer-v8",
     "generated_at_utc": "2026-12-09T00:00:00Z",
@@ -123,7 +123,7 @@
                       "end": 282
                     }
                   },
-                  "json_expression": {
+                  "json": {
                     "kind": "literal",
                     "literal_kind": "String",
                     "text": "'{\"id\":1,\"tags\":[\"a\",\"b\"]}'",
@@ -133,7 +133,6 @@
                     }
                   },
                   "path": null,
-                  "has_with_clause": true,
                   "columns": [
                     {
                       "name": {
@@ -165,6 +164,7 @@
                           "end": 324
                         }
                       },
+                      "collation": null,
                       "path": {
                         "text": "'$.id'",
                         "span": {
@@ -227,6 +227,7 @@
                           "end": 351
                         }
                       },
+                      "collation": null,
                       "path": null,
                       "as_json": true,
                       "span": {
@@ -249,7 +250,6 @@
                       "end": 365
                     }
                   },
-                  "valid": true,
                   "span": {
                     "start": 274,
                     "end": 365

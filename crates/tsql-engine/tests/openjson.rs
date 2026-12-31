@@ -28,17 +28,15 @@ fn first_select(script: &Script) -> &SelectStatement {
         .expect("script contains SELECT")
 }
 
-fn first_openjson(source: &FromSource) -> Option<&OpenJsonSource> {
+fn is_recovered_openjson(source: &FromSource) -> bool {
     match source {
-        FromSource::OpenJson(open_json) => Some(open_json),
-        FromSource::Join { left, right, .. } | FromSource::Apply { left, right, .. } => {
-            first_openjson(left).or_else(|| first_openjson(right))
+        FromSource::Function { function, .. } => {
+            function.name.parts.len() == 1 && function.name.parts[0].text == "OPENJSON"
         }
-        FromSource::Pivot { source, .. } => first_openjson(source),
-        FromSource::Named { .. }
-        | FromSource::Derived { .. }
-        | FromSource::Function { .. }
-        | FromSource::Values { .. } => None,
+        FromSource::Join { left, right, .. } | FromSource::Apply { left, right, .. } => {
+            is_recovered_openjson(left) || is_recovered_openjson(right)
+        }
+        _ => false,
     }
 }
 
@@ -96,11 +94,11 @@ fn malformed_openjson_preserves_procedural_boundaries() {
                     let Statement::Select(select) = query else {
                         panic!("expected retained malformed query");
                     };
-                    let FromSource::OpenJson(openjson) = &select.from[0] else {
-                        panic!("expected retained OPENJSON source");
+                    let FromSource::Function { function, span, .. } = &select.from[0] else {
+                        panic!("expected malformed OPENJSON retained as a function source");
                     };
-                    assert!(!openjson.valid);
-                    assert_eq!(&sql[openjson.span.start..openjson.span.end], source);
+                    assert_eq!(function.name.parts[0].text, "OPENJSON");
+                    assert_eq!(&sql[span.start..span.end], source);
                     assert!(matches!(
                         HandwrittenGenerator.generate(&script, &Dialect::sql_server(version)),
                         Err(EngineError::InvalidInput(_))
@@ -120,30 +118,43 @@ fn malformed_openjson_preserves_procedural_boundaries() {
     }
 }
 
+const BOTH: [SqlServerVersion; 2] = [
+    SqlServerVersion::SqlServer2022,
+    SqlServerVersion::SqlServer2025,
+];
+
+fn assert_round_trip(sql: &str, version: SqlServerVersion) -> String {
+    let (script, diagnostics) = parse(sql, version);
+    assert!(diagnostics.is_empty(), "{sql}: {diagnostics:?}");
+    let dialect = Dialect::sql_server(version);
+    let generated = HandwrittenGenerator
+        .generate(&script, &dialect)
+        .unwrap_or_else(|error| panic!("{sql}: {error}"));
+    let (reparsed, reparsed_diagnostics) = parse(&generated, version);
+    assert!(reparsed_diagnostics.is_empty(), "{generated}");
+    assert_eq!(
+        HandwrittenGenerator.generate(&reparsed, &dialect).unwrap(),
+        generated
+    );
+    generated
+}
+
 #[test]
 fn typed_openjson_round_trips_in_both_supported_profiles() {
     let sql = "SELECT * FROM OPENJSON(@doc, N'$.it''ems') \
         WITH (id int '$.id', payload nvarchar(max) N'$.payload''name' AS JSON) AS j";
-    for version in [
-        SqlServerVersion::SqlServer2022,
-        SqlServerVersion::SqlServer2025,
-    ] {
+    for version in BOTH {
         let (script, diagnostics) = parse(sql, version);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         let FromSource::OpenJson(open_json) = first_source(&script) else {
             panic!("OPENJSON has a distinct source node");
         };
         assert_eq!(open_json.name.text, "OPENJSON");
-        assert!(open_json.valid);
-        assert!(open_json.has_with_clause);
         assert_eq!(open_json.columns.len(), 2);
-        assert_eq!(
-            open_json.path.as_ref().map(|path| match path {
-                tsql_model::Expression::Literal(path) => path.text.as_str(),
-                _ => panic!("path literal is retained as a literal"),
-            }),
-            Some("N'$.it''ems'")
-        );
+        assert!(matches!(
+            &open_json.path,
+            Some(tsql_model::Expression::Literal(path)) if path.text == "N'$.it''ems'"
+        ));
         assert_eq!(
             open_json.columns[1]
                 .path
@@ -151,22 +162,149 @@ fn typed_openjson_round_trips_in_both_supported_profiles() {
                 .map(|path| path.text.as_str()),
             Some("N'$.payload''name'")
         );
+        assert!(!open_json.columns[0].as_json);
         assert!(open_json.columns[1].as_json);
-
-        let dialect = Dialect::sql_server(version);
-        let generated = HandwrittenGenerator
-            .generate(&script, &dialect)
-            .expect("valid typed OPENJSON generates");
+        let generated = assert_round_trip(sql, version);
         assert!(generated.contains(
             "OPENJSON(@doc, N'$.it''ems') WITH (id int '$.id', payload nvarchar(max) N'$.payload''name' AS JSON) AS j"
         ));
-        assert!(!generated.contains(" PATH "));
-        let (reparsed, reparsed_diagnostics) = parse(&generated, version);
-        assert!(reparsed_diagnostics.is_empty(), "{reparsed_diagnostics:?}");
+    }
+}
+
+#[test]
+fn openjson_forms_follow_scriptdom_grammar() {
+    for sql in [
+        "SELECT * FROM OPENJSON(@doc)",
+        "SELECT * FROM OPENJSON(@doc) j",
+        "SELECT * FROM OPENJSON(@doc, @path) AS j",
+        "SELECT * FROM OPENJSON(@doc, 'lax $.a') WITH (id int) AS j",
+        "SELECT * FROM OPENJSON(@doc, 'strict $.a' + '.b') AS j",
+        "SELECT * FROM OPENJSON(@doc) WITH (a int, b int '$.b', c nvarchar(10) '') AS j",
+        "SELECT * FROM t CROSS APPLY OPENJSON(t.col) AS j",
+        "SELECT * FROM t OUTER APPLY OPENJSON(t.col) WITH (a int) AS j",
+        "SELECT * FROM OPENJSON(@a) AS x JOIN OPENJSON(@b) AS y ON x.id = y.id",
+        "SELECT * FROM OPENJSON(@doc) WITH (a int, a int) AS [from]",
+    ] {
+        for version in BOTH {
+            assert_round_trip(sql, version);
+        }
+    }
+
+    let (script, _) = parse(
+        "SELECT * FROM OPENJSON(@doc)",
+        SqlServerVersion::SqlServer2022,
+    );
+    let FromSource::OpenJson(open_json) = first_source(&script) else {
+        panic!("expected OPENJSON");
+    };
+    assert!(open_json.columns.is_empty());
+    assert!(open_json.path.is_none());
+    assert!(open_json.alias.is_none());
+}
+
+#[test]
+fn as_json_and_collate_are_syntactic_like_scriptdom() {
+    // ScriptDom and PARSEONLY accept these; SQL Server reports error 13618 or
+    // 447 only during compilation, so the parser must not judge the type.
+    for sql in [
+        "SELECT * FROM OPENJSON(@doc) WITH (p int '$.p' AS JSON) AS j",
+        "SELECT * FROM OPENJSON(@doc) WITH (p varchar(max) AS JSON) AS j",
+        "SELECT * FROM OPENJSON(@doc) WITH (p nvarchar(100) '$.p' AS JSON) AS j",
+        "SELECT * FROM OPENJSON(@doc) WITH (p [nvarchar](max) '$.p' AS JSON) AS j",
+        "SELECT * FROM OPENJSON(@doc) WITH (p \"nvarchar\"(max) '$.p' AS JSON) AS j",
+        "SELECT * FROM OPENJSON(@doc) WITH (p dbo.nvarchar(max) '$.p' AS JSON) AS j",
+        "SELECT * FROM OPENJSON(@doc) WITH (p dbo.JsonFragment AS JSON) AS j",
+        "SELECT * FROM OPENJSON(@doc) WITH (p nvarchar(max) '$.p' as json) AS j",
+        "SELECT * FROM OPENJSON(@doc) WITH (p nvarchar(10) COLLATE Latin1_General_CI_AS '$.p') AS j",
+        "SELECT * FROM OPENJSON(@doc) WITH (p int COLLATE Latin1_General_CI_AS AS JSON) AS j",
+    ] {
+        for version in BOTH {
+            let (script, diagnostics) = parse(sql, version);
+            assert_eq!(diagnostics, [], "{sql}");
+            assert!(matches!(first_source(&script), FromSource::OpenJson(_)));
+            assert_round_trip(sql, version);
+        }
+    }
+
+    let (script, _) = parse(
+        "SELECT * FROM OPENJSON(@doc) WITH (p nvarchar(10) COLLATE Latin1_General_CI_AS '$.p' AS JSON)",
+        SqlServerVersion::SqlServer2025,
+    );
+    let FromSource::OpenJson(open_json) = first_source(&script) else {
+        panic!("expected OPENJSON");
+    };
+    let column = &open_json.columns[0];
+    assert_eq!(
+        column.collation.as_ref().unwrap().parts[0].text,
+        "Latin1_General_CI_AS"
+    );
+    assert!(column.as_json);
+}
+
+#[test]
+fn malformed_openjson_is_rejected_with_a_retained_statement() {
+    for sql in [
+        "SELECT * FROM OPENJSON() WHERE id = 1; SELECT 2",
+        "SELECT * FROM OPENJSON(@doc,) WHERE id = 1; SELECT 2",
+        "SELECT * FROM OPENJSON(@doc, @path, @extra) WHERE id = 1; SELECT 2",
+        "SELECT * FROM OPENJSON(@doc) WITH () WHERE id = 1; SELECT 2",
+        "SELECT * FROM OPENJSON(@doc) WITH (a int,) WHERE id = 1; SELECT 2",
+        "SELECT * FROM OPENJSON(@doc) WITH (a int '$.a' @p) WHERE id = 1; SELECT 2",
+        "SELECT * FROM OPENJSON(@doc) WITH (a int AS JSON JSON) WHERE id = 1; SELECT 2",
+        "SELECT * FROM OPENJSON(@doc) WITH (a int AS JSON '$.a') WHERE id = 1; SELECT 2",
+        "SELECT * FROM OPENJSON(@doc) AS j(a) WHERE id = 1; SELECT 2",
+    ] {
+        let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025);
+        assert_ne!(diagnostics, [], "expected diagnostic for {sql}");
         assert_eq!(
-            HandwrittenGenerator.generate(&reparsed, &dialect).unwrap(),
-            generated
+            script
+                .batches
+                .iter()
+                .flat_map(|batch| &batch.statements)
+                .filter(|statement| matches!(statement, Statement::Select(_)))
+                .count(),
+            2,
+            "later SELECT survives recovery for {sql}"
         );
+        assert!(
+            !matches!(first_source(&script), FromSource::OpenJson(_)),
+            "{sql}"
+        );
+        let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
+        assert!(
+            matches!(
+                HandwrittenGenerator.generate(&script, &dialect),
+                Err(EngineError::InvalidInput(_))
+            ),
+            "{sql}"
+        );
+    }
+}
+
+#[test]
+fn alias_column_list_is_reported_at_the_token_after_the_parenthesis() {
+    for (sql, offset) in [
+        ("SELECT * FROM OPENJSON(@doc) AS j(a)", 34),
+        ("SELECT * FROM OPENJSON(@doc) j(a, b)", 31),
+        ("SELECT * FROM OPENJSON(@doc) AS j()", 33),
+    ] {
+        let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2022);
+        assert_eq!(diagnostics.len(), 1, "{sql}: {diagnostics:?}");
+        assert_eq!(diagnostics[0].span.unwrap().start, offset, "{sql}");
+        assert_eq!(script.batches[0].statements.len(), 1, "{sql}");
+    }
+}
+
+#[test]
+fn qualified_and_quoted_function_sources_remain_function_sources() {
+    for sql in [
+        "SELECT * FROM dbo.OPENJSON(@doc) AS j",
+        "SELECT * FROM [OPENJSON](@doc) AS j",
+        "SELECT * FROM \"OPENJSON\"(@doc) AS j",
+    ] {
+        let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert!(matches!(first_source(&script), FromSource::Function { .. }));
     }
 }
 
@@ -180,10 +318,6 @@ fn openjson_spans_cover_closing_with_parenthesis_and_alias() {
     };
     assert_eq!(open_json.span.start, unaliased.find("OPENJSON").unwrap());
     assert_eq!(open_json.span.end, unaliased.rfind(')').unwrap() + 1);
-    assert_eq!(
-        open_json.columns[0].span.start,
-        unaliased.find("id int").unwrap()
-    );
     assert_eq!(
         open_json.columns[0].span.end,
         unaliased.find("'$.id'").unwrap() + "'$.id'".len()
@@ -200,111 +334,6 @@ fn openjson_spans_cover_closing_with_parenthesis_and_alias() {
 }
 
 #[test]
-fn missing_json_expression_and_invalid_as_json_type_are_recovered_and_rejected() {
-    for sql in [
-        "SELECT * FROM OPENJSON() WHERE id = 1; SELECT 2",
-        "SELECT * FROM OPENJSON(@doc, @path, @extra) WHERE id = 1; SELECT 2",
-        "SELECT * FROM OPENJSON(@doc) WITH (payload int AS JSON) WHERE id = 1; SELECT 2",
-    ] {
-        let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025);
-        assert_ne!(diagnostics, [], "expected diagnostic for {sql}");
-        assert_eq!(
-            script
-                .batches
-                .iter()
-                .flat_map(|batch| &batch.statements)
-                .filter(|statement| matches!(statement, Statement::Select(_)))
-                .count(),
-            2,
-            "later SELECT survives recovery for {sql}"
-        );
-        let dialect = Dialect::sql_server(SqlServerVersion::SqlServer2025);
-        assert!(HandwrittenGenerator.generate(&script, &dialect).is_err());
-    }
-
-    let (mut script, diagnostics) = parse(
-        "SELECT * FROM OPENJSON(@doc) WITH (payload int)",
-        SqlServerVersion::SqlServer2025,
-    );
-    assert_eq!(diagnostics, []);
-    let Statement::Select(select) = &mut script.batches[0].statements[0] else {
-        panic!("expected SELECT");
-    };
-    let FromSource::OpenJson(open_json) = &mut select.from[0] else {
-        panic!("expected OPENJSON");
-    };
-    open_json.columns[0].as_json = true;
-    let error = HandwrittenGenerator
-        .generate(
-            &script,
-            &Dialect::sql_server(SqlServerVersion::SqlServer2025),
-        )
-        .expect_err("generator rejects a manually invalid OPENJSON AST");
-    assert!(matches!(error, EngineError::InvalidInput(_)));
-}
-
-#[test]
-fn user_defined_qualified_and_quoted_function_sources_remain_tvfs() {
-    for sql in [
-        "SELECT * FROM dbo.OPENJSON(@doc) AS j",
-        "SELECT * FROM [OPENJSON](@doc) AS j",
-        "SELECT * FROM \"OPENJSON\"(@doc) AS j",
-    ] {
-        let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025);
-        assert!(diagnostics.is_empty(), "{diagnostics:?}");
-        assert!(matches!(first_source(&script), FromSource::Function { .. }));
-    }
-}
-
-#[test]
-fn variable_paths_are_retained_and_unverified_alias_types_are_not_called_invalid() {
-    let sql = "SELECT * FROM OPENJSON(@doc, @path) \
-        WITH (payload dbo.JsonFragment AS JSON)";
-    let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2022);
-    assert_eq!(diagnostics.len(), 1);
-    assert_eq!(
-        diagnostics[0].code,
-        "PARSER_UNVERIFIED_OPENJSON_AS_JSON_TYPE"
-    );
-    assert!(diagnostics[0].message.contains("cannot verify"));
-    let FromSource::OpenJson(open_json) = first_source(&script) else {
-        panic!("expected OPENJSON source");
-    };
-    assert!(matches!(
-        open_json.path,
-        Some(tsql_model::Expression::Variable { ref text, .. }) if text == "@path"
-    ));
-    assert!(open_json.valid);
-    let error = HandwrittenGenerator
-        .generate(
-            &script,
-            &Dialect::sql_server(SqlServerVersion::SqlServer2022),
-        )
-        .expect_err("alias type cannot be verified without metadata");
-    assert!(matches!(error, EngineError::Unsupported(_)));
-}
-
-#[test]
-fn quoted_nvarchar_type_spelling_remains_unverified() {
-    let sql = "SELECT * FROM OPENJSON(@doc) \
-        WITH (payload [nvarchar](max) AS JSON)";
-    let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025);
-    assert_eq!(diagnostics.len(), 1);
-    assert_eq!(
-        diagnostics[0].code,
-        "PARSER_UNVERIFIED_OPENJSON_AS_JSON_TYPE"
-    );
-    assert!(diagnostics[0].message.contains("cannot verify"));
-    let error = HandwrittenGenerator
-        .generate(
-            &script,
-            &Dialect::sql_server(SqlServerVersion::SqlServer2025),
-        )
-        .expect_err("quoted type resolution is not established by the documented grammar");
-    assert!(matches!(error, EngineError::Unsupported(_)));
-}
-
-#[test]
 fn malformed_with_clause_recovers_to_join_where_and_batch_boundary() {
     let sql = "SELECT * FROM OPENJSON(@doc) WITH (id int '$.id' \
         JOIN t ON t.id = 1 WHERE t.id = 1; SELECT 2;\nGO\nSELECT 3";
@@ -316,7 +345,7 @@ fn malformed_with_clause_recovers_to_join_where_and_batch_boundary() {
     let FromSource::Join { left, .. } = &first.from[0] else {
         panic!("JOIN following malformed WITH remains in the source tree");
     };
-    assert!(first_openjson(left).is_some());
+    assert!(is_recovered_openjson(left));
     assert!(script.batches[1]
         .statements
         .iter()
@@ -364,7 +393,7 @@ fn malformed_with_clause_recovers_to_join_where_and_batch_boundary() {
         panic!("derived-table source remains available after missing call delimiter");
     };
     assert!(query.where_clause.is_some());
-    assert!(first_openjson(&query.from[0]).is_some());
+    assert!(is_recovered_openjson(&query.from[0]));
 }
 
 #[test]
@@ -390,8 +419,8 @@ fn visitors_and_fingerprints_reach_typed_openjson_fields() {
         }
     }
 
-    let sql = "SELECT * FROM OPENJSON(@doc, '$.items') \
-        WITH (id int '$.id', payload nvarchar(max) '$.payload' AS JSON)";
+    let sql = "SELECT * FROM OPENJSON(@doc, '$.items') WITH (id int '$.id', \
+        payload nvarchar(max) COLLATE Latin1_General_CI_AS '$.payload' AS JSON)";
     let (script, diagnostics) = parse(sql, SqlServerVersion::SqlServer2025);
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
     let mut visitor = OpenJsonVisitor::default();
@@ -401,28 +430,27 @@ fn visitors_and_fingerprints_reach_typed_openjson_fields() {
     assert_eq!(visitor.literals, ["'$.items'", "'$.id'", "'$.payload'"]);
 
     let fingerprint: tsql_differential::FromSourceFingerprint = first_source(&script).into();
-    let tsql_differential::FromSourceFingerprint::OpenJson {
-        path,
-        columns,
-        has_with_clause,
-        valid,
-        ..
-    } = fingerprint
-    else {
+    let tsql_differential::FromSourceFingerprint::OpenJson(open_json) = fingerprint else {
         panic!("normalized source retains the typed OPENJSON form");
     };
-    assert!(has_with_clause);
-    assert!(valid);
     assert!(matches!(
-        path,
+        open_json.path,
         Some(tsql_differential::ExpressionFingerprint::Literal { text, .. })
             if text == "'$.items'"
     ));
     assert_eq!(
-        columns
+        open_json
+            .columns
             .iter()
-            .map(|column| column.path.as_ref().map(|path| path.text.as_str()))
+            .map(|column| (
+                column.path.as_ref().map(|path| path.text.as_str()),
+                column.collation.is_some(),
+                column.as_json
+            ))
             .collect::<Vec<_>>(),
-        [Some("'$.id'"), Some("'$.payload'")]
+        [
+            (Some("'$.id'"), false, false),
+            (Some("'$.payload'"), true, true)
+        ]
     );
 }

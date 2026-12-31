@@ -47,8 +47,10 @@ with a Pratt parser for the following reviewed, bounded profile:
   `hierarchyid`, native JSON and `vector` on SQL Server 2025, plus graph node,
   edge, `$node_id`/`$edge_id`, edge constraints, and `MATCH` expressions.
 - Typed `OPENJSON` rowsets (JSON input and optional path arguments, optional
-  `WITH` column definitions, literal column paths, `AS JSON`, and aliases) in
-  both SQL Server profiles; `OPENXML` and `OPENROWSET(BULK)` stay token-framed
+  `WITH` column definitions with optional `COLLATE`, literal column paths,
+  `AS JSON`, and aliases) in both SQL Server profiles, following ScriptDom's
+  syntactic grammar (type checks such as `AS JSON` requiring `nvarchar(max)`
+  are semantic and not parser diagnostics); `OPENXML` and `OPENROWSET(BULK)` stay token-framed
   examples whose complete `WITH`, path, directive, and embedded-language
   grammar remains a traced gap;
 - token-framed command-family examples for `BULK INSERT`, database/log backup
@@ -280,9 +282,9 @@ only public CI inputs; no external implementation, source tree, service, tool,
 credential, or runtime is required by this harness. The separate CI-only SQL
 Server oracle job (below) reads the same SQL files but is not part of the
 library, its tests, or this corpus verification. The current corpus contains
-71 reviewed fixtures, including 18 original procedural fixtures, 9 focused
-DDL/security fixtures, and 10 specialized-syntax fixtures split across SQL
-Server 2022 and 2025 profiles. Ten reviewed cases independently exercise
+75 reviewed fixtures, including 18 original procedural fixtures, 9 focused
+DDL/security fixtures, 10 specialized-syntax fixtures, and 4 `OPENJSON`
+fixtures split across SQL Server 2022 and 2025 profiles. Ten reviewed cases independently exercise
 standalone, dynamic, linked-server, parameter, return-status, INSERT/EXEC, and
 malformed EXECUTE forms. Corpus files are forced to
 LF by `.gitattributes` so byte spans and hashes are stable across checkouts.

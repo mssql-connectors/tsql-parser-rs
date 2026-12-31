@@ -7,6 +7,7 @@ mod expression;
 mod framing;
 mod insert;
 mod merge;
+mod openjson;
 mod procedural;
 mod select;
 mod specialized;

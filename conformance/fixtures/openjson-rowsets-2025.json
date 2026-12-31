@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "case_id": "openjson-rowsets-2025",
+  "sql_file": "sql/openjson-rowsets-2025.sql",
+  "snapshot_file": "snapshots/openjson-rowsets-2025.json",
+  "provenance_classification": "hand_authored",
+  "dialect": "sqlserver-2025",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 8,
+  "corpus_revision": "2026.12.6",
+  "source_sha256": "6a4ba0643c38542afa351a402af26a6b6b2c29dbe9ab9c38e44ef9a5adc7df90",
+  "expected_acceptance": "accepted",
+  "review": {
+    "status": "approved",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "ip_review_id": "public-ip-review-v1",
+    "reviewers": [
+      "repository-review"
+    ]
+  }
+}

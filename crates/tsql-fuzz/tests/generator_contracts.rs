@@ -1583,12 +1583,12 @@ fn count_from_source_names(source: &FromSource) -> usize {
                     .sum::<usize>()
         }
         FromSource::OpenJson(open_json) => {
-            1 + open_json
-                .json_expression
-                .iter()
-                .chain(open_json.path.iter())
-                .map(count_expression_names)
-                .sum::<usize>()
+            1 + count_expression_names(&open_json.json)
+                + open_json
+                    .path
+                    .iter()
+                    .map(count_expression_names)
+                    .sum::<usize>()
                 + open_json
                     .columns
                     .iter()
@@ -1600,6 +1600,7 @@ fn count_from_source_names(source: &FromSource) -> usize {
                                 .iter()
                                 .map(count_expression_names)
                                 .sum::<usize>()
+                            + column.collation.iter().map(count_name).sum::<usize>()
                     })
                     .sum::<usize>()
         }
@@ -2426,11 +2427,11 @@ fn invalidate_from_source_name(source: &mut FromSource, target: &mut usize) -> b
                 true
             } else {
                 *target -= 1;
-                open_json
-                    .json_expression
-                    .iter_mut()
-                    .chain(open_json.path.iter_mut())
-                    .any(|expression| invalidate_expression_name(expression, target))
+                invalidate_expression_name(&mut open_json.json, target)
+                    || open_json
+                        .path
+                        .iter_mut()
+                        .any(|path| invalidate_expression_name(path, target))
                     || open_json.columns.iter_mut().any(|column| {
                         if *target == 0 {
                             column.name.text.clear();
@@ -2443,6 +2444,10 @@ fn invalidate_from_source_name(source: &mut FromSource, target: &mut usize) -> b
                                 .arguments
                                 .iter_mut()
                                 .any(|argument| invalidate_expression_name(argument, target))
+                            || column
+                                .collation
+                                .as_mut()
+                                .is_some_and(|collation| take(collation, target))
                     })
             }
         }
