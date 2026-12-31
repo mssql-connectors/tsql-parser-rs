@@ -35,7 +35,7 @@ use tsql_api::{EngineError, LexOutput, ParseOutput};
 use tsql_model::{
     Assignment, Batch, DeleteStatement, Dialect, DmlTarget, ExecuteSource, Expression, FromSource,
     GoSeparator, Identifier, InValues, InsertSource, InsertStatement, Name, OrderByItem,
-    SelectItem, SelectStatement, Source, Span, SpecializedCommand, Statement, UpdateStatement,
+    SelectItem, SelectStatement, Source, Span, SpecializedBody, Statement, UpdateStatement,
 };
 
 pub use corpus::{
@@ -1232,7 +1232,21 @@ pub enum SpecializedCommandFingerprint {
     /// Database selected by a `USE` statement.
     Use { database: IdentifierFingerprint },
     /// Qualified table targeted by `TRUNCATE TABLE`.
-    TruncateTable { table: NameFingerprint },
+    TruncateTable {
+        table: NameFingerprint,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        partitions: Vec<PartitionRangeFingerprint>,
+    },
+}
+
+/// Normalized partition number or range of `TRUNCATE TABLE ... WITH (PARTITIONS ...)`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PartitionRangeFingerprint {
+    pub from: ExpressionFingerprint,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<ExpressionFingerprint>,
+    pub span: SpanFingerprint,
 }
 
 /// Normalized token retained in a specialized statement.
@@ -1498,29 +1512,47 @@ impl From<&Statement> for StatementFingerprint {
                 as_principal: statement.as_principal.as_ref().map(NameFingerprint::from),
                 span: statement.span.into(),
             },
-            Statement::Specialized(statement) => Self::Specialized {
-                specialized_kind: format!("{:?}", statement.kind),
-                tokens: statement
-                    .tokens
-                    .iter()
-                    .map(|token| SpecializedTokenFingerprint {
-                        token_kind: format!("{:?}", token.kind),
-                        text: token.text.clone(),
-                        span: token.span.into(),
-                    })
-                    .collect(),
-                command: statement.command.as_ref().map(|command| match command {
-                    SpecializedCommand::Use { database } => SpecializedCommandFingerprint::Use {
-                        database: database.into(),
-                    },
-                    SpecializedCommand::TruncateTable { table } => {
-                        SpecializedCommandFingerprint::TruncateTable {
+            Statement::Specialized(statement) => {
+                let (tokens, command) = match &statement.body {
+                    SpecializedBody::Tokens { tokens, .. } => (
+                        tokens
+                            .iter()
+                            .map(|token| SpecializedTokenFingerprint {
+                                token_kind: format!("{:?}", token.kind),
+                                text: token.text.clone(),
+                                span: token.span.into(),
+                            })
+                            .collect(),
+                        None,
+                    ),
+                    SpecializedBody::Use { database } => (
+                        Vec::new(),
+                        Some(SpecializedCommandFingerprint::Use {
+                            database: database.into(),
+                        }),
+                    ),
+                    SpecializedBody::TruncateTable { table, partitions } => (
+                        Vec::new(),
+                        Some(SpecializedCommandFingerprint::TruncateTable {
                             table: table.into(),
-                        }
-                    }
-                }),
-                span: statement.span.into(),
-            },
+                            partitions: partitions
+                                .iter()
+                                .map(|range| PartitionRangeFingerprint {
+                                    from: (&range.from).into(),
+                                    to: range.to.as_ref().map(Into::into),
+                                    span: range.span.into(),
+                                })
+                                .collect(),
+                        }),
+                    ),
+                };
+                Self::Specialized {
+                    specialized_kind: format!("{:?}", statement.kind()),
+                    tokens,
+                    command,
+                    span: statement.span.into(),
+                }
+            }
         }
     }
 }

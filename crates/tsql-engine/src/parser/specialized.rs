@@ -1,7 +1,7 @@
 use tsql_api::EngineError;
 use tsql_model::{
-    Name, Span, SpecializedCommand, SpecializedKind, SpecializedStatement, SpecializedToken,
-    SpecializedTokenKind, Statement, TokenKind,
+    Name, PartitionRange, Span, SpecializedBody, SpecializedKind, SpecializedStatement,
+    SpecializedToken, SpecializedTokenKind, Statement, TokenKind,
 };
 
 use super::ParserState;
@@ -12,7 +12,7 @@ impl ParserState<'_> {
             return Ok(self.parse_use_statement());
         }
         if self.at_word("TRUNCATE") {
-            return Ok(self.parse_truncate_statement());
+            return self.parse_truncate_statement();
         }
         let start = self.current().span.start;
         let kind = self.specialized_kind()?;
@@ -50,9 +50,7 @@ impl ParserState<'_> {
             });
         }
         Ok(Statement::Specialized(SpecializedStatement {
-            kind,
-            tokens,
-            command: None,
+            body: SpecializedBody::Tokens { kind, tokens },
             span: Span::new(start, end).expect("specialized statement offsets preserve order"),
         }))
     }
@@ -82,70 +80,94 @@ impl ParserState<'_> {
         if self.at_punctuation(";") {
             self.advance();
         }
-        self.finish_typed_specialized(
-            start,
-            SpecializedKind::Database,
-            SpecializedCommand::Use { database },
-        )
+        self.finish_typed_specialized(start, SpecializedBody::Use { database })
     }
 
-    fn parse_truncate_statement(&mut self) -> Statement {
+    fn parse_truncate_statement(&mut self) -> Result<Statement, EngineError> {
         let start = self.current().span.start;
         self.advance();
         if self.take_word("TABLE").is_none() {
-            return self.recover_typed_specialized(
+            return Ok(self.recover_typed_specialized(
                 start,
                 super::RECOVERED_ERROR,
                 "TRUNCATE requires TABLE followed by a table name",
-            );
+            ));
         }
         let Some(table) = self.parse_qualified_table_name() else {
-            return self.recover_typed_specialized(
+            return Ok(self.recover_typed_specialized(
                 start,
                 super::RECOVERED_ERROR,
                 "TRUNCATE TABLE requires a table name",
-            );
+            ));
         };
         if table.parts.len() > 3 {
-            return self.recover_typed_specialized(
+            return Ok(self.recover_typed_specialized(
                 start,
                 super::RECOVERED_ERROR,
                 "TRUNCATE TABLE accepts at most three identifier parts",
-            );
+            ));
         }
-        if self.at_word("WITH")
-            && self.peek_punctuation(1, "(")
-            && self
-                .tokens
-                .get(self.position + 2)
-                .is_some_and(|token| Self::is_word(token, "PARTITIONS"))
-        {
-            self.advance();
-            return self.recover_typed_specialized(
-                start,
-                super::UNSUPPORTED_SPECIALIZED_VARIANT,
-                "TRUNCATE TABLE WITH (PARTITIONS ...) is not supported by this parser profile",
-            );
+        let mut partitions = Vec::new();
+        if self.take_keyword("WITH").is_some() {
+            let Some(ranges) = self.parse_truncate_partitions()? else {
+                return Ok(self.recover_typed_specialized(
+                    start,
+                    super::RECOVERED_ERROR,
+                    "TRUNCATE TABLE WITH requires (PARTITIONS (number [TO number], ...))",
+                ));
+            };
+            partitions = ranges;
         }
         if !self.at_end()
             && !self.is_go_separator()
             && !self.at_punctuation(";")
             && !self.is_typed_specialized_boundary()
         {
-            return self.recover_typed_specialized(
+            return Ok(self.recover_typed_specialized(
                 start,
                 super::RECOVERED_ERROR,
-                "TRUNCATE TABLE accepts only a qualified table name",
-            );
+                "TRUNCATE TABLE accepts only a qualified table name and an optional PARTITIONS clause",
+            ));
         }
         if self.at_punctuation(";") {
             self.advance();
         }
-        self.finish_typed_specialized(
-            start,
-            SpecializedKind::Utility,
-            SpecializedCommand::TruncateTable { table },
-        )
+        Ok(self
+            .finish_typed_specialized(start, SpecializedBody::TruncateTable { table, partitions }))
+    }
+
+    /// Parses `( PARTITIONS ( range [, range]... ) )`; `None` means malformed.
+    fn parse_truncate_partitions(&mut self) -> Result<Option<Vec<PartitionRange>>, EngineError> {
+        if self.take_punctuation("(").is_none()
+            || self.take_word("PARTITIONS").is_none()
+            || self.take_punctuation("(").is_none()
+        {
+            return Ok(None);
+        }
+        let mut ranges = Vec::new();
+        loop {
+            let Some(from) = self.parse_scalar_expression(0)? else {
+                return Ok(None);
+            };
+            let to = if self.take_keyword("TO").is_some() {
+                let Some(to) = self.parse_scalar_expression(0)? else {
+                    return Ok(None);
+                };
+                Some(to)
+            } else {
+                None
+            };
+            let end = to.as_ref().map_or(from.span().end, |to| to.span().end);
+            let span = Span::new(from.span().start, end).expect("range expressions preserve order");
+            ranges.push(PartitionRange { from, to, span });
+            if self.take_punctuation(",").is_none() {
+                break;
+            }
+        }
+        if self.take_punctuation(")").is_none() || self.take_punctuation(")").is_none() {
+            return Ok(None);
+        }
+        Ok(Some(ranges))
     }
 
     fn parse_qualified_table_name(&mut self) -> Option<Name> {
@@ -249,17 +271,10 @@ impl ParserState<'_> {
         })
     }
 
-    fn finish_typed_specialized(
-        &self,
-        start: usize,
-        kind: SpecializedKind,
-        command: SpecializedCommand,
-    ) -> Statement {
+    fn finish_typed_specialized(&self, start: usize, body: SpecializedBody) -> Statement {
         let end = self.previous_span().end.max(start);
         Statement::Specialized(SpecializedStatement {
-            kind,
-            tokens: Vec::new(),
-            command: Some(command),
+            body,
             span: Span::new(start, end).expect("specialized statement offsets preserve order"),
         })
     }

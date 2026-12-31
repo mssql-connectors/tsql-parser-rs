@@ -4,7 +4,7 @@ use tsql_differential::Corpus;
 use tsql_model::{
     AssignmentOperator, Batch, CursorOption, CursorStatement, CursorType, DdlOption, Declaration,
     Expression, FromSource, GoSeparator, Identifier, InValues, InsertSource, JoinCondition,
-    Literal, LiteralKind, MergeAction, MergeMatchType, Name, SortDirection, Span,
+    Literal, LiteralKind, MergeAction, MergeMatchType, Name, SortDirection, Span, SpecializedBody,
     TableConstraintKind, TransactionAction, WaitForKind, WindowFrameBound, WindowFrameDirection,
 };
 use tsql_parser::{BinaryOperator, DdlObject, Script, Statement, TableElement, TsqlParser};
@@ -204,12 +204,19 @@ fn corpus_ast_mutations_are_rejected_by_the_public_generator() {
                             }
                         }
                     }
-                    Statement::Specialized(specialized) if !specialized.tokens.is_empty() => {
+                    Statement::Specialized(specialized)
+                        if matches!(
+                            &specialized.body,
+                            SpecializedBody::Tokens { tokens, .. } if !tokens.is_empty()
+                        ) =>
+                    {
                         mutate("empty specialized tokens", &|statement| {
                             let Statement::Specialized(specialized) = statement else {
                                 return;
                             };
-                            specialized.tokens.clear();
+                            if let SpecializedBody::Tokens { tokens, .. } = &mut specialized.body {
+                                tokens.clear();
+                            }
                         });
                     }
                     _ => {}

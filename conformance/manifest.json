@@ -73,6 +73,9 @@
     "fixtures/specialized-system-utility.json",
     "fixtures/specialized-types-2025.json",
     "fixtures/specialized-graph.json",
-    "fixtures/specialized-malformed-recovery.json"
+    "fixtures/specialized-malformed-recovery.json",
+    "fixtures/specialized-use-truncate.json",
+    "fixtures/specialized-use-invalid.json",
+    "fixtures/specialized-truncate-invalid.json"
   ]
 }

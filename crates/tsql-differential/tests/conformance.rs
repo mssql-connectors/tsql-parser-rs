@@ -162,14 +162,17 @@ fn committed_corpus_loads_in_case_order() {
             "specialized-malformed-recovery",
             "specialized-restore",
             "specialized-system-utility",
+            "specialized-truncate-invalid",
             "specialized-types-2025",
+            "specialized-use-invalid",
+            "specialized-use-truncate",
             "unterminated-string",
             "update-assignments",
             "update-comments-trivia",
             "update-malformed-recovery",
         ]
     );
-    assert_eq!(loaded.verification_report().fixture_count, 71);
+    assert_eq!(loaded.verification_report().fixture_count, 74);
 }
 
 #[test]

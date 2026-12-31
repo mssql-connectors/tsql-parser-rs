@@ -7,7 +7,7 @@ use tsql_model::{
     InsertSource, InsertStatement, JoinCondition, JoinType, Literal, MergeAction, MergeMatchType,
     MergeStatement, Name, OutputClause, PermissionStatement, PivotOperator, PrincipalKind,
     ProcedureParameter, ProgramDefinition, ProgramKind, ProgramReturn, QueryOption, Script,
-    SelectModifier, SelectStatement, SequenceDefinition, SetOperator, SpecializedCommand,
+    SelectModifier, SelectStatement, SequenceDefinition, SetOperator, SpecializedBody,
     SpecializedStatement, SpecializedToken, Statement, TableConstraint, TableConstraintKind,
     TableDefinition, TableElement, TableOperation, TransactionAction, TriggerDefinition,
     TypeDefinition, UnaryOperator, UpdateStatement, ViewDefinition, WaitForKind, WindowFrameBound,
@@ -339,71 +339,74 @@ fn render_statement(statement: &Statement) -> Result<String, EngineError> {
 }
 
 fn render_specialized(statement: &SpecializedStatement) -> Result<String, EngineError> {
-    if let Some(command) = &statement.command {
-        if !statement.tokens.is_empty() {
-            return Err(EngineError::InvalidInput(
-                "typed specialized command cannot also contain opaque tokens".to_owned(),
-            ));
+    match &statement.body {
+        SpecializedBody::Use { database } => {
+            if database.text.is_empty() || !span_contains(statement.span, database.span) {
+                return Err(EngineError::InvalidInput(
+                    "inconsistent typed USE statement".to_owned(),
+                ));
+            }
+            Ok(format!("USE {}", database.text))
         }
-        return match command {
-            SpecializedCommand::Use { database } => {
-                if statement.kind != tsql_model::SpecializedKind::Database
-                    || database.text.is_empty()
-                    || !span_contains(statement.span, database.span)
-                {
-                    return Err(EngineError::InvalidInput(
-                        "inconsistent typed USE statement".to_owned(),
-                    ));
-                }
-                Ok(format!("USE {}", database.text))
+        SpecializedBody::TruncateTable { table, partitions } => {
+            if !(1..=3).contains(&table.parts.len())
+                || table.span.start != table.parts[0].span.start
+                || table.span.end != table.parts[table.parts.len() - 1].span.end
+                || !span_contains(statement.span, table.span)
+                || table.parts.iter().any(|part| {
+                    part.text.is_empty()
+                        || part.span.start >= part.span.end
+                        || !span_contains(table.span, part.span)
+                })
+                || table
+                    .parts
+                    .windows(2)
+                    .any(|pair| pair[0].span.end >= pair[1].span.start)
+            {
+                return Err(EngineError::InvalidInput(
+                    "inconsistent typed TRUNCATE TABLE statement".to_owned(),
+                ));
             }
-            SpecializedCommand::TruncateTable { table } => {
-                if statement.kind != tsql_model::SpecializedKind::Utility
-                    || !(1..=3).contains(&table.parts.len())
-                    || table.span.start != table.parts[0].span.start
-                    || table.span.end != table.parts[table.parts.len() - 1].span.end
-                    || !span_contains(statement.span, table.span)
-                    || table.parts.iter().any(|part| {
-                        part.text.is_empty()
-                            || part.span.start >= part.span.end
-                            || !span_contains(table.span, part.span)
-                    })
-                    || table
-                        .parts
-                        .windows(2)
-                        .any(|pair| pair[0].span.end >= pair[1].span.start)
-                {
-                    return Err(EngineError::InvalidInput(
-                        "inconsistent typed TRUNCATE TABLE statement".to_owned(),
-                    ));
-                }
-                Ok(format!("TRUNCATE TABLE {}", render_name(table)?))
-            }
-        };
-    }
-    if statement.tokens.is_empty() {
-        return Err(EngineError::InvalidInput(
-            "specialized statement requires syntax tokens".to_owned(),
-        ));
-    }
-    if statement.command.is_none()
-        && statement.tokens.first().is_some_and(|token| {
-            token.kind == tsql_model::SpecializedTokenKind::Word
-                && ["USE", "TRUNCATE"]
+            let mut output = format!("TRUNCATE TABLE {}", render_name(table)?);
+            if !partitions.is_empty() {
+                let ranges = partitions
                     .iter()
-                    .any(|word| token.text.eq_ignore_ascii_case(word))
-        })
-    {
-        return Err(EngineError::InvalidInput(
-            "USE and TRUNCATE TABLE require a grammar-aware typed command".to_owned(),
-        ));
+                    .map(|range| {
+                        let from = render_expression(&range.from, 0)?;
+                        Ok(match &range.to {
+                            Some(to) => format!("{from} TO {}", render_expression(to, 0)?),
+                            None => from,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, EngineError>>()?;
+                output = format!("{output} WITH (PARTITIONS ({}))", ranges.join(", "));
+            }
+            Ok(output)
+        }
+        SpecializedBody::Tokens { tokens, .. } => {
+            if tokens.is_empty() {
+                return Err(EngineError::InvalidInput(
+                    "specialized statement requires syntax tokens".to_owned(),
+                ));
+            }
+            if tokens.first().is_some_and(|token| {
+                token.kind == tsql_model::SpecializedTokenKind::Word
+                    && ["USE", "TRUNCATE"]
+                        .iter()
+                        .any(|word| token.text.eq_ignore_ascii_case(word))
+            }) {
+                return Err(EngineError::InvalidInput(
+                    "USE and TRUNCATE TABLE require a grammar-aware typed body".to_owned(),
+                ));
+            }
+            let mut output = String::new();
+            for (index, token) in tokens.iter().enumerate() {
+                let previous = index.checked_sub(1).map(|index| &tokens[index]);
+                append_specialized_token(&mut output, previous, token);
+            }
+            Ok(output)
+        }
     }
-    let mut output = String::new();
-    for (index, token) in statement.tokens.iter().enumerate() {
-        let previous = index.checked_sub(1).map(|index| &statement.tokens[index]);
-        append_specialized_token(&mut output, previous, token);
-    }
-    Ok(output)
 }
 
 fn span_contains(outer: tsql_model::Span, inner: tsql_model::Span) -> bool {
