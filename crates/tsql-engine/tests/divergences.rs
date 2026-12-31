@@ -202,7 +202,7 @@ fn registry_is_well_formed() {
         if let Some(name) = &subject {
             assert!(fixtures.contains_key(name), "{id}: unknown fixture {name}");
         } else {
-            assert!(!entry["sql"].as_str().expect("sql").trim().is_empty());
+            assert_ne!(entry["sql"].as_str().expect("sql").trim(), "");
         }
         let dialects = entry["dialects"].as_array().expect("dialects");
         assert!(!dialects.is_empty(), "{id}: dialects");
