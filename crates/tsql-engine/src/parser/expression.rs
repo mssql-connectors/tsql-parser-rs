@@ -11,10 +11,29 @@ use super::validation::{
     expression_context_error, function_children_context_error, function_contract_error,
     sql_server_2025_function, ExpressionContext, FunctionContext,
 };
-use super::{ParserState, EXPECTED_EXPRESSION};
+use super::{ParserState, EXPECTED_EXPRESSION, MAX_EXPRESSION_NESTING};
 
 impl ParserState<'_> {
     pub(super) fn parse_expression(
+        &mut self,
+        minimum_precedence: u8,
+    ) -> Result<Option<Expression>, EngineError> {
+        if self.expression_depth > MAX_EXPRESSION_NESTING {
+            return Err(EngineError::InvalidInput(format!(
+                "expression nesting limit exceeded (maximum depth {MAX_EXPRESSION_NESTING}) at byte {}",
+                self.current().span.start
+            )));
+        }
+
+        self.expression_depth += 1;
+        let result =
+            tsql_model::stack::try_guarded(|| self.parse_expression_inner(minimum_precedence))
+                .unwrap_or_else(|error| Err(EngineError::InvalidInput(error.to_string())));
+        self.expression_depth -= 1;
+        result
+    }
+
+    fn parse_expression_inner(
         &mut self,
         minimum_precedence: u8,
     ) -> Result<Option<Expression>, EngineError> {
@@ -229,7 +248,7 @@ impl ParserState<'_> {
         }
 
         self.expected_expression(token.span);
-        if !Self::starts_clause(&token) && token.text != "," && token.text != ";" {
+        if !Self::starts_clause(&token) && !matches!(token.text.as_str(), "," | ";" | ")") {
             self.advance();
         }
         Ok(None)
@@ -672,15 +691,6 @@ impl ParserState<'_> {
                 }));
             }
         }
-        if name.parts.len() == 1 && name.parts[0].text.eq_ignore_ascii_case("VECTOR_SEARCH") {
-            return Err(EngineError::Unsupported(
-                if self.sql_server_version == tsql_model::SqlServerVersion::SqlServer2022 {
-                    "vector function in SQL Server 2022"
-                } else {
-                    "VECTOR_SEARCH named-argument table-valued function"
-                },
-            ));
-        }
         let open = self.advance();
         let distinct = self.take_keyword("DISTINCT").is_some();
         let all = !distinct && self.take_keyword("ALL").is_some();
@@ -716,6 +726,11 @@ impl ParserState<'_> {
                     span: token.span,
                 });
             }
+        } else if context == FunctionContext::Scalar
+            && self.sql_server_version != tsql_model::SqlServerVersion::SqlServer2022
+            && super::validation::is_ai_generate_embeddings(&name)
+        {
+            self.parse_ai_generate_embeddings_arguments(&mut arguments, &mut specialized_tokens)?;
         } else if !self.at_punctuation(")") {
             loop {
                 let argument = self.parse_expression(0)?;
@@ -753,6 +768,52 @@ impl ParserState<'_> {
             function.span.start = function.name.span.start;
         }
         Ok(Some(Expression::Function(function)))
+    }
+
+    /// Parses `input USE MODEL model [PARAMETERS (parameters)]`, the only form
+    /// SQL Server 2025 accepts for `AI_GENERATE_EMBEDDINGS`.
+    fn parse_ai_generate_embeddings_arguments(
+        &mut self,
+        arguments: &mut Vec<Expression>,
+        tokens: &mut Vec<SpecializedToken>,
+    ) -> Result<(), EngineError> {
+        let Some(input) = self.parse_expression(0)? else {
+            return Ok(());
+        };
+        arguments.push(input);
+        for word in ["USE", "MODEL"] {
+            let Some(token) = self.take_word(word) else {
+                self.expected_token(word, self.current().span);
+                return Ok(());
+            };
+            tokens.push(SpecializedToken {
+                kind: SpecializedTokenKind::Word,
+                text: token.text,
+                span: token.span,
+            });
+        }
+        let Some(model) = self.take_identifier() else {
+            self.expected_token("embedding model name", self.current().span);
+            return Ok(());
+        };
+        arguments.push(Expression::Name(Name {
+            span: model.span,
+            parts: vec![model],
+        }));
+        if let Some(token) = self.take_word("PARAMETERS") {
+            tokens.push(SpecializedToken {
+                kind: SpecializedTokenKind::Word,
+                text: token.text,
+                span: token.span,
+            });
+            let _ = self.expect_punctuation("(");
+            match self.parse_expression(0)? {
+                Some(parameters) => arguments.push(parameters),
+                None => return Ok(()),
+            }
+            let _ = self.expect_punctuation(")");
+        }
+        Ok(())
     }
 
     fn parse_json_constructor(
@@ -1150,7 +1211,7 @@ impl ParserState<'_> {
         }
     }
 
-    fn starts_clause(token: &Token) -> bool {
+    pub(super) fn starts_clause(token: &Token) -> bool {
         [
             "FROM",
             "WHERE",

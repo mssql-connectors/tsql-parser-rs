@@ -4,8 +4,9 @@ use tsql_differential::Corpus;
 use tsql_model::{
     AssignmentOperator, Batch, CursorOption, CursorStatement, CursorType, DdlOption, Declaration,
     Expression, FromSource, GoSeparator, Identifier, InValues, InsertSource, JoinCondition,
-    Literal, LiteralKind, MergeAction, MergeMatchType, Name, SortDirection, Span,
-    TableConstraintKind, TransactionAction, WaitForKind, WindowFrameBound, WindowFrameDirection,
+    Literal, LiteralKind, MergeAction, MergeMatchType, Name, OpenJsonSource, SortDirection, Span,
+    SpecializedBody, TableConstraintKind, TransactionAction, VectorSearchTable, WaitForKind,
+    WindowFrameBound, WindowFrameDirection,
 };
 use tsql_parser::{BinaryOperator, DdlObject, Script, Statement, TableElement, TsqlParser};
 
@@ -204,12 +205,19 @@ fn corpus_ast_mutations_are_rejected_by_the_public_generator() {
                             }
                         }
                     }
-                    Statement::Specialized(specialized) if !specialized.tokens.is_empty() => {
+                    Statement::Specialized(specialized)
+                        if matches!(
+                            &specialized.body,
+                            SpecializedBody::Tokens { tokens, .. } if !tokens.is_empty()
+                        ) =>
+                    {
                         mutate("empty specialized tokens", &|statement| {
                             let Statement::Specialized(specialized) = statement else {
                                 return;
                             };
-                            specialized.tokens.clear();
+                            if let SpecializedBody::Tokens { tokens, .. } = &mut specialized.body {
+                                tokens.clear();
+                            }
                         });
                     }
                     _ => {}
@@ -416,7 +424,7 @@ fn corpus_boolean_ast_variants_generate_canonically() {
                 let mut variants_for_statement = Vec::new();
                 match statement {
                     Statement::Select(select) => {
-                        if select.top.is_some() {
+                        if select.top.as_ref().is_some_and(|top| !top.approximate) {
                             let mut script = parsed.script.clone();
                             let Statement::Select(select) =
                                 &mut script.batches[batch_index].statements[statement_index]
@@ -580,6 +588,9 @@ fn corpus_boolean_ast_variants_generate_canonically() {
                             TransactionAction::Begin => TransactionAction::Commit,
                             _ => TransactionAction::Begin,
                         };
+                        transaction.distributed = false;
+                        transaction.mark = None;
+                        transaction.delayed_durability = None;
                         transaction.name = transaction.name.take().or_else(|| {
                             Some(Identifier {
                                 text: "work".to_owned(),
@@ -620,6 +631,14 @@ fn corpus_boolean_ast_variants_generate_canonically() {
                         }
                         variants_for_statement.push(script);
                     }
+                    // ALTER INDEX operations render only their exact typed shape, so
+                    // flipping unique/clustered or appending options makes an invalid AST.
+                    Statement::Ddl(ddl)
+                        if matches!(
+                            &ddl.object,
+                            DdlObject::Index(index)
+                                if index.operation.is_some()
+                        ) => {}
                     Statement::Ddl(_ddl) => {
                         let mut script = parsed.script.clone();
                         let Statement::Ddl(ddl) =
@@ -1207,6 +1226,7 @@ fn generator_collection_error_and_terminator_branches_are_explicit() {
         }),
         percent: true,
         with_ties: true,
+        approximate: false,
         span,
     });
     assert_rejected(&merge_ties, "MERGE TOP WITH TIES");
@@ -1563,6 +1583,28 @@ fn count_select_names(select: &tsql_model::SelectStatement) -> usize {
     with_clause + top + items + into + from + clauses + sets + order + offset + options
 }
 
+fn count_vector_search_table_names(table: &VectorSearchTable) -> usize {
+    match table {
+        VectorSearchTable::Named { name, hints } => {
+            count_name(name)
+                + hints
+                    .iter()
+                    .flat_map(|hint| &hint.arguments)
+                    .map(count_expression_names)
+                    .sum::<usize>()
+        }
+        VectorSearchTable::Variable { .. } => 0,
+        VectorSearchTable::Function(function) => {
+            count_name(&function.name)
+                + function
+                    .arguments
+                    .iter()
+                    .map(count_expression_names)
+                    .sum::<usize>()
+        }
+    }
+}
+
 fn count_from_source_names(source: &FromSource) -> usize {
     match source {
         FromSource::Named { name, hints, .. } => {
@@ -1581,6 +1623,17 @@ fn count_from_source_names(source: &FromSource) -> usize {
                     .iter()
                     .map(count_expression_names)
                     .sum::<usize>()
+        }
+        FromSource::Error { .. } => 0,
+        FromSource::VectorSearch {
+            table,
+            similar_to,
+            top_n,
+            ..
+        } => {
+            count_vector_search_table_names(table)
+                + count_expression_names(similar_to)
+                + top_n.as_ref().map_or(0, count_expression_names)
         }
         FromSource::OpenJson(open_json) => {
             1 + count_expression_names(&open_json.json)
@@ -1804,6 +1857,9 @@ fn count_statement_names(statement: &Statement) -> usize {
                     .sum::<usize>()
         }
         Statement::WaitFor(statement) => count_expression_names(&statement.value),
+        Statement::BeginConversationTimer(statement) => {
+            count_expression_names(&statement.handle) + count_expression_names(&statement.timeout)
+        }
         Statement::Execute(statement) => count_execute_source_names(&statement.source),
         Statement::Ddl(statement) => count_ddl_names(&statement.object),
         Statement::Permission(statement) => {
@@ -2036,6 +2092,10 @@ fn invalidate_statement_name(statement: &mut Statement, target: &mut usize) -> b
                     .any(|argument| invalidate_expression_name(argument, target))
         }
         Statement::WaitFor(statement) => invalidate_expression_name(&mut statement.value, target),
+        Statement::BeginConversationTimer(statement) => {
+            invalidate_expression_name(&mut statement.handle, target)
+                || invalidate_expression_name(&mut statement.timeout, target)
+        }
         Statement::Execute(statement) => {
             invalidate_execute_source_name(&mut statement.source, target)
         }
@@ -2421,36 +2481,35 @@ fn invalidate_from_source_name(source: &mut FromSource, target: &mut usize) -> b
                     .iter_mut()
                     .any(|argument| invalidate_expression_name(argument, target))
         }
-        FromSource::OpenJson(open_json) => {
-            if *target == 0 {
-                open_json.name.text.clear();
-                true
-            } else {
-                *target -= 1;
-                invalidate_expression_name(&mut open_json.json, target)
-                    || open_json
-                        .path
-                        .iter_mut()
-                        .any(|path| invalidate_expression_name(path, target))
-                    || open_json.columns.iter_mut().any(|column| {
-                        if *target == 0 {
-                            column.name.text.clear();
-                            return true;
-                        }
-                        *target -= 1;
-                        take(&mut column.data_type.name, target)
-                            || column
-                                .data_type
-                                .arguments
-                                .iter_mut()
-                                .any(|argument| invalidate_expression_name(argument, target))
-                            || column
-                                .collation
-                                .as_mut()
-                                .is_some_and(|collation| take(collation, target))
-                    })
-            }
+        FromSource::Error { .. } => false,
+        FromSource::VectorSearch {
+            table,
+            similar_to,
+            top_n,
+            ..
+        } => {
+            (match table {
+                VectorSearchTable::Named { name, hints } => {
+                    take(name, target)
+                        || hints
+                            .iter_mut()
+                            .flat_map(|hint| &mut hint.arguments)
+                            .any(|argument| invalidate_expression_name(argument, target))
+                }
+                VectorSearchTable::Variable { .. } => false,
+                VectorSearchTable::Function(function) => {
+                    take(&mut function.name, target)
+                        || function
+                            .arguments
+                            .iter_mut()
+                            .any(|argument| invalidate_expression_name(argument, target))
+                }
+            }) || invalidate_expression_name(similar_to, target)
+                || top_n
+                    .as_mut()
+                    .is_some_and(|expression| invalidate_expression_name(expression, target))
         }
+        FromSource::OpenJson(open_json) => invalidate_open_json_name(open_json, target),
         FromSource::Join {
             left,
             right,
@@ -2489,5 +2548,45 @@ fn invalidate_from_source_name(source: &mut FromSource, target: &mut usize) -> b
             .iter_mut()
             .flat_map(|row| &mut row.values)
             .any(|value| invalidate_expression_name(value, target)),
+    }
+}
+
+fn invalidate_open_json_name(open_json: &mut OpenJsonSource, target: &mut usize) -> bool {
+    let take = |name: &mut Name, target: &mut usize| {
+        if *target == 0 {
+            name.parts.clear();
+            true
+        } else {
+            *target -= 1;
+            false
+        }
+    };
+    if *target == 0 {
+        open_json.name.text.clear();
+        true
+    } else {
+        *target -= 1;
+        invalidate_expression_name(&mut open_json.json, target)
+            || open_json
+                .path
+                .iter_mut()
+                .any(|path| invalidate_expression_name(path, target))
+            || open_json.columns.iter_mut().any(|column| {
+                if *target == 0 {
+                    column.name.text.clear();
+                    return true;
+                }
+                *target -= 1;
+                take(&mut column.data_type.name, target)
+                    || column
+                        .data_type
+                        .arguments
+                        .iter_mut()
+                        .any(|argument| invalidate_expression_name(argument, target))
+                    || column
+                        .collation
+                        .as_mut()
+                        .is_some_and(|collation| take(collation, target))
+            })
     }
 }

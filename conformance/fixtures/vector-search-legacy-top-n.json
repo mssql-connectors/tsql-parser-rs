@@ -1,0 +1,22 @@
+{
+  "case_id": "vector-search-legacy-top-n",
+  "corpus_revision": "2026.12.6",
+  "dialect": "sqlserver-2025",
+  "expected_acceptance": "accepted",
+  "profile_id": "public-neutral-v1",
+  "profile_version": 7,
+  "provenance_classification": "hand_authored",
+  "review": {
+    "ip_review_id": "public-ip-review-v1",
+    "license_review_id": "public-license-review-v1",
+    "privacy_review_id": "public-privacy-review-v1",
+    "reviewers": [
+      "repository-review"
+    ],
+    "status": "approved"
+  },
+  "schema_version": 1,
+  "snapshot_file": "snapshots/vector-search-legacy-top-n.json",
+  "source_sha256": "c9ce8f3bb6ac73da16bb27e05ffee33f8008e1eabcf389292b3a0a7d9ed78be0",
+  "sql_file": "sql/vector-search-legacy-top-n.sql"
+}

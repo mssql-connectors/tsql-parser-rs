@@ -110,6 +110,11 @@ impl ParserState<'_> {
                     .take_identifier()
                     .expect("identifier was checked before consuming OUTPUT alias");
                 let equals = self.advance();
+                self.error(
+                    super::EXPECTED_TOKEN,
+                    "OUTPUT aliases use expression AS alias, not alias = expression".to_owned(),
+                    name.span,
+                );
                 Some(Alias {
                     name,
                     explicit: true,
@@ -265,16 +270,7 @@ impl ParserState<'_> {
 
     fn parse_execute_source(&mut self) -> Result<ExecuteSource, EngineError> {
         let execute = self.advance();
-        let (target, arguments) = self.parse_execute_body()?;
-        let end = arguments
-            .last()
-            .map_or(target.span().end, |argument| argument.span.end);
-        let at_server = if self.take_keyword("AT").is_some() {
-            self.parse_name("EXECUTE AT linked server")
-        } else {
-            None
-        };
-        let end = at_server.as_ref().map_or(end, |server| server.span.end);
+        let (target, arguments, at_server, end) = self.parse_execute_body()?;
         Ok(ExecuteSource {
             target,
             arguments,

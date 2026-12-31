@@ -84,6 +84,7 @@ fn expect_error_contains(result: Result<Corpus, EngineError>, needle: &str) {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn committed_corpus_loads_in_case_order() {
     let corpus = TempCorpus::copy_committed();
     let loaded = Corpus::load(corpus.manifest()).expect("committed corpus should be valid");
@@ -97,9 +98,14 @@ fn committed_corpus_loads_in_case_order() {
         case_ids,
         [
             "comment-leading",
+            "ddl-alter-index-maintenance",
+            "ddl-alter-index-maintenance-malformed",
+            "ddl-alter-index-set",
+            "ddl-alter-index-set-malformed",
             "ddl-malformed-recovery",
             "ddl-object-storage",
             "ddl-programs",
+            "ddl-schema-transfer-object",
             "ddl-security-principals",
             "ddl-table-core",
             "ddl-temporal-2025",
@@ -120,6 +126,7 @@ fn committed_corpus_loads_in_case_order() {
             "insert-values-single",
             "merge-all-actions",
             "merge-derived-source",
+            "merge-hint-before-alias",
             "merge-malformed-action",
             "merge-missing-terminator",
             "merge-values-source",
@@ -129,6 +136,8 @@ fn committed_corpus_loads_in_case_order() {
             "openjson-rowsets-2025",
             "procedural-batches",
             "procedural-control-flow",
+            "procedural-conversation-timer",
+            "procedural-conversation-timer-malformed",
             "procedural-cursors",
             "procedural-execute-at",
             "procedural-execute-dynamic",
@@ -142,6 +151,8 @@ fn committed_corpus_loads_in_case_order() {
             "procedural-malformed-recovery",
             "procedural-nesting-comments",
             "procedural-transactions",
+            "procedural-transactions-forms",
+            "procedural-transactions-malformed",
             "procedural-try-catch",
             "procedural-variables",
             "procedural-waitfor-goto",
@@ -155,6 +166,8 @@ fn committed_corpus_loads_in_case_order() {
             "query-predicates-subqueries",
             "query-projection-tails",
             "query-window-functions",
+            "security-permission-classes",
+            "security-permission-invalid-class",
             "security-permissions",
             "select-literal",
             "specialized-backup",
@@ -166,14 +179,34 @@ fn committed_corpus_loads_in_case_order() {
             "specialized-malformed-recovery",
             "specialized-restore",
             "specialized-system-utility",
+            "specialized-truncate-invalid",
             "specialized-types-2025",
+            "specialized-use-invalid",
+            "specialized-use-truncate",
             "unterminated-string",
             "update-assignments",
             "update-comments-trivia",
             "update-malformed-recovery",
+            "vector-search-ai-generate-embeddings",
+            "vector-search-approximate-top",
+            "vector-search-force-ann-only",
+            "vector-search-legacy-top-n",
+            "vector-search-malformed-ai-generate-embeddings",
+            "vector-search-malformed-metric",
+            "vector-search-malformed-missing-argument",
+            "vector-search-malformed-negative-top-n",
+            "vector-search-malformed-subquery-similar-to",
+            "vector-search-malformed-table-hint-after-alias",
+            "vector-search-qualified-column",
+            "vector-search-similar-to-function",
+            "vector-search-similar-to-literal",
+            "vector-search-table-empty-name-part",
+            "vector-search-table-function",
+            "vector-search-table-hint",
+            "vector-search-table-variable",
         ]
     );
-    assert_eq!(loaded.verification_report().fixture_count, 75);
+    assert_eq!(loaded.verification_report().fixture_count, 107);
 }
 
 #[test]

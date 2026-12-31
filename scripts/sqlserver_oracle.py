@@ -61,10 +61,15 @@ FACTS = {
 # outside a procedure). The text parsed, so they are recorded as binding errors
 # and do not make the server verdict a rejection.
 BINDING_ERRORS = {137, 178, 207, 208, 911, 1087, 2812, 4104, 4121, 15007, 15151}
-MESSAGE = re.compile(r"^Msg (\d+), Level \d+, State \d+", re.MULTILINE)
+# sqlcmd prints some parse errors (for example 102, 1019 and 1020) as
+# "HResult 0x66, Level 15, State 1" without a "Msg" line; the number is the hex value.
+MESSAGE = re.compile(
+    r"^(?:Msg (\d+)|HResult 0x([0-9A-Fa-f]+)), Level \d+, State \d+", re.MULTILINE
+)
 UNDECLARED = re.compile(r'Must declare the scalar variable "(@[^"]+)"')
 GO_LINE = re.compile(r"^[ \t]*GO[ \t]*(\d+)?[ \t]*$", re.IGNORECASE | re.MULTILINE)
 MAX_DECLARE_ROUNDS = 5
+PREVIEW_DATABASE = "oracle_preview"
 OBSERVATION = re.compile(
     r"^(?P<kind>accepted|rejected)(?: (?P<codes>[A-Z_,]+))?(?: offsets=(?P<offsets>[0-9,]*))?"
     r" statements=(?P<statements>\S*)$"
@@ -114,13 +119,38 @@ def wait(container: str, attempts: int, delay: float) -> str:
     raise HarnessError(f"{container} not ready after {attempts} attempts: {last}")
 
 
-def run_parseonly(container: str, sql: str) -> str:
-    return sqlcmd(container, [], f"SET PARSEONLY ON;\nGO\n{sql}\n", 120)
+def prepare_preview_database(container: str) -> str:
+    """Create the scratch database in which SQL Server 2025 parses preview syntax.
+
+    VECTOR_SEARCH is only parsed after PREVIEW_FEATURES is ON, and the setting
+    cannot be enabled in a system database, so 2025 parses in a scratch database.
+    """
+    output = sqlcmd(
+        container, ["-b"],
+        f"DROP DATABASE IF EXISTS {PREVIEW_DATABASE};\nCREATE DATABASE {PREVIEW_DATABASE};\nGO\nUSE {PREVIEW_DATABASE};\nGO\n"
+        "ALTER DATABASE SCOPED CONFIGURATION SET PREVIEW_FEATURES = ON;\nGO\n", 120,
+    )
+    if MESSAGE.search(output):
+        raise HarnessError(f"cannot enable PREVIEW_FEATURES: {output.strip()}")
+    return PREVIEW_DATABASE
 
 
-def server_verdict(container: str, sql: str) -> dict[str, Any]:
-    output = run_parseonly(container, sql)
-    numbers = [int(number) for number in MESSAGE.findall(output)]
+def error_numbers(output: str) -> list[int]:
+    return [
+        int(decimal) if decimal else int(hexadecimal, 16)
+        for decimal, hexadecimal in MESSAGE.findall(output)
+    ]
+
+
+def run_parseonly(container: str, sql: str, database: str | None = None) -> str:
+    # -I sets QUOTED_IDENTIFIER ON, matching ScriptDom's initialQuotedIdentifiers=true.
+    args = ["-I", "-d", database] if database else ["-I"]
+    return sqlcmd(container, args, f"SET PARSEONLY ON;\nGO\n{sql}\n", 120)
+
+
+def server_verdict(container: str, sql: str, database: str | None = None) -> dict[str, Any]:
+    output = run_parseonly(container, sql, database)
+    numbers = error_numbers(output)
     if 137 in numbers:
         # An undeclared variable makes SQL Server skip the rest of the statement
         # and report follow-on syntax errors (e.g. 156 at ELSE, 319 at WITH) or
@@ -133,13 +163,13 @@ def server_verdict(container: str, sql: str) -> dict[str, Any]:
             declared: list[str] = []
             for _ in range(MAX_DECLARE_ROUNDS):
                 prefix = f"DECLARE {', '.join(f'{v} sql_variant' for v in declared)};\n" if declared else ""
-                output = run_parseonly(container, prefix + batch)
+                output = run_parseonly(container, prefix + batch, database)
                 missing = [v for v in UNDECLARED.findall(output) if v not in declared]
                 if not missing:
                     break
                 declared.extend(sorted(set(missing)))
             numbers.extend(
-                n for n in (int(m) for m in MESSAGE.findall(output)) if n != 137
+                n for n in error_numbers(output) if n != 137
             )
             numbers.extend([137] * len(declared))
     parse_errors = sorted({n for n in numbers if n not in BINDING_ERRORS})
@@ -299,6 +329,7 @@ def compare(args: argparse.Namespace) -> int:
     dialect = f"sqlserver-{version}"
     banner = wait(args.container, args.attempts, args.delay)
     print(f"oracle: {banner}")
+    database = prepare_preview_database(args.container) if version == "2025" else None
     scriptdom, scriptdom_version = load_scriptdom(args.scriptdom_report, version)
     print(f"oracle: ScriptDom {scriptdom_version}")
     fixtures = load_fixtures()
@@ -322,7 +353,7 @@ def compare(args: argparse.Namespace) -> int:
             if name in inline and dialect not in inline[name]["dialects"]:
                 continue
             sql = path.read_text(encoding="utf-8")
-            server = server_verdict(args.container, sql)
+            server = server_verdict(args.container, sql, database)
             parser = parser_verdict(command, version, path)
             dom = scriptdom[name]
             observed = observed_facts(parser, dom, server)

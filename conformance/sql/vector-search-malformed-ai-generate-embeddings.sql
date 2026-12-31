@@ -1,0 +1,1 @@
+SELECT * FROM VECTOR_SEARCH(TABLE = dbo.items AS t, COLUMN = embedding, SIMILAR_TO = AI_GENERATE_EMBEDDINGS(@text), METRIC = 'cosine') AS r;
