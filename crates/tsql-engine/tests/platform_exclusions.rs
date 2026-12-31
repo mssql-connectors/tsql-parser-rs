@@ -273,3 +273,61 @@ fn platform_exclusions_preserve_eof_and_unterminated_batch_boundaries() {
         }
     }
 }
+
+// Recovery contract (owner decision on PR 49): unlike Microsoft SqlScriptDom,
+// which reports the first error and drops the rejected statement, the parser
+// keeps a recovered statement, reports every nested WITH, and keeps following
+// statements. These cases are also in conformance/divergences.json.
+#[test]
+fn recovery_contract_differs_from_scriptdom_by_design() {
+    fn kinds(script: &Script) -> Vec<String> {
+        script
+            .batches
+            .iter()
+            .flat_map(|batch| &batch.statements)
+            .filter(|statement| !matches!(statement, Statement::Empty { .. }))
+            .map(|statement| {
+                format!("{statement:?}")
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric())
+                    .collect()
+            })
+            .collect()
+    }
+    let offsets = |diagnostics: &[Diagnostic]| -> Vec<usize> {
+        diagnostics
+            .iter()
+            .filter_map(|diagnostic| diagnostic.span.map(|span| span.start))
+            .collect()
+    };
+    for version in VERSIONS {
+        let triple = "WITH outer_cte AS (WITH inner_cte AS (WITH leaf AS (SELECT 1 AS id) \
+                      SELECT id FROM leaf) SELECT id FROM inner_cte) SELECT id FROM outer_cte;\n\
+                      SELECT 901;";
+        let (script, diagnostics) = parse(triple, version);
+        assert_eq!(
+            offsets(&diagnostics),
+            [19, 38],
+            "{version:?}: {diagnostics:#?}"
+        );
+        assert_eq!(
+            kinds(&script),
+            ["Select", "Select"],
+            "{version:?}: {script:#?}"
+        );
+
+        let insert = "CREATE TABLE #t (id int);\nINSERT #t WITH c AS (SELECT 1 AS id) \
+                      SELECT id FROM c;\nSELECT 901;";
+        let (script, diagnostics) = parse(insert, version);
+        assert_eq!(
+            offsets(&diagnostics),
+            [26, 36, 61],
+            "{version:?}: {diagnostics:#?}"
+        );
+        assert_eq!(
+            kinds(&script),
+            ["Ddl", "Error", "Select", "Error", "Select", "Select"],
+            "{version:?}: {script:#?}"
+        );
+    }
+}

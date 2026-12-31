@@ -24,7 +24,28 @@ Permanent constraints:
 6. Runtime code, build scripts, tests, fixtures, and snapshots contain only
    original Rust and reviewed SQL-only data. There is no private runtime,
    implementation, package, service, credential, raw-output, or proprietary test
-   dependency.
+   dependency. The one exception is the CI-only validation oracles: a
+   disposable official SQL Server 2022/2025 container, started with a per-run
+   generated password, and Microsoft SqlScriptDOM (pinned NuGet package, run by
+   `tools/scriptdom-oracle`) both parse the committed SQL
+   (`scripts/sqlserver_oracle.py`). Every result is recorded, and any
+   divergence between the parser, ScriptDom and SQL Server must be listed in the
+   reviewed registry `conformance/divergences.json` (constraint 6a). Neither oracle
+   is ever a library, runtime, build-script, or normal-test dependency, and no
+   oracle output, snapshot, or credential is committed or used to regenerate
+   expectations.
+   6a. `conformance/divergences.json` is the versioned registry of known
+   divergences. Each entry names a fixture or inline SQL, dialects, a category
+   (`recovery-contract`, `scriptdom-vs-sqlserver`, `intentional-parser-limitation`,
+   `known-parser-gap`), the expected result of the parser, ScriptDom and SQL
+   Server, a reason, and an optional tracking issue. The assertion is exact both
+   ways: an unlisted disagreement fails the oracle job, and an entry that no
+   longer matches (the divergence was fixed or changed) fails until it is
+   updated or removed. The normal test suite asserts the registry structure and
+   the parser-side facts without any oracle. The owner chose to keep the parser's
+   recovery contract (keep a recovered statement, report every nested WITH)
+   rather than match ScriptDom's first-error behavior; those cases are
+   `recovery-contract` entries.
 7. A support-family row moves to `supported` only with 100% source/span/no-panic
    invariants and at least 99% agreement on its audited frozen corpus. Known
    exceptions must be construct-specific and issue-linked.
@@ -489,6 +510,12 @@ Missing, malformed, stale, unapproved, duplicate, path-escaping, or hash-drifted
 data fails closed. Regeneration is never a public-CI escape hatch.
 
 ## 8. Coverage and validation
+
+Every push and pull request also runs the `sqlserver-oracle` CI job against
+pinned SQL Server 2022 and 2025 containers and SqlScriptDOM (constraint 6). It
+fails when the parser, ScriptDom and SQL Server verdicts for any conformance
+fixture are not all equal unless a reviewed entry in
+`conformance/divergences.json` records the exact expected facts (constraint 6a).
 
 The reproducible coverage path is:
 
