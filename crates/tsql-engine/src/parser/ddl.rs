@@ -11,6 +11,39 @@ use tsql_model::{
 
 use super::ParserState;
 
+const MAX_SECURABLE_CLASS_WORDS: usize = 4;
+
+/// Classes parsed by both SQL Server 2022 and 2025 (verified with PARSEONLY).
+const SECURABLE_CLASSES: [&str; 27] = [
+    "APPLICATION ROLE",
+    "ASSEMBLY",
+    "ASYMMETRIC KEY",
+    "AVAILABILITY GROUP",
+    "CERTIFICATE",
+    "CONTRACT",
+    "DATABASE",
+    "DATABASE SCOPED CREDENTIAL",
+    "ENDPOINT",
+    "EXTERNAL LANGUAGE",
+    "FULLTEXT CATALOG",
+    "FULLTEXT STOPLIST",
+    "LOGIN",
+    "MESSAGE TYPE",
+    "OBJECT",
+    "REMOTE SERVICE BINDING",
+    "ROLE",
+    "ROUTE",
+    "SCHEMA",
+    "SEARCH PROPERTY LIST",
+    "SERVER",
+    "SERVER ROLE",
+    "SERVICE",
+    "SYMMETRIC KEY",
+    "TYPE",
+    "USER",
+    "XML SCHEMA COLLECTION",
+];
+
 impl ParserState<'_> {
     pub(super) fn parse_ddl_statement(&mut self) -> Result<Statement, EngineError> {
         let start = self.current().span.start;
@@ -1910,33 +1943,38 @@ impl ParserState<'_> {
     #[allow(clippy::unnecessary_wraps)]
     fn parse_permission_target(&mut self) -> Result<PermissionTarget, EngineError> {
         let start = self.current().span.start;
-        let saved = self.position;
-        let mut class_words = Vec::new();
         let mut class = None;
-        while class_words.len() < 3 {
-            let Some(word) = self.take_identifier_or_ddl_keyword() else {
-                break;
-            };
-            class_words.push(word);
-            if self.current().kind == tsql_model::TokenKind::Operator && self.current().text == "::"
-            {
-                self.advance();
-                let first = class_words.first().expect("class has a word");
-                let last = class_words.last().expect("class has a word");
-                class = Some(Identifier {
-                    text: class_words
-                        .iter()
-                        .map(|word| word.text.as_str())
-                        .collect::<Vec<_>>()
-                        .join(" "),
-                    span: Span::new(first.span.start, last.span.end)
-                        .expect("class words preserve order"),
-                });
-                break;
+        if let Some(word_count) = self.permission_class_word_count() {
+            let first = self.current().span;
+            let mut words = Vec::with_capacity(word_count);
+            for _ in 0..word_count {
+                words.push(self.advance());
             }
-        }
-        if class.is_none() {
-            self.position = saved;
+            self.advance();
+            let last = words.last().expect("class has a word").span;
+            let class_span = Span::new(first.start, last.end).expect("class words preserve order");
+            let text = words
+                .iter()
+                .map(|word| word.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if !self.is_supported_securable_class(&text) {
+                self.error(
+                    super::INVALID_SECURABLE_CLASS,
+                    format!(
+                        "`{text}` is not a securable class in SQL Server {}",
+                        match self.sql_server_version {
+                            tsql_model::SqlServerVersion::SqlServer2022 => "2022",
+                            tsql_model::SqlServerVersion::SqlServer2025 => "2025",
+                        }
+                    ),
+                    class_span,
+                );
+            }
+            class = Some(Identifier {
+                text,
+                span: class_span,
+            });
         }
         let name = self
             .parse_ddl_name("permission target")
@@ -1946,6 +1984,34 @@ impl ParserState<'_> {
             span: Span::new(start, name.span.end).expect("permission target tokens preserve order"),
             name,
         })
+    }
+
+    /// Counts the words of an explicit `class ::` prefix, if the target has one.
+    fn permission_class_word_count(&self) -> Option<usize> {
+        for count in 1..=MAX_SECURABLE_CLASS_WORDS {
+            let word = self.tokens.get(self.position + count - 1)?;
+            if !matches!(
+                word.kind,
+                tsql_model::TokenKind::Identifier | tsql_model::TokenKind::Keyword
+            ) || ["TO", "FROM"]
+                .iter()
+                .any(|stop| word.text.eq_ignore_ascii_case(stop))
+            {
+                return None;
+            }
+            let next = self.tokens.get(self.position + count)?;
+            if next.kind == tsql_model::TokenKind::Operator && next.text == "::" {
+                return Some(count);
+            }
+        }
+        None
+    }
+
+    fn is_supported_securable_class(&self, class: &str) -> bool {
+        let normalized = class.to_ascii_uppercase();
+        SECURABLE_CLASSES.contains(&normalized.as_str())
+            || (normalized == "EXTERNAL MODEL"
+                && self.sql_server_version == tsql_model::SqlServerVersion::SqlServer2025)
     }
 
     fn parse_clustered_modifier(&mut self) -> Option<bool> {

@@ -301,6 +301,107 @@ fn permission_classes_column_scopes_and_option_combinations_are_faithful() {
     }
 }
 
+const COMMON_SECURABLE_CLASSES: [&str; 27] = [
+    "APPLICATION ROLE",
+    "ASSEMBLY",
+    "ASYMMETRIC KEY",
+    "AVAILABILITY GROUP",
+    "CERTIFICATE",
+    "CONTRACT",
+    "DATABASE",
+    "DATABASE SCOPED CREDENTIAL",
+    "ENDPOINT",
+    "EXTERNAL LANGUAGE",
+    "FULLTEXT CATALOG",
+    "FULLTEXT STOPLIST",
+    "LOGIN",
+    "MESSAGE TYPE",
+    "OBJECT",
+    "REMOTE SERVICE BINDING",
+    "ROLE",
+    "ROUTE",
+    "SCHEMA",
+    "SEARCH PROPERTY LIST",
+    "SERVER",
+    "SERVER ROLE",
+    "SERVICE",
+    "SYMMETRIC KEY",
+    "TYPE",
+    "USER",
+    "XML SCHEMA COLLECTION",
+];
+
+#[test]
+fn securable_classes_match_sql_server_2022_and_2025_parsers() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for class in COMMON_SECURABLE_CLASSES {
+            for sql in [
+                format!("GRANT CONTROL ON {class}::target TO app;"),
+                format!("DENY CONTROL ON {}::target TO app;", class.to_lowercase()),
+                format!("REVOKE CONTROL ON {class} :: target FROM app;"),
+            ] {
+                let (_, diagnostics) = parse(&sql, version).expect("permission parses");
+                assert_eq!(diagnostics, [], "{version:?}: {sql}");
+            }
+        }
+    }
+
+    let external_model = "GRANT CONTROL ON EXTERNAL MODEL::m TO app;";
+    let (_, diagnostics) =
+        parse(external_model, SqlServerVersion::SqlServer2025).expect("2025 class parses");
+    assert_eq!(diagnostics, []);
+    let (_, diagnostics) =
+        parse(external_model, SqlServerVersion::SqlServer2022).expect("2022 class recovers");
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+}
+
+#[test]
+fn unknown_securable_classes_diagnose_and_recover() {
+    for version in [
+        SqlServerVersion::SqlServer2022,
+        SqlServerVersion::SqlServer2025,
+    ] {
+        for (statement, class) in [
+            ("GRANT CONTROL ON TABLE::dbo.t TO app", "TABLE"),
+            ("DENY CONTROL ON OBJEKT::dbo.t TO app", "OBJEKT"),
+            ("REVOKE CONTROL ON SCHEMAS::dbo FROM app", "SCHEMAS"),
+            ("GRANT CONTROL ON DATABASE ROLE::r TO app", "DATABASE ROLE"),
+            ("GRANT CONTROL ON FOO BAR BAZ::x TO app", "FOO BAR BAZ"),
+            (
+                "DENY CONTROL ON FOO BAR BAZ QUX::x TO app",
+                "FOO BAR BAZ QUX",
+            ),
+            (
+                "GRANT CONTROL ON EXTERNAL DATA SOURCE::x TO app",
+                "EXTERNAL DATA SOURCE",
+            ),
+            ("GRANT CONTROL ON [SCHEMA]::dbo TO app", "[SCHEMA]"),
+        ] {
+            let sql = format!("{statement}; SELECT 1;");
+            let (script, diagnostics) = parse(&sql, version).expect("recoverable permission");
+            assert_eq!(diagnostics.len(), 1, "{sql}: {diagnostics:?}");
+            assert_eq!(diagnostics[0].code, "PARSER_INVALID_SECURABLE_CLASS");
+            let span = diagnostics[0].span.expect("class diagnostic has a span");
+            assert_eq!(&sql[span.start..span.end], class, "{sql}");
+            let Statement::Permission(permission) = &script.batches[0].statements[0] else {
+                panic!("expected permission");
+            };
+            let target = permission
+                .target
+                .as_ref()
+                .expect("target survives recovery");
+            assert_eq!(target.class.as_ref().expect("class").text, class);
+            assert!(script.batches[0]
+                .statements
+                .iter()
+                .any(|statement| matches!(statement, Statement::Select(_))));
+        }
+    }
+}
+
 #[test]
 fn revoke_cascade_without_grant_option_preserves_statement_boundaries() {
     let sql = "REVOKE SELECT ON dbo.t FROM app CASCADE; SELECT 1;";
